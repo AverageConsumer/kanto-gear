@@ -631,7 +631,7 @@ function love.load()
   local legacyNaming = screen == "legacy_naming"
   local legacyLevelUp = screen == "legacy_level_up"
   local legacyMoveNew = screen == "legacy_move_new"
-  local legacyMoveForget = screen == "legacy_move_forget"
+  local legacyMoveForget = screen == "legacy_move_forget" or screen == "legacy_move_forget_psychic"
   local legacyMoveInfo = screen == "legacy_move_info"
   local legacyEnemyInfo = screen == "legacy_enemy_info"
   local legacyEnemyProfile = screen == "legacy_enemy_profile"
@@ -2101,8 +2101,16 @@ function love.load()
         choices = { "YES", "NO" },
         drawPokemon = function(x, y, size) drawPortrait(slot, x, y, size, false) end })
     elseif legacyMoveForget then
+      if screen == "legacy_move_forget_psychic" then
+        local function psychic(name, power, pp)
+          return { name = name, type = "PSYCHIC_TYPE", typeLabel = labelTheme:typeName("PSYCHIC_TYPE"),
+            ppText = pp, powerText = power, accuracyText = "100", available = true }
+        end
+        newMove = psychic("PSYCHIC", "90", "10/10")
+        mon.moves[2] = psychic("CONFUSION", "50", "25/25")
+      end
       for _, move in ipairs(mon.moves) do move.available = true end
-      MovePage.draw(theme, { newMove = newMove, moves = mon.moves, details = true, newLabel = "NEW" })
+      MovePage.draw(theme, { newMove = newMove, moves = mon.moves, details = true, newLabel = translate("NEW") })
     else
       theme:battleMoveInfoBody(newMove,
         theme:moveHasStab(mon, newMove))

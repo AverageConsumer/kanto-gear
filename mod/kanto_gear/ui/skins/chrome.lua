@@ -775,6 +775,7 @@ return function(H, ui, K)
     STEEL = "b8b8d0", FAIRY = "ee99ac",
   }
   for key, value in pairs(TYPE) do TYPE[key] = hex(value) end
+  TYPE.PSYCHIC_TYPE = TYPE.PSYCHIC
   function H:typeColor(typeId)
     return TYPE[tostring(typeId or "NORMAL"):upper()] or TYPE.NORMAL
   end
