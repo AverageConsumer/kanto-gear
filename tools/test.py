@@ -23,12 +23,23 @@ def editions(name):
     if name in {"gen3_gifts_test", "gen3_trades_test", "gen3_move_learning_test", "gen3_battle_hints_test", "gen3_relearner_test", "achievement_find3_test"}: return GEN3[:3]
     if name == "gen3_pokeblock_test": return GEN3[2:]
     if name.startswith("gen3_") or name in {"native_dex3_test", "explorer_items3_test", "explorer_snapshot3_test", "held_item_test", "party_storage_test", "unified_summary_test"}: return GEN3
-    if name.startswith("gen2_"): return GEN2
+    if name.startswith("gen2_") or name == "pokegear_native_test": return GEN2
     if name.startswith("gen1_"): return GEN1
+    if name in {"legacy_pc_runtime_test", "legacy_shop_test", "legacy_bag_test"}: return GEN1 + GEN2
     if name in {"compat_test", "battle_modes_test", "level_up_runtime_test", "native_dex_test", "touch_companion_test", "party_summary_test", "legacy_party_test", "third_party_modules_test"}: return GEN1 + GEN2
-    if name in {"daycare_runtime_test", "calendar_runtime_test", "shiny_hunt_runtime_test", "moments_runtime_test"}: return ["red", "crystal"]
+    if name in {"calendar_runtime_test", "fruit_trees_test"}: return ["red"] + GEN2
+    if name in {"legacy_save_test", "legacy_storage_test", "start_menu_runtime_test",
+                "touch_guard_test", "unified_choice_test", "unified_naming_test"}:
+        return GEN1 + GEN2
+    if name in {"display_background_test", "display_idle_test",
+                "map_motion_test", "map_redraw_test", "native_options_test",
+                "performance_runtime_test", "pokedex_page_test", "region_map_runtime_test",
+                "render_stack_test", "settings_discovery_test", "trainer_page_test",
+                "unified_handoff_test"}:
+        return ["red", "crystal"]
+    if name in {"daycare_runtime_test", "shiny_hunt_runtime_test", "moments_runtime_test"}: return ["red", "crystal"]
     if name in {"notices_runtime_test", "notice_settings_test"}: return ["crystal"]
-    if name in {"home_runtime_test", "motion_runtime_test", "haptics_test", "achievements_test", "bag_runtime_test", "legacy_bag_test", "team_widget_test", "auto_battle_screen_test", "standard_battle_test"}: return ["red", "crystal"]
+    if name in {"home_runtime_test", "motion_runtime_test", "haptics_test", "achievements_test", "bag_runtime_test", "team_widget_test", "auto_battle_screen_test", "standard_battle_test"}: return ["red", "crystal"]
     return ["red"]
 
 
@@ -71,7 +82,8 @@ def main():
         try:
             result = subprocess.run(command, cwd=host if sdk else ROOT, env=env, capture_output=True, timeout=90)
             log = (result.stdout + result.stderr).decode("utf-8", errors="replace")
-            passed = result.returncode == 0 and "FAIL " not in log and "FAILURES" not in log
+            passed = (result.returncode == 0 and "FAIL " not in log and "FAILURES" not in log
+                      and "[error] [kanto_gear]" not in log)
         except subprocess.TimeoutExpired:
             log, passed = "TIMEOUT after 90 seconds", False
         logfile = args.report.parent / f"{edition}-{path.stem}.log"

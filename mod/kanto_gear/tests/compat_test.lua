@@ -488,7 +488,18 @@ game.stack = { states = { world }, top = function(self)
   return self.states[#self.states]
 end }
 run.loader.modOptions.kanto_gear = { display_mode = "separate" }
-run.loader.events:emit("game.ready", { game = game })
+-- Game and Game2 announce the initial save before exposing the game to mods.
+do
+  local runtime = ownedHookUpvalue("input.step", "displayRuntime")
+  local initial = runtime.levelUp
+  run.loader.events:emit("save.created", { save = game.save })
+  T.check(runtime.levelUp == initial, "early save creation defers UI setup until game.ready")
+  run.loader.events:emit("game.ready", { game = game })
+  T.check(runtime.recentItem.save == game.save, "game.ready binds item history to the initial save")
+  runtime.recentItem.pending = {}
+  run.loader.events:emit("save.created", { save = game.save })
+  T.eq(runtime.recentItem.pending, nil, "later save creation still resets pending item use")
+end
 T.eq(run.loader.hooks:call("render.output_enabled",
   function() return false end), false,
   "Y screen swapping is disabled by default")

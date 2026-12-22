@@ -1,6 +1,11 @@
 -- Project native item-PC state onto the common companion list. Native A/B
 -- handlers still own transfers, reordering, confirmations and result messages.
 local PC = {}
+local pocketTitles = { ITEM = "ITEMS", BALL = "POKE BALLS", KEY_ITEM = "KEY ITEMS", TM_HM = "TM/HM" }
+
+local function rowLabel(top, row)
+  return row.label or row.name or (row.romLabel and top.data and top.data.text and top.data.text[row.romLabel])
+end
 local titles = { pc_item_withdraw = "WITHDRAW", pc_item_deposit = "DEPOSIT",
   pc_item_toss = "TOSS" }
 
@@ -24,9 +29,10 @@ local function describe(top)
     elseif top.phase == "deposit" and top.pack then
       local pack = top.pack
       if pack.qtyState or pack.confirm or pack.submenu or pack.message and not pack.switching then return end
-      return { source = pack, rows = pack.rows, field = "index", title = pack:pocket().label,
+      local pocket = pack:pocket()
+      return { source = pack, rows = pack.rows, field = "index", title = pocketTitles[pocket.id] or pocket.label or "DEPOSIT",
         phase = top.phase, cancel = true, switching = pack.switching,
-        pocket = pack:pocket().label, pocketIndex = pack.pocketIndex }
+        pocket = not pack.switching and pocket.id or nil, pocketIndex = pack.pocketIndex }
     end
   end
 end
@@ -43,7 +49,7 @@ function PC.project(top, isTop, translate, previous)
   local source, rows, field = state.source, state.rows, state.field
   if type(source[field]) ~= "number" then return end
   for _, row in ipairs(rows) do
-    if type(row) ~= "table" or type(row.label or row.name) ~= "string" then return end
+    if type(row) ~= "table" or type(rowLabel(top, row)) ~= "string" then return end
   end
   local key = table.concat({ tostring(top), tostring(source), tostring(rows), tostring(state.phase),
     tostring(state.notice), tostring(state.switching), tostring(state.pocketIndex) }, ":")
@@ -75,7 +81,7 @@ function PC.project(top, isTop, translate, previous)
   else
     for index, row in ipairs(rows) do
       local entry = view.items[index] or {}
-      entry.label = row.label or row.name
+      entry.label = rowLabel(top, row)
       entry.value = row.cancel and "quit" or row.value or row.id or "item"
       entry.right = row.right or (row.count ~= nil and row.showCount ~= false and "x" .. row.count or nil)
       view.items[index] = entry

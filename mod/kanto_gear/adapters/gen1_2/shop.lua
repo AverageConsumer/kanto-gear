@@ -32,7 +32,8 @@ local function describe(top, game)
         return { kind = "notice", record = pack.message, page = pack.messagePage, title = "SELL" }
       elseif not pack.submenu and not pack.qtyState and not pack.confirm then
         return { kind = "sell", source = pack, rows = pack.rows, field = "index", title = "SELL",
-          pocket = pack:pocket().label, pocketIndex = pack.pocketIndex, switching = pack.switching, cancel = true }
+          pocket = not pack.switching and pack:pocket().id or nil,
+          pocketIndex = pack.pocketIndex, switching = pack.switching, cancel = true }
       end
     end
     return

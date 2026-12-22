@@ -189,7 +189,8 @@ return function(
       displayRuntime.drawOwnedBattleMessage(top.notice, top.canAdvance)
       return
     end
-    header(THEME:translate(top.title or "CHOOSE ACTION"), not top.namingModel and not top.learningPrompt and not top.nativeStats and top.back ~= false,
+    local title = top.title == "MOVE" and THEME:menuActionLabel(top.title) or THEME:translate(top.title or "CHOOSE ACTION")
+    header(title, not top.namingModel and not top.learningPrompt and not top.nativeStats and top.back ~= false,
       top.nativePocket or top.trainer and top.trainer.pages > 1 or top.dexModel and top.dexModel.canCycle)
     local model = displayRuntime.startMenuModel(top)
     if session.battle and assist("catch_odds") then

@@ -805,7 +805,7 @@ function love.load()
     or legacyPcBox and "WITHDRAW"
     or legacyPcChange and "BOX CHANGE"
     or legacyPcItems and "WITHDRAW"
-    or legacyPcDeposit and "DEPOSIT ITEM"
+    or legacyPcDeposit and (gen1 and "DEPOSIT" or "POKE BALLS")
     or legacyPcQuantity and "QUANTITY"
     or legacyPcSubmenu and "POKEMON"
     or legacyPcNotice and "ITEM PC"
@@ -878,6 +878,7 @@ function love.load()
         or moves or memo or memoTransition or summaryMoveInfo
         or transition or movesTransition,
       not pssScreen and (store and not storeDetail and screen ~= "store-confirm" and screen ~= "store-remove"
+        or legacyPcDeposit and not gen1
         or pokedexProfile or pokedexHabitat or pokedexStats or pokedexMoves
         or not home and not store and not explorer and not regionMap
         and not legacy and not summaryMoveInfo
@@ -1996,11 +1997,11 @@ function love.load()
         }
       elseif legacyPcDeposit then
         entries = {
-          { kind = "item", icon = "item", label = "MAX POTION",
+          { kind = "item", icon = "item", label = gen1 and "MAX POTION" or "POKé BALL",
             right = "x99", selected = true },
-          { kind = "item", icon = "item", label = "SILVER LEAF",
+          { kind = "item", icon = "item", label = gen1 and "SILVER LEAF" or "GREAT BALL",
             right = "x1" },
-          { kind = "item", icon = "item", label = "ESCAPE ROPE",
+          { kind = "item", icon = "item", label = gen1 and "ESCAPE ROPE" or "ULTRA BALL",
             right = "x12" },
           { label = translate("CANCEL"), back = true },
         }
@@ -2014,7 +2015,7 @@ function love.load()
         }
       end
       theme:pcList({ summary = legacyPcChange and format("PAGE %d/%d", 1, 4)
-          or legacyPcDeposit and translate("ITEMS")
+          or legacyPcDeposit and translate(gen1 and "ITEMS" or "POKE BALLS")
           or legacyPcItems and format("%s %d/%d", translate("ITEM PC"), 1, 3)
           or format("BOX %d  %d/20  %d/%d", 3, 12, 1, 3),
         entries = entries,

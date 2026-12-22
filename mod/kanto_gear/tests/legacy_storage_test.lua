@@ -13,6 +13,7 @@ for _, entry in ipairs(run.loader.hooks.chains["input.step"]) do
 end
 local display = up(input, "displayRuntime")
 local world = { map = { id = "PALLET_TOWN", def = {} } }
+if generation == 2 then assert(loadfile(path .. "/tests/support/gen2_text.lua"))()(run.data, world) end
 local stack = { states = { world } }
 function stack:top() return self.states[#self.states] end
 function stack:push(state) self.states[#self.states + 1] = state end
@@ -78,7 +79,11 @@ local function open()
   return stack:top()
 end
 local function rootMode(mode)
-  reset(); open(); choose(mode)
+  reset(); open()
+  if generation == 2 then
+    T.eq(view().items[1].label, "WITHDRAW <PK><MN>", "Bill's PC resolves the native root action")
+  end
+  choose(mode)
   return stack:top()
 end
 local function acknowledge()
@@ -125,6 +130,7 @@ for _, dark in ipairs({ false, true }) do
   T.check(not grid.valid(), "box touch expires when its action page opens")
   local actions = view()
   T.eq(actions.partyActions, partner, "action hero is the exact selected partner")
+  T.eq(actions.items[1].label, "WITHDRAW", "the box shows an action instead of its ROM key")
   T.eq(#actions.items, generation == 1 and 3 or 4, "all native partner actions are retained")
   choose(2)
   T.check(stack:top() ~= native, "Stats enters the native summary")

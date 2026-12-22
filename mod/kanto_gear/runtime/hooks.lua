@@ -736,8 +736,11 @@ return function(
           or not mod.world.canReorderParty or not mod.world:canReorderParty()) then
         session.partyMoveFrom, session.dirty = nil, true
       end
+      -- Gen 3 can compose Home, Party or Bag before a save has been selected.
+      local save = session.game.save
+      local party = save and save.party
       if session.partyActionSlot and (session.page ~= "PARTY" or mode ~= "active"
-          or not (session.game.save.party or {})[session.partyActionSlot]) then
+          or not party or not party[session.partyActionSlot]) then
         session.partyActionSlot, session.dirty = nil, true
       end
       if session.partyActionSlot and THEME.style == "hgss"
@@ -768,7 +771,7 @@ return function(
       local screenKey = table.concat({ mode, tostring(top),
         tostring(session.page), tostring(session.guidePage), tostring(session.areaPage),
         session.page == "BAG" and tostring(displayRuntime.recentItem.id) or "",
-        session.page == "BAG" and tostring((session.game.save.inventory or {})[displayRuntime.recentItem.id]) or "",
+        session.page == "BAG" and save and save.inventory and tostring(save.inventory[displayRuntime.recentItem.id]) or "",
         compat.summary.redrawKey(displayRuntime.summaryContext(), session.game, displayRuntime.gen3),
          tostring(displayRuntime.explorer.view),
          tostring(displayRuntime.explorer.selected),
@@ -827,9 +830,9 @@ return function(
         screenKey = screenKey .. ":" .. displayRuntime.fruitTrees.stateKey(session.game.save,
             displayRuntime.explorer.data and displayRuntime.explorer.data.fruits)
       end
-      if session.page == "PARTY" or session.page == "HOME" then
+      if party and (session.page == "PARTY" or session.page == "HOME") then
         local pokerus = {}
-        for _, mon in ipairs(session.game.save.party or {}) do pokerus[#pokerus + 1] = tostring(mon.pokerus) end
+        for _, mon in ipairs(party) do pokerus[#pokerus + 1] = tostring(mon.pokerus) end
         local key = table.concat(pokerus, ":")
         if key ~= displayRuntime.partyPokerusKey then
           displayRuntime.partyPokerusKey, displayRuntime.home.widgetCache = key, nil

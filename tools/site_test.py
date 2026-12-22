@@ -20,7 +20,7 @@ class SiteChecks(unittest.TestCase):
         self.assertIn('Version 9.8.7', page)
         self.assertEqual(page.count('<span class="req">1.2.3</span>'), 2)
         self.assertEqual(page.count('href="' + metadata['download_url'] + '"'), 2)
-        self.assertNotIn('Version 4.4.0', page)
+        self.assertNotIn('Version on GitHub', page)
 
     def test_mismatched_manifest_is_rejected(self):
         self.manifest['version'] = '4.5.0'

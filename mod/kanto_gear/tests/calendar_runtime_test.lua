@@ -10,6 +10,7 @@ T.eq(run.mod and run.mod.state, "loaded", "Kanto Gear loads")
 T.eq(#run.errors, 0, "Kanto Gear boots without errors")
 
 local native = generation == 2 and os.getenv("KANTO_GEAR_NATIVE_GEN2") or nil
+local edition = os.getenv("POKEPORT_VERSION") or "crystal"
 local data = run.data
 if native then
   data = setmetatable({ gen2Maps = dofile(native .. "/maps.lua"), gen2Scripts = dofile(native .. "/scripts.lua"),
@@ -24,7 +25,7 @@ local world = { map = { id = "ROUTE_36" }, tod = "NITE",
   events = { get = function(_, id) return events[id] == true end } }
 local game = {
   data = data,
-  save = { generation = generation, version = "crystal",
+  save = { generation = generation, version = edition,
     player = { name = "KRIS", id = 7, map = "ROUTE_36", money = 5000 },
     party = {}, inventory = {}, boxes = {}, currentBox = 1, engineFlags = {},
     pokedex = { seen = {}, caught = {} }, phoneContacts = {} },
@@ -45,7 +46,25 @@ if generation == 1 then
   T.check(display.storeById.calendar.hidden == true, "the Store does not offer it in Gen 1")
 end
 
-if generation == 2 and native then
+if native and edition ~= "crystal" then
+  local Phone = require("src.core.gen2.Phone")
+  if data.gen2Constants.rematchFlags then Phone.useRegistry(data) end
+  local joey = assert(Phone.rematchEvent(15))
+  local function ready()
+    display.invalidateCalendar()
+    for _, row in ipairs(display.calendarModel().now) do
+      if row.kind == "rematch" and row.contact == 15 then return row.title end
+    end
+  end
+  events[joey] = true
+  T.eq(ready(), nil, "unregistered contacts stay hidden")
+  game.save.phoneContacts[15] = true
+  T.eq(ready(), "JOEY", "an indirect callee script still shows the registered rematch")
+  T.eq(events[joey], true, "reading the Calendar leaves the event intact")
+  events[joey] = false
+  T.eq(ready(), nil, "cleared rematches disappear")
+end
+if native and edition == "crystal" then
   T.check(not display.storeById.calendar.hidden, "Gen 2 offers the calendar")
   local function find(list, kind, title)
     for _, row in ipairs(list) do

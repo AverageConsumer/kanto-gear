@@ -16,6 +16,6 @@
 ## Install
 
 Import `kanto_gear-X.Y.Z.zip` below, or update from the
-[Mod Index](https://bryanthaboi.github.io/gen1recomp-mod-index/) when the listing
-is available. The same ZIP works on Android,
+[Mod Index](https://bryanthaboi.github.io/gen1recomp-mod-index/).
+The same ZIP works on Android,
 Windows and Linux. It includes no ROM or save.

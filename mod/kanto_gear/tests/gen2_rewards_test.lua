@@ -178,7 +178,8 @@ flags[69], flags[70], flags[830] = nil, nil, nil
 
 local native = os.getenv("KANTO_GEAR_NATIVE_GEN2")
 if native then
-  local imported = { gen2Scripts = dofile(native .. "/scripts.lua"), gen2Maps = dofile(native .. "/maps.lua"),
+  local imported = { text = dofile(native .. "/rom_text.lua"),
+    gen2Scripts = dofile(native .. "/scripts.lua"), gen2Maps = dofile(native .. "/maps.lua"),
     gen2InitialEvents = dofile(native .. "/initial_events.lua"), pokemon = dofile(native .. "/pokemon.lua"),
     items = dofile(native .. "/items.lua"), gen2EventTables = dofile(native .. "/events.lua"),
     gen2Constants = dofile(native .. "/constants.lua") }
@@ -278,6 +279,7 @@ if native then
       for choice = 1, 3 do
         local coins, delivered, menus, questions = 9999, nil, 0, 0
         local vm = Vm.new(imported.gen2Scripts, {}, Events.new(), {
+          specials = { data = function() return imported end },
           showText = function(_, done) if done then done() end end,
           openMenu = function(_, _, done) menus = menus + 1; done(menus == 1 and choice or 0) end,
           yesorno = function(done) questions = questions + 1; done(questions == 1) end,

@@ -49,20 +49,17 @@ The clock can follow the game or your device.
 
 1. Install [Gen1Recomp 0.3.93 or newer](https://github.com/bryanthaboi/gen1recomp/releases/latest)
    and import your own supported ROM.
-2. Import the **Kanto Gear ZIP** from the
-   [latest release](https://github.com/AverageConsumer/kanto-gear/releases/latest).
+2. Find **Kanto Gear** in the [Mod Index](https://bryanthaboi.github.io/gen1recomp-mod-index/)
+   or download the ZIP from the [latest release](https://github.com/AverageConsumer/kanto-gear/releases/latest)
+   and import it from Recomp's **Mods** menu.
 3. Enable the mod and start your game. The first-use display setup starts on one
    screen and helps you choose a layout. Open Gear's **Options** for theme,
    language and discovery level; **System → Display Setup** reopens the setup.
 
 The same ZIP works on Android, Windows and Linux. It includes no ROM or save.
-The Mod Index listing is temporarily unavailable because its installed scanner
-rejects mod API 3. [Index PR #333](https://github.com/bryanthaboi/gen1recomp-mod-index/pull/333)
-contains the compatibility fix; use the release ZIP while maintainer review and
-scanner deployment are pending.
-Kanto Gear 4.6.1 requires **Gen1Recomp 0.3.93 or newer (mod API 3)**.
-Update Recomp before importing this version. Recomp 0.3.92 and earlier cannot
-load it; keep Kanto Gear 4.3.1 if you are staying on an older host.
+We recommend [Gen1Recomp 0.4.20](https://github.com/bryanthaboi/gen1recomp/releases/tag/v0.4.20).
+Gear requires **mod API 3**. If you use Recomp 0.3.92 or earlier, keep Kanto Gear
+4.3.1 until you update Recomp.
 
 All Gen 3 games welcome broader playthrough testing and feedback. Some specialized
 contest, Frontier and other native screens remain on the game screen.
@@ -263,7 +260,6 @@ IPv4 address with port 8765.
 
 English, German, Spanish (Spain), French, Japanese, Italian and Brazilian
 Portuguese are available under **Options → Appearance → Language**.
-Some newer labels fall back to English.
 Gear translates its own interface; game names and dialogue come from the game
 or a separate translation mod.
 
@@ -331,6 +327,8 @@ and released under the [MIT License](LICENSE). Spanish was contributed by
 and Brazilian Portuguese by [**Solid One (@leomontenegro6)**](https://github.com/leomontenegro6),
 with translation assistance from Gemini.
 Special thanks to [@Rocky5150](https://github.com/Rocky5150) for extensive device testing.
+Thanks to [@poooooby](https://github.com/poooooby) for WoobleSpritePack
+support in Gen 1 and 2.
 
 Font credits:
 

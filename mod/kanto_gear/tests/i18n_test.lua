@@ -66,6 +66,13 @@ check(i18n:text("PIKACHU") == "PIKACHU",
 
 local _, _, theme = loadModule("core/theme.lua")()
 theme.i18n = i18n
+check(theme:menuActionLabel("MOVE") == "MOVE", "English action hides the translation context")
+for code, action in pairs({ de = "VERSCHIEBEN", es = "MOVER", fr = "DÉPLACER",
+    it = "SPOSTA", ja = "ならべかえ", ["pt-BR"] = "MOVER" }) do
+  selected = code
+  check(theme:menuActionLabel("MOVE") == action and theme:translate("MOVE") ~= action,
+    code .. " distinguishes moving an item from a Pokémon move")
+end
 local types = { "NORMAL", "FIGHTING", "FLYING", "POISON", "GROUND", "ROCK", "BUG",
   "GHOST", "STEEL", "FIRE", "WATER", "GRASS", "ELECTRIC", "PSYCHIC", "ICE", "DRAGON", "DARK", "FAIRY" }
 local statuses = { "SLP", "PAR", "PSN", "TOX", "BRN", "FRZ", "FNT" }
@@ -83,6 +90,8 @@ for locale, catalog in pairs(catalogs) do
   end
 end
 selected = "pt-BR"
+check(theme:translate("MOVE") == "MOVIMENTO" and theme:format("STATS %d/%d", 1, 3) == "DADOS 1/3",
+  "Brazilian Portuguese preserves the attack noun and short stats header")
 check(theme:typeName("PSYCHIC_TYPE") == "PSÍQUICO"
   and theme:typeShortName("PSYCHIC_TYPE", "PSÍQUICO") == "PSÍ",
   "legacy Psychic type ID resolves both translated labels")
@@ -149,8 +158,8 @@ for _, language in ipairs({ "de", "es", "fr", "ja", "it", "pt-BR" }) do
   for key, value in pairs(catalogs[language]) do
     count = count + 1
     check(reference[key] ~= nil, language .. " has no extra key: " .. key)
-    check(value == false or type(value) == "string" and value ~= "",
-      language .. " has a translation or an explicit fallback: " .. key)
+    check(type(value) == "string" and value:find("%S"),
+      language .. " has a non-empty translation: " .. key)
     check(localized:text(key) == (value or key), language .. " resolves its translation or English fallback: " .. key)
     if value == false then expectedMissing[#expectedMissing + 1] = key end
   end
@@ -162,17 +171,6 @@ for _, language in ipairs({ "de", "es", "fr", "ja", "it", "pt-BR" }) do
   table.sort(expectedMissing)
   check(table.concat(localized:coverage(language), "|") == table.concat(expectedMissing, "|"),
     language .. " missing translations come directly from its catalog")
-end
-
-for key, value in pairs(reference) do
-  check(type(value) == "string" and value ~= "",
-    "de has a non-empty value: " .. key)
-end
-for key, value in pairs(catalogs.it) do
-  check(type(value) == "string" and value ~= "", "Italian has a complete translation: " .. key)
-end
-for key, value in pairs(catalogs["pt-BR"]) do
-  check(type(value) == "string" and value ~= "", "Brazilian Portuguese has a complete translation: " .. key)
 end
 
 -- Literal callsites are a release gate; dynamic screen models are additionally

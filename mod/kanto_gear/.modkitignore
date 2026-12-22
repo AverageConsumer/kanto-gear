@@ -28,6 +28,7 @@ tests/explorer_items3_test.lua
 tests/explorer_items_cases.lua
 tests/explorer_sandbox_test.lua
 tests/explorer_snapshot3_test.lua
+tests/front_art_test.lua
 tests/fruit_trees_test.lua
 tests/gen1_gifts_test.lua
 tests/gen1_rewards_test.lua
@@ -159,6 +160,7 @@ tests/start_menu_runtime_test.lua
 tests/start_menu_test.lua
 tests/summary_details_cases.lua
 tests/support/core.lua
+tests/support/gen2_text.lua
 tests/support/menu_touch.lua
 tests/support/module.lua
 tests/support/notice_gestures.lua

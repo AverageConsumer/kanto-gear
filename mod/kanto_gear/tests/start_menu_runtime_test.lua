@@ -24,6 +24,9 @@ local tap = upvalue(upvalue(hook("render.compose"), "touchEvent"), "tap")
 local tapBattle = upvalue(tap, "tapBattle")
 local api = upvalue(display.saveHome, "mod")
 local world = { map = { id = "PALLET_TOWN", def = {} } }
+if generation == 2 then
+  assert(loadfile(os.getenv("KANTO_GEAR_MOD_PATH") .. "/tests/support/gen2_text.lua"))()(run.data, world)
+end
 local stack = { states = { world } }
 function stack:top() return self.states[#self.states] end
 function stack:push(state) self.states[#self.states + 1] = state end

@@ -13,6 +13,7 @@ for _, entry in ipairs(run.loader.hooks.chains["input.step"]) do
 end
 local display = up(input, "displayRuntime")
 local world = { map = { id = "PALLET_TOWN", def = {} } }
+if generation == 2 then assert(loadfile(path .. "/tests/support/gen2_text.lua"))()(run.data, world) end
 local stack = { states = { world } }
 function stack:top() return self.states[#self.states] end
 function stack:push(state) self.states[#self.states + 1] = state end
@@ -161,6 +162,15 @@ if generation == 2 then
   T.eq(held.screenId,"Gen2HeldItemMenu","ITEM opens the original held-item handler")
   local actions = view()
   T.eq(actions.partyActions,save.party[1],"held-item actions keep the selected partner hero")
+  local key = held.ENTRIES[1].rom
+  if key then
+    local old = game.data.text[key]
+    game.data.text[key] = "GEBEN"
+    T.eq(view().items[1].label, "GEBEN", "held actions read the active game translation")
+    game.data.text[key] = nil
+    T.eq(view().items[1].label, "GIVE", "a missing string keeps the known action usable")
+    game.data.text[key] = old
+  end
   choose(action("GIVE"))
   local pack = stack:top()
   T.check(pack.give,"GIVE opens native item-selection mode")

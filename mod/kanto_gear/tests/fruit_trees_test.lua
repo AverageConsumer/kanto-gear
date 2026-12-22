@@ -6,7 +6,7 @@ local run = T.sdk.loadMod(path, { generation = generation, data = T.fixtures.loa
 local world = { isOverworld = true, map = { id = "FIX_ROUTE" }, daytime = "DAY",
   player = { cellX = 2, cellY = 3, px = 36, py = 52, facing = "down" } }
 local game = { data = run.data, world = world,
-  save = { generation = generation, version = generation == 2 and "crystal" or "red",
+  save = { generation = generation, version = os.getenv("POKEPORT_VERSION") or "crystal",
     player = { name = "RED", map = "FIX_ROUTE", badges = {} },
     party = {}, inventory = {}, boxes = {},
     pokedex = { seen = {}, caught = {} } },
@@ -98,8 +98,8 @@ else
   T.eq(model.selectedMarker.source, model.selected, "selected marker is linked to detail")
   fruits.tryResetFruitTrees(game.save)
   fruits.pickTree(game.save, 5)
-  T.eq((game.save.engineFlags or {})[fruits.ENGINE_ALL_FRUIT_TREES + 1], true,
-    "Crystal keeps the daily fruit gate one engine flag after Gold's")
+  T.eq((game.save.engineFlags or {})[fruits.ENGINE_ALL_FRUIT_TREES], true,
+    "the host sets the active edition's daily gate")
   local picked = display.explorerModel(overview)
   T.check(picked ~= model, "picking refreshes markers immediately inside the snapshot interval")
   T.eq(picked.selected.picked, true, "detail shows actual harvested state")
