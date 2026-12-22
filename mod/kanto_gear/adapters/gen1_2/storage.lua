@@ -119,7 +119,17 @@ function Storage.project(top, game, page, layout, previous)
     end
   else
     for i, row in ipairs(state.rows or {}) do
-      items[i] = { label = type(row) == "table" and row.label or row }
+      local label = row
+      if type(row) == "table" then
+        -- Current Gen 2 PCs use romLabel on the root menu and label as
+        -- the ROM key in BoxMenu. Older hosts supply literal labels.
+        local romKey = row.romLabel or (top.screenId == "Gen2BoxMenu" and row.id and row.label)
+        local text = game.data and game.data.text
+        if romKey then label = text and text[romKey] or row.id
+        else label = row.label end
+      end
+      if type(label) ~= "string" or label == "" then return end
+      items[i] = { label = label }
     end
     if state.kind == "actions" then page.actions(layout, items) end
   end

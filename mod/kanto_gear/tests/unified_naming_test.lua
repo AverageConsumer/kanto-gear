@@ -16,6 +16,7 @@ local display = up(hook("input.step"), "displayRuntime")
 local api = up(display.saveHome, "mod")
 local touch = up(hook("render.compose"), "touchEvent")
 local world = { map = { id = "PALLET_TOWN", def = {} } }
+if gen == 2 then assert(loadfile(path .. "/tests/support/gen2_text.lua"))()(run.data, world) end
 local game = { data = run.data, world = world, overworld = world,
   stack = { states = { world }, top = function(self) return self.states[#self.states] end,
     pop = function(self) return table.remove(self.states) end },

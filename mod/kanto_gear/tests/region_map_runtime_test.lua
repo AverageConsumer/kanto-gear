@@ -216,6 +216,10 @@ else
       order={[2]="LANDMARK_NEW_BARK_TOWN"}}
     game.data.gen2Maps={PALLET_TOWN={landmark=1}}
     game.save.visitedSpawns={SPAWN_NEW_BARK=true}
+    local moves = require("src.world.gen2.FieldMoves")
+    if moves.bindFlypoints then
+      moves.bindFlypoints({ SPAWN_NEW_BARK = { landmark = "LANDMARK_NEW_BARK_TOWN", order = 1 } })
+    end
   else
     game.data.field=game.data.field or {}
     game.data.field.townMap={locations={PALLET_TOWN={name="PALLET TOWN",coords={x=3,y=4}}},

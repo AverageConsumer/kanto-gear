@@ -3,6 +3,10 @@ local T = require("tests.modkit")
 local generation = tonumber(os.getenv("KANTO_GEAR_TEST_GEN")) or 2
 local up = assert(loadfile(assert(os.getenv("KANTO_GEAR_MOD_PATH")) .. "/tests/support/runtime.lua"))().get
 _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
+  if generation == 2 then
+    local ok, card = pcall(require, "tests.fixture_data.gen2_trainer_card_s7_c")
+    if ok then game.data.gen2MenuGfx.trainerCard = card.crystal end
+  end
   local Stack = generation == 3 and require("src.ui.game3.stack") or game.stack
   local Native = generation == 3 and require("src.ui.game3.screens").get("trainer_card", game.session)
     or require(generation == 2 and "src.ui.gen2.TrainerCard" or "src.ui.TrainerCard")
