@@ -250,6 +250,8 @@ function M.contacts(env)
           contact.window = { day = day, mask = (command.args or {})[1] or 0 }
         end
       end
+      local ready = env.rematch and env.rematch(row.id)
+      if ready ~= nil then contact.ready = ready end
       out[#out + 1] = contact
     end
   end

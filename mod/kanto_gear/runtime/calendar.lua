@@ -97,12 +97,15 @@ return function(
       if tonumber(id) then registered[tonumber(id)] = true end
     end
     local order = data.gen2Constants and data.gen2Constants.engineFlagOrder
+    local eventOrder = data.gen2Constants and data.gen2Constants.eventFlagOrder
     local eventNames
-    if save.version ~= "crystal" then
+    if not eventOrder and save.version ~= "crystal" then
+      -- Pre-0.4.6 hosts have no eventFlagOrder in their imported data.
       local FlagNames = hostModule("src.core.gen2.FlagNames")
       eventNames = {}
       for name, id in pairs(FlagNames and FlagNames.events or {}) do eventNames[id] = name end
     end
+    local Phone = hostModule("src.core.gen2.Phone")
     local inventory = save.inventory or {}
     local env = {
       data = data, save = save, weekday = weekday, hour = hour, period = period,
@@ -112,7 +115,22 @@ return function(
         return id ~= nil and (tonumber(inventory[id]) or 0) > 0
       end,
       engineName = function(id) return order and order[id + 1] or nil end,
-      eventName = eventNames and function(id) return eventNames[id] end or nil,
+      eventName = function(id)
+        if eventOrder and type(id) == "number" then return eventOrder[id + 1] end
+        return eventNames and eventNames[id]
+      end,
+      -- Gold and Silver jump to a shared callee script. Read the host's
+      -- contact mapping instead of relying on an inline checkevent.
+      rematch = function(id)
+        if not Phone then return end
+        if save.version == "crystal" then
+          local engine = Phone.rematchEngineFlag and Phone.rematchEngineFlag(id)
+          if engine then return flag(engine) end
+        else
+          local key = Phone.rematchEvent and Phone.rematchEvent(id)
+          if key then return event(key) end
+        end
+      end,
       knownMap = function(id) return displayRuntime.knownMap(id) end,
       policy = { schedule = assist("event_calendar"), gifts = assist("gifts"), berries = assist("berries"),
         species = assist("unknown_species") },
