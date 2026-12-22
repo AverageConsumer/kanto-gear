@@ -30,7 +30,7 @@ return {
   ["COMPANION"] = "COMPAÑERO",
   ["PHONE / BROWSER"] = "TELÉFONO / NAVEGADOR",
   ["SPECIES TYPES"] = "TIPOS DE ESPECIES",
-  ["Show species types before catching them. Your own Pokemon and caught Dex entries keep their native types."] = "Muestra los tipos antes de la captura. Tus Pokémon y los ya capturados conservan los tipos del juego.",
+  ["Show species types before catching them. Your own Pokemon and caught Dex entries keep their native types."] = "Muestra tipos antes de capturar. Tu equipo y los capturados conservan los tipos del juego.",
   ["LIVE AREA MAP"] = "MAPA LOCAL",
   ["WILD ENCOUNTERS"] = "POKEMON SALVAJES",
   ["ENCOUNTER DETAILS"] = "DETALLES ENCUENTROS",
