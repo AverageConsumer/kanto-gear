@@ -772,7 +772,7 @@ return function(H, ui, K)
     GRASS = "70c048", ICE = "68c8d0", FIGHTING = "c03028", POISON = "a040a0",
     GROUND = "d8b058", FLYING = "a890f0", PSYCHIC = "f85888", BUG = "a8b820",
     ROCK = "b8a038", GHOST = "705898", DRAGON = "7038f8", DARK = "705848",
-    STEEL = "b8b8d0", FAIRY = "ee99ac",
+    STEEL = "b8b8d0", FAIRY = "ee99ac", STELLAR = "40b5a5",
   }
   for key, value in pairs(TYPE) do TYPE[key] = hex(value) end
   TYPE.PSYCHIC_TYPE = TYPE.PSYCHIC

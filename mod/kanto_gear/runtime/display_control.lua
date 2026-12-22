@@ -96,6 +96,7 @@ return function(
 
   mod.hooks:wrap("core.update", function(next, updateGame, dt)
     displayRuntime.updatePhone()
+    displayRuntime.battleExtensions.syncOmni()
     if displayRuntime.updateDisplaySetup and displayRuntime.updateDisplaySetup(updateGame, dt) then return end
     return next(updateGame, dt)
   end, 1000)
@@ -284,6 +285,7 @@ return function(
       generation = displayRuntime.gen3 and 3 or compat.isGen2() and 2 or 1,
       gen3 = displayRuntime.gen3 ~= nil,
     })
+    displayRuntime.battleExtensions.reset()
     displayRuntime.autoBattle = {}
     displayRuntime.touchGuard.key, displayRuntime.touchGuard.pending = nil, false
     displayRuntime.touchGuard.readyAt = 0

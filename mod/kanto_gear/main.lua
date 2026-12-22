@@ -101,6 +101,8 @@ return function(mod)
     session, text)
   install("runtime/modules", THEME, displayRuntime, mod, session)
   mod.exports.modules = displayRuntime.gearModules.exports
+  install("runtime/battle_extensions", displayRuntime, mod, session)
+  mod.exports.battleUi = displayRuntime.battleExtensions.exports
   install("runtime/store",
     THEME, areaName, assist, compactSteps, compat, displayRuntime,
     drawSprite, header, loadLocalMap, partyData, render, session)

@@ -28,12 +28,14 @@ return function(H, ui, draw)
 
   function H:battleMoves(mon, playerTeam, enemyTeam)
     self:battleTeamStrip(playerTeam, enemyTeam, true)
-    for slot = 1, 4 do
-      local column, row = (slot - 1) % 2, math.floor((slot - 1) / 2)
-      local move = mon.moves[slot]
-      self:battleMoveCard(move, 6 + column * 116,
-        33 + row * 85, mon.moveIndex == slot, self:moveHasStab(mon, move))
-    end
+    for slot = 1, 4 do self:battleMoveSlot(mon, slot) end
+    if self.battleActionButton then self:battleActionButton(mon.actionButton) end
+  end
+
+  -- one of GEAR's four move cards, at battleMoveRects[slot]
+  function H:battleMoveSlot(mon, slot)
+    local rect, move = self.battleMoveRects[slot], mon.moves[slot]
+    self:battleMoveCard(move, rect.x, rect.y, mon.moveIndex == slot, mon.typeHints ~= false and self:moveHasStab(mon, move))
   end
 
   function H:battleFullMoveHit(x, y)
@@ -67,7 +69,7 @@ return function(H, ui, draw)
       local x = 6 + column * 116
         + math.floor(direction * 122 * cardsProgress + 0.5)
       self:battleMoveCard(move, x, 33 + row * 85,
-        mon.moveIndex == slot, self:moveHasStab(mon, move))
+        mon.moveIndex == slot, mon.typeHints ~= false and self:moveHasStab(mon, move))
     end
 
     local infoProgress = math.max(0, math.min(1, (progress - 0.10) / 0.90))
@@ -114,7 +116,7 @@ return function(H, ui, draw)
         + math.floor(direction * 122 * (1 - cardProgress) + 0.5)
       local move = mon.moves[slot]
       self:battleMoveCard(move, x, 33 + row * 85,
-        mon.moveIndex == slot, self:moveHasStab(mon, move))
+        mon.moveIndex == slot, mon.typeHints ~= false and self:moveHasStab(mon, move))
     end
     if oldX then G.setScissor(oldX, oldY, oldW, oldH) else G.setScissor() end
     self:battleTeamStrip(playerTeam, enemyTeam, true)

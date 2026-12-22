@@ -1622,6 +1622,15 @@ function love.load()
         { name = "ONDA DE TROVÃO", type = "ELECTRIC", typeLabel = "ELÉTRICO", ppText = "20/20", powerText = "--", accuracyText = "100" },
       }
     end
+    local extension = os.getenv("KANTO_GEAR_PREVIEW_EXTENSION")
+    if extension then
+      mon.actionButton = { label = extension, type = "STELLAR", armed = true,
+        wild = os.getenv("KANTO_GEAR_PREVIEW_BATTLE") == "wild" }
+      mon.moves[1].category, mon.moves[2].category = "SPECIAL", "PHYSICAL"
+      mon.moves[1].name = "GIGAVOLT HAVOC"
+      mon.moves[1].type = "ELECTRIC"
+      mon.moves[4].disabled, mon.moves[4].disabledLabel = true, "NO Z-MOVE"
+    end
     for _, move in ipairs(mon.moves) do move.typeLabel = labelTheme:typeName(move.type) end
     return mon
   end
@@ -3336,10 +3345,19 @@ function love.load()
     else
       player.types = nil
     end
+    if mon.actionButton then
+      player.types = { "WATER", "ICE", "FAIRY" }
+      player.mark = { label = "TERA", type = "STELLAR" }
+      enemy.mark = { label = "DYNAMAX" }
+      player.chips = { { text = "ATK 2x", up = true }, { text = "SPD 0.5x" } }
+      enemy.chips = { { text = "DEF 1.5x", up = true }, { text = "ATK 2x", up = true },
+        { text = "SPD 0.5x" }, { text = "EVA 2x", up = true } }
+      enemy.name = "LONG OPPONENT"
+    end
     if screen == "battle_full_moves" then
       theme:battleFullStatuses(player, enemy, portrait, playerTeam, enemyTeam)
       for _, move in ipairs(mon.moves) do move.available = true end
-      mon.moves[4].disabled, mon.moves[4].disabledLabel = true, "NO PP"
+      mon.moves[4].disabled, mon.moves[4].disabledLabel = true, mon.actionButton and "NO Z-MOVE" or "NO PP"
       mon.details = true
       mon.types = { "WATER" }
       mon.moves[1].effectiveness, mon.moves[2].effectiveness, mon.moves[3].effectiveness = 20, 5, 10

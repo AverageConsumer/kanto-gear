@@ -109,12 +109,12 @@ return function(
     local dark = selected and not disabled
     box("fill", x, y, 76, 53, disabled and render.PAPER or dark and render.DARK or render.MID)
     outline(x, y, 76, 53, disabled and render.DARK or render.INK)
-    text(fit(THEME:moveName(move, session.game and session.game.data), 10),
+    text(fit(move.extCard and move.extCard.name or THEME:moveName(move, session.game and session.game.data), 10),
          x + 4, y + 4, dark and render.PAPER or render.INK)
     text(unavailable and fit(THEME:translate(unavailable), 10, false)
          or THEME:format("PP %d/%d", move.pp or 0, move.maxPp or 0),
          x + 4, y + 19, dark and render.PAPER or render.DARK)
-    text(fit(THEME:typeName(move.type, mod.content), 7), x + 4, y + 34,
+    text(fit(THEME:typeName(move.extCard and move.extCard.type or move.type, mod.content), 7), x + 4, y + 34,
          dark and render.PAPER or render.DARK)
     if assist("type_hints") then
       text(effectLabel(move.effectiveness), x + 56, y + 34,
@@ -132,12 +132,12 @@ return function(
     local dark = selected and not disabled
     box("fill", 8, y, 144, 27, disabled and render.PAPER or dark and render.DARK or render.MID)
     outline(8, y, 144, 27, disabled and render.DARK or render.INK)
-    text(fit(THEME:moveName(move, session.game and session.game.data), 11),
+    text(fit(move.extCard and move.extCard.name or THEME:moveName(move, session.game and session.game.data), 11),
          12, y + 3, dark and render.PAPER or render.INK)
     text(unavailable and fit(THEME:translate(unavailable), 8, false)
          or THEME:format("PP %d/%d", move.pp or 0, move.maxPp or 0),
          88, y + 3, dark and render.PAPER or render.DARK)
-    text(fit(THEME:typeName(move.type, mod.content), 7), 12, y + 15,
+    text(fit(THEME:typeName(move.extCard and move.extCard.type or move.type, mod.content), 7), 12, y + 15,
          dark and render.PAPER or render.DARK)
     if assist("type_hints") then
       text(effectLabel(move.effectiveness), 110, y + 15,
@@ -166,6 +166,8 @@ return function(
       return
     end
     header(THEME:translate("MOVES"), true)
+    local action = session.battle.actionButtons and session.battle.actionButtons[1]
+    if action then button(104, 1, 54, 17, action.label, action.armed) end
     local grid = companionMoveGrid(battleState())
     for i = 1, 4 do
       local move = session.battle.moves[i]

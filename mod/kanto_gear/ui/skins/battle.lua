@@ -303,7 +303,8 @@ return function(H, ui, K)
     self:v4Button(x, y, 112, 80, a, { radius = 6, lip = 5 })
     local ink = WHITE
     local shade = a.D
-    self:partyName(move.name or "-", x + 7, y + 4, ink, 88)
+    local nameX = self:moveCategoryMark(move.category, x + 6, y + 6) and 10 or 0
+    self:partyName(move.name or "-", x + 7 + nameX, y + 4, ink, 88 - nameX)
     if stab and not disabled then ART(STAR, x + 98, y + 6, { ["#"] = hex("f8e070") })
     else self:detailChevron(x + 101, y + 8, ink) end
     -- labels follow the summary rows: dark on light types, pale on dark ones,
@@ -342,7 +343,7 @@ return function(H, ui, K)
     if disabled then
       RR(x + 9, cy, 94, 12, 3, colors.outline)
       RR(x + 10, cy + 1, 92, 10, 2, colors.red)
-      self:partyInfoCentered(move.disabledLabel or translate("DISABLED"), x + 9, cy, 94, 12, WHITE)
+      self:partyInfoCentered(self:fitPartyInfo(move.disabledLabel or translate("DISABLED"), 94), x + 9, cy, 94, 12, WHITE)
     else
       local effectLabel, effectiveness = self:battleEffectLabel(move)
       local style = self:matchupStyle(effectiveness) or self:matchupStyle(10)
@@ -368,6 +369,96 @@ return function(H, ui, K)
 
   function H:moveTypeBadge(move, x, y)
     self:v4TypePill(move.type, move.typeLabel or move.type, x, y, 46)
+  end
+
+  ---------------------------------------------------------------------------
+  -- Battle extensions (runtime/battle_extensions.lua): another mod's button
+  -- over the team strip's VS, its marks and stat chips on the status cards,
+  -- and a move's physical / special class beside its name.
+  ---------------------------------------------------------------------------
+  local EXTENSION_ACCENT = hex("d84878")
+  local CATEGORY_ART = {
+    PHYSICAL = { "#..#..#", ".#.#.#.", "..###..", "#######", "..###..", ".#.#.#.", "#..#..#" },
+    SPECIAL = { ".#####.", "#.....#", "#.###.#", "#.#.#.#", "#.###.#", "#.....#", ".#####." },
+  }
+  local CATEGORY_TONE = { PHYSICAL = hex("f06030"), SPECIAL = hex("4870e0") }
+
+  function H:battleActionHit(x, y, wild)
+    local r = wild and self.battleWildActionRect or self.battleActionRect
+    return x >= r.x and x < r.x + r.w and y >= r.y and y < r.y + r.h
+  end
+
+  function H:battleActionButton(button)
+    if not button then return end
+    local r = button.wild and self.battleWildActionRect or self.battleActionRect
+    local tone = button.type and self:typeColor(button.type) or EXTENSION_ACCENT
+    if not button.armed then tone = mix(tone, hex("808890"), 0.4) end
+    local ramp = K.rampOf(tone)
+    if button.armed then
+      -- lit while armed: a pulsing halo behind the button, kept apart from
+      -- the gliding move focus (gold, then the button's own dark tone)
+      RR(r.x - 2, r.y - 2, r.w + 4, r.h + 4, 7, K.blink(self, 0.3) and hex("f8c030") or ramp.D)
+      self:wantAmbient(0.3)
+    end
+    local pressed = self:beginPress(r.x, r.y, r.w, r.h)
+    local off = self:v4Button(r.x, r.y, r.w, r.h, ramp, { radius = 5, lip = 3, chamfer = 4 }) or 0
+    self:v4Caps(function()
+      local label = button.label
+      if label:upper() == "DYNAMAX" and self:partyInfoWidth(label) > r.w - 6 then label = "D-MAX" end
+      self:withoutShadow(self.partyInfoCentered, self, self:fitPartyInfo(label, r.w - 6),
+        r.x + 2, r.y + off, r.w - 4, r.h - 4, WHITE, 0)
+    end)
+    self:endPress(pressed)
+  end
+
+  -- 9×9 badge before a move's name; nothing for status moves or unknown classes
+  function H:moveCategoryMark(category, x, y)
+    local art = CATEGORY_ART[category or ""]
+    if not art then return false end
+    RR(x, y, 9, 9, 2, self.colors.outline)
+    RR(x + 1, y + 1, 7, 7, 1, WHITE)
+    ART(art, x + 1, y + 1, { ["#"] = CATEGORY_TONE[category] })
+    return true
+  end
+
+  function H:battleMarkWidth(mark)
+    return mark and min(43, self:partyInfoWidth(mark.label) + 8) or 0
+  end
+
+  function H:battleMarkPill(mark, x, y)
+    local w = self:battleMarkWidth(mark)
+    if w == 0 then return end
+    local tone = mark.type and self:typeColor(mark.type) or EXTENSION_ACCENT
+    RR(x, y, w, 11, 2, mix(tone, { 0, 0, 0, 1 }, 0.45))
+    RR(x + 1, y + 1, w - 2, 9, 2, tone)
+    self:withoutShadow(function() self:partyInfoCentered(self:fitPartyInfo(mark.label, w - 4), x, y, w, 11, WHITE, 0) end)
+  end
+
+  -- stat chips flowed through a card's free rows ({ x, y, w }); what does
+  -- not fit is left out rather than drawn over the next card
+  function H:battleChips(chips, rows)
+    local colors, index = self.colors, 1
+    if not chips then return end
+    for _, row in ipairs(rows) do
+      local cx, limit = row[1], row[1] + row[3]
+      while chips[index] do
+        local chip = chips[index]
+        local text = chip.text
+        local cw = self:partyInfoWidth(text) + 6
+        if cx + cw > limit then
+          -- a narrow card: "DEF 1.5x" closes up to "DEF1.5x" before it gives up
+          text = text:gsub(" ", "")
+          cw = self:partyInfoWidth(text) + 4
+        end
+        if cx + cw > limit then break end
+        local ink = chip.up and colors.green or colors.red
+        RR(cx, row[2], cw, 11, 2, ink)
+        RR(cx + 1, row[2] + 1, cw - 2, 9, 2, colors.surface)
+        self:withoutShadow(function() self:partyInfoCentered(text, cx, row[2], cw, 11, ink, 0) end)
+        cx, index = cx + cw + 2, index + 1
+      end
+      if not chips[index] then return end
+    end
   end
 
   ---------------------------------------------------------------------------
@@ -590,6 +681,8 @@ return function(H, ui, K)
     end
   end
 
+  -- `facts`: the enemy-info picker draws its own types and weaknesses on the
+  -- card, so the battle's type pills and stat chips stay off it.
   function H:battleStatusCard(mon, x, y, w, player, drawPortrait, facts)
     if not mon then return end
     local colors = self.colors
@@ -604,9 +697,13 @@ return function(H, ui, K)
       RRrows(x + 2, y + 2, w - 4, 14, 3, 0, 6, a.L); R(x + 5, y + 2, w - 10, 1, a.Hi) end
     local level = mon.levelText or "L--"
     local levelWidth = self:partyInfoWidth(level)
-    local nameWidth = w - levelWidth - 19 - (mon.caught and 10 or 0)
+    local markWidth = not facts and self:battleMarkWidth(mon.mark) or 0
+    local nameWidth = w - levelWidth - 19 - (mon.caught and 10 or 0) - (markWidth > 0 and markWidth + 3 or 0)
     self:partyName(mon.name or translate("POKEMON"), x + 7, y + 4, WHITE, nameWidth)
     if mon.caught then self:v4MiniBall(x + w - levelWidth - 17, y + 6, "ok") end
+    if markWidth > 0 then
+      self:battleMarkPill(mon.mark, x + w - levelWidth - (mon.caught and 20 or 10) - markWidth, y + 5)
+    end
     self:partyInfo(level, x + w - levelWidth - 7, y + 4, WHITE)
     self:v4Seat(x + 4, y + 21, 52, fainted)
     if mon.types and not facts then
@@ -617,12 +714,26 @@ return function(H, ui, K)
     end
     local infoX, infoW = x + 62, w - 69
     if mon.statusId then self:v4StatusPill(mon.statusId, infoX, y + 24, mon.statusLabel) end
-    if not player and not mon.statusId and mon.statusLabel and mon.statusLabel ~= "" then
+    local statusText = not player and not mon.statusId and mon.statusLabel and mon.statusLabel ~= ""
+    if statusText then
       self:partyInfo(mon.statusLabel, infoX + 26, y + 22, colors.mutedInk, max(0, infoW - 26), "right")
     end
     self:v4HpBar(infoX, y + 44, infoW, mon.hp, mon.maxHp)
     if player then self:partyInfo(mon.hpText or "--/--", infoX, y + 56, colors.ink, infoW, "right") end
     if player and mon.expProgress then self:expBar(infoX, y + 69, infoW, mon.expProgress) end
+    if mon.chips and not facts then
+      local rows = {}
+      -- beside the status pill, then clear of the HP bar's tag (11 tall:
+      -- 21-31, 31-41); a foe has no HP numbers or EXP, so two more rows under its bar
+      local shift = mon.statusId and 24 or 0
+      if not statusText then rows[1] = { infoX + shift, y + 20, infoW - shift } end
+      rows[#rows + 1] = { infoX + shift, y + 32, infoW - shift }
+      if not player then
+        rows[#rows + 1] = { infoX, y + 53, infoW }
+        rows[#rows + 1] = { infoX, y + 65, infoW }
+      end
+      self:battleChips(mon.chips, rows)
+    end
   end
 
   -- Double-battle card (112×37): the singles card in miniature. Seat and
@@ -748,9 +859,16 @@ return function(H, ui, K)
   end
 
   function H:battleFullMoves(mon)
+    for slot in ipairs(self.fullBattleActions) do self:battleFullMoveCard(mon, slot) end
+    self:battleActionButton(mon.actionButton)
+  end
+
+  -- one of FULL GEAR's four move keys (a battle extension's move screen draws them one by one)
+  function H:battleFullMoveCard(mon, slot)
     local c = self.colors
-    for slot, rect in ipairs(self.fullBattleActions) do
-      local move = mon.moves[slot]
+    local rect = self.fullBattleActions[slot]
+    do
+      local move = rect and mon.moves[slot]
       if move and move.available then
         local x, y, w, h = rect.x, rect.y, rect.w, rect.h
         local pressed = self:beginPress(x, y, w, h, not move.disabled)
@@ -760,10 +878,11 @@ return function(H, ui, K)
         local ink = move.disabled and c.disabledInk or WHITE
         local stab = mon.typeHints ~= false and not move.disabled and self:moveHasStab(mon, move)
         local starX = x + w - (mon.details and 26 or 15)
-        self:partyName(move.name, x + 7, y + 4, ink, stab and starX - x - 10 or w - 29)
+        local nameX = self:moveCategoryMark(move.category, x + 6, y + 6) and 10 or 0
+        self:partyName(move.name, x + 7 + nameX, y + 4, ink, (stab and starX - x - 10 or w - 29) - nameX)
         if stab then ART(STAR, starX, y + 6, { ["#"] = hex("f8e070") }) end
         if move.disabled then
-          self:partyInfo(move.disabledLabel or "", x + 7, y + 22, WHITE)
+          self:partyInfo(self:fitPartyInfo(move.disabledLabel or "", w - 60), x + 7, y + 22, WHITE)
         else
           RR(x + 6, y + 23, 44, 11, 2, a.D)
           self:drawTypeBadgeLabel(move.type, move.typeLabel, x + 6, y + 23, 44, 11, WHITE)

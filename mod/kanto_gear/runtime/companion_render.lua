@@ -236,6 +236,8 @@ return function(
       if session.battle and currentBattleUIMode() == "info" then
         blocked = session.touchDown and not displayRuntime.touchGuard:allow(love.timer.getTime(), session.touchDown.epoch)
       end
+      if session.battle and session.battle.inputHold and session.battle.prompt == "moves"
+          and not session.moveInfo then blocked = true end
       pressTouch = displayRuntime.pressTouch(mode, choice, session.touchDown, owned, blocked)
       THEME.hgss:setTouch(pressTouch and pressTouch.x,
         pressTouch and pressTouch.y, not session.pendingFly and not session.pendingAction)

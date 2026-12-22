@@ -74,6 +74,8 @@ return function(displayRuntime, mod, session)
   -- at game bind: faulted providers get another chance with the new game
   function E.reset()
     E.faulted = {}
+    E.omniWant = nil
+    if E.omniPaused then E.omniWant = true end
   end
 
   -- True while the Gear's own battle view stands where the game's command and
@@ -376,6 +378,7 @@ return function(displayRuntime, mod, session)
   -- provider. -> true when the mod drew; false when it failed part-way and nil
   -- when it was not asked, both leaving the move screen to the Gear in the same
   -- frame.
+  E.registerMoveScreen = registerMoveScreen
   function E.drawMoveScreen(current, screen, G, H)
     if type(current) ~= "table" then return nil end
     local spec
@@ -431,8 +434,6 @@ return function(displayRuntime, mod, session)
     registerBattlerChipsProvider = function(id, fn) return add("chips", id, fn) end,
     registerInputHold = function(id, fn) return add("hold", id, fn) end,
     registerActionButton = registerActionButton,
-    -- (newer than api 1's first release: feature-detect it, battleUi.registerMoveScreen ~= nil)
-    registerMoveScreen = registerMoveScreen,
     unregister = unregister,
     hosting = function() return E.hosting() end,
   }

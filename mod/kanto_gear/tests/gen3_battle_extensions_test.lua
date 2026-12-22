@@ -1,3 +1,7 @@
+-- Third-party battle extensions in a native Gen 3 battle: live battle types,
+-- a provider's cards, matchups, marks and chips reach the Gear's battle view,
+-- its action button arms before the Gear's own move submit, and an input hold
+-- keeps taps away from the native menu.
 local path = assert(os.getenv("KANTO_GEAR_MOD_PATH"))
 local T = require("tests.modkit")
 local up = assert(loadfile(path .. "/tests/support/runtime.lua"))().get
@@ -30,6 +34,22 @@ _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
   Battle._active, Battle._auto, Battle._phase, Battle._st = true, false, "command", st
   Ui.reset({ headless = true }); Ui.bindState(st, game.session); Ui.openMenu(0)
   local function sync() display.gen3.syncScreens(); refresh() end
+  local tap = up(up(up(compose, "touchEvent"), "tap"), "tapBattle")
+  local function tapAt(x, y) tap(x / 1.5, y / 1.5) end
+  local function tapMove(slot)
+    tapAt(6 + (slot - 1) % 2 * 116 + 35, 33 + math.floor((slot - 1) / 2) * 85 + 35)
+  end
+  local function renders(label)
+    for _, mode in ipairs({ "gear", "full" }) do
+      options.battle_view = mode; sync()
+      T.check(pcall(display.drawContents), label .. " renders in " .. mode)
+    end
+    options.battle_view = "gear"; sync()
+  end
+
+  local B = api.exports and api.exports.battleUi
+  T.check(B ~= nil and B.api == 1, "the Gear exports battleUi api 1")
+
   -- live types come from the native battler, not the species
   sync()
   local status = hgss.battleStatus("player", session.battle.player)
@@ -57,6 +77,116 @@ _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
   options.info_level = "enhanced"
   sync()
   T.check(hgss.battleStatus("enemy").types, "Guide allows opponent typing")
+
+  -- hosting follows the battle view
+  -- (a fixture with no Gear display leaves the menu to the game in every view)
+  local shown = session.displayReady and true or false
+  T.eq(B.hosting(), shown, shown and "GEAR hosts the move menu" or "no Gear display: GEAR does not host")
+  options.battle_view = "full"; sync()
+  T.eq(B.hosting(), shown, shown and "FULL GEAR hosts the move menu" or "no Gear display: FULL GEAR does not host")
+  options.battle_view = "standard"; sync()
+  T.check(not B.hosting(), "STANDARD leaves the move menu to the game")
+  options.battle_view = "gear"; sync()
+
+  -- a provider's types, mark, chips, cards, categories and matchups
+  local armed, pressed = false, 0
+  T.check(B.registerBattlerTypesProvider("ext_probe", function(battler, ctx)
+    if battler == ctx.raw.player then return { types = { "FIRE" }, mark = { label = "TERA", type = "FIRE" } } end
+  end), "a types provider registers")
+  T.check(B.registerBattlerChipsProvider("ext_probe", function(battler, ctx)
+    if battler == ctx.raw.enemy then return { { text = "DEF 1.5x", up = true } } end
+  end), "a chips provider registers")
+  T.check(B.registerMoveCardProvider("ext_probe", function(slot)
+    if armed and slot == 1 then return { name = "GIGAVOLT HAVOC", type = "ELECTRIC", power = 160, category = "SPECIAL",
+      description = "A Z-Move." } end
+    if armed and slot == 4 then return { name = "-", disabled = true, disabledLabel = "NO Z-MOVE" } end
+  end), "a card provider registers")
+  T.check(B.registerEffectivenessProvider("ext_probe", function(slot, target)
+    if slot == 2 and target then return 4 end
+  end), "an effectiveness provider registers")
+  T.check(B.registerMoveCategoryProvider("ext_probe", function(move)
+    if move == 33 or move == "TACKLE" then return "PHYSICAL" end
+  end), "a category provider registers")
+  T.check(B.registerActionButton({ id = "ext_probe", order = 20,
+    state = function(ctx)
+      assert(ctx.battler == st.player, "the context names the choosing battler")
+      return { label = "Z-MOVE", armed = armed, type = "ELECTRIC" }
+    end,
+    press = function() armed = not armed; pressed = pressed + 1; st.player.__extProbe = armed; return true end,
+  }), "an action button registers")
+
+  Ui._mode = "moves"; sync()
+  status = hgss.battleStatus("player", session.battle.player)
+  T.eq(status.types and status.types[1], "FIRE", "a provider's types replace the live types")
+  T.eq(status.mark and status.mark.label, "TERA", "a provider's mark reaches the card")
+  local foe = hgss.battleStatus("enemy", session.battle.enemy)
+  T.eq(foe.chips and foe.chips[1].text, "DEF 1.5x", "a provider's stat chips reach the foe card")
+  local moves = hgss.battleMon().moves
+  T.eq(moves[2].effectiveness, 40, "a provider's matchup replaces the base hint")
+  T.eq(moves[4].category, "PHYSICAL", "a provider's category reaches the card")
+  local baseName = moves[1].name
+  T.check(baseName ~= "GIGAVOLT HAVOC", "an unarmed card keeps its move")
+  local button = hgss.battleMon().actionButton
+  T.check(button and button.label == "Z-MOVE" and not button.armed, "the action button is offered unarmed")
+  renders("an unarmed provider")
+  local skin = up(display.drawContents, "THEME").hgss
+  for _, wild in ipairs({ true, false }) do
+    local rect = wild and skin.battleWildActionRect or skin.battleActionRect
+    T.eq(rect.x * 2 + rect.w, 92 + (wild and 136 or 148), "action centered in the available strip")
+    T.check(skin:battleActionHit(rect.x, rect.y, wild), "first action pixel hits")
+    T.check(not skin:battleActionHit(rect.x + rect.w, rect.y, wild), "outside the action stays inactive")
+  end
+  options.info_level = "vanilla"; sync()
+  T.eq(hgss.battleStatus("enemy").chips, nil, "Vanilla hides opponent stat changes")
+  T.eq(hgss.battleMon().moves[4].category, nil, "Vanilla hides mod category")
+  T.eq(hgss.battleMon().moves[2].effectiveness, nil, "Vanilla hides mod matchups")
+  T.check(hgss.battleMon().actionButton, "mechanic controls remain available")
+  options.info_level = "enhanced"; sync()
+
+  -- the button arms through a tap; the Gear's own submit then commits it
+  tapAt(120, 15)
+  T.eq(pressed, 1, "a tap on the action button presses it")
+  sync()
+  moves = hgss.battleMon().moves
+  T.eq(moves[1].name, "GIGAVOLT HAVOC", "an armed card replaces the move's name")
+  T.eq(moves[1].power, 160, "an armed card replaces the move's power")
+  T.check(moves[4].disabled, "a slot without a gimmick move is disabled while armed")
+  T.check(hgss.battleMon().actionButton.armed, "the button shows the armed state")
+  renders("an armed provider")
+  local attempts, seen, submit = 0, nil, api.battle.submit
+  api.battle.submit = function(self, request, ...)
+    attempts = attempts + 1
+    if type(request) == "table" and request.kind == "move" then seen = st.player.__extProbe end
+    return true
+  end
+  tapMove(4)
+  T.eq(attempts, 0, "a disabled gimmick slot cannot be submitted")
+  tapMove(1)
+  T.eq(attempts, 1, "an armed move is submitted through the Gear")
+  T.eq(seen, true, "the arm is still set when the move is submitted")
+
+  -- an input hold keeps taps away from the move menu
+  T.check(B.registerInputHold("ext_probe", function() return true end), "an input hold registers")
+  sync()
+  T.check(session.battle.inputHold, "the hold reaches the snapshot")
+  tapMove(1); tapAt(120, 15)
+  T.eq(attempts, 1, "a held move menu ignores move taps")
+  T.eq(pressed, 1, "a held move menu ignores the action button")
+  renders("an input hold")
+
+  -- a provider that throws is contained and the battle view keeps drawing
+  B.unregister("ext_probe")
+  B.registerMoveCardProvider("ext_broken", function() error("broken card provider") end)
+  B.registerBattlerTypesProvider("ext_broken", function() error("broken types provider") end)
+  sync()
+  T.eq(hgss.battleMon().moves[1].name, baseName, "a failing provider leaves the move alone")
+  renders("a failing provider")
+  B.unregister("ext_broken")
+  sync()
+  T.check(session.battle.actionButtons == nil and not session.battle.inputHold, "unregistering clears the snapshot")
+
+  api.battle.submit = submit
+  st.player.__extProbe = nil
   Message.reset(); Battle._active, Battle._st = false, nil; Ui.reset({ headless = true })
 end
 dofile(path .. "/tests/gen3_fixture.lua")

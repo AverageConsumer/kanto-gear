@@ -18,6 +18,7 @@ return {
   ["TYPE|DRAGON"] = "ドラゴン", ["TYPE SHORT|DRAGON"] = "ドラ",
   ["TYPE|DARK"] = "あく", ["TYPE SHORT|DARK"] = "あく",
   ["TYPE|FAIRY"] = "フェアリー", ["TYPE SHORT|FAIRY"] = "よう",
+  ["TYPE|STELLAR"] = "ステラ", ["TYPE SHORT|STELLAR"] = "ステ",
   ["IMAGE FILTER"] = "がぞうフィルター",
   ["NEAREST"] = "さいきんぼう",
   ["BILINEAR"] = "バイリニア",

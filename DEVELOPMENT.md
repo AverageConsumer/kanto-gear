@@ -248,6 +248,50 @@ installed Recomp mods; registration does not download or update code.
 `tests/third_party_modules_test.lua` and `tests/gen3_modules_test.lua` exercise
 the interface, persistence, rendering ownership and fault handling in Gen 1–3.
 
+## Third-party battle extensions
+
+Kanto Gear implements Wooble's Gear Link `battleUi` API 1 in the Gen 3 Gear
+and Full Gear views. The caller owns the mechanic and move submission stays
+with the game. List `kanto_gear` as an optional dependency and register on
+`game.ready`. Use a stable lowercase ID starting with a letter.
+
+```lua
+local gear = mod.find("kanto_gear")
+local api = gear and gear.exports and gear.exports.battleUi
+if api and api.api == 1 then
+  api.unregister("my_mod")
+  api.registerActionButton({
+    id = "my_mod", order = 50,
+    state = function(ctx)
+      if canUse(ctx) then return { label = "MEGA", armed = isArmed(ctx) } end
+    end,
+    press = function(ctx) return toggle(ctx) end,
+  })
+end
+```
+
+Registration returns `true` or `nil, reason`. Each ID can register once per
+kind. `unregister(id)` removes every kind. Return nil when inactive. The
+lowest order wins the single button position, with ties sorted by ID.
+Use `hosting()` to check whether Gear currently owns the native command panel.
+
+| Register with (id, callback) | Callback arguments | Return value |
+| --- | --- | --- |
+| `registerMoveCardProvider` | slot, ctx | Table with optional name, type, power, accuracy, category, description, disabled and disabledLabel |
+| `registerMoveCategoryProvider` | moveId, ctx, slot | PHYSICAL, SPECIAL or STATUS |
+| `registerEffectivenessProvider` | slot, target, ctx | Damage multiplier, e.g. 0.5 or 2 |
+| `registerBattlerTypesProvider` | battler, ctx | Table with up to three types and an optional mark containing label and type |
+| `registerBattlerChipsProvider` | battler, ctx | Up to eight entries with text and a boolean up flag |
+| `registerInputHold` | ctx | True while a scene needs to block move taps |
+
+Treat `ctx` as read-only and temporary. It includes generation, edition,
+raw battle state, battler, battlerId, double, prompt, typeName(id) and
+target. A target may be nil in doubles. Slots run from 1 to 4. Providers
+are polled during snapshot refresh. The first non-nil answer wins, with
+type lists and marks resolved separately. Gear copies the supported fields
+and applies Discovery settings. A failing callback is logged and disabled
+until the next game. Keep callbacks cheap and avoid I/O.
+
 ## Translations
 
 Built-in UI catalogs live in `mod/kanto_gear/i18n/catalogs/`. English labels are

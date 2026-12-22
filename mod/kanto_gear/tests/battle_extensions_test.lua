@@ -17,6 +17,7 @@ local displayRuntime = {
 }
 local E = factory(displayRuntime, mod, session)
 local api = E.exports
+api.registerMoveScreen = E.registerMoveScreen
 local passed, failed = 0, 0
 local function check(ok, label)
   if ok then passed = passed + 1 else failed = failed + 1; print("FAIL " .. label) end
