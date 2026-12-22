@@ -149,7 +149,7 @@ return function(H, ui, K, read)
   -- type names are capitalised only as "Water-type"
   local TYPED = {}
   for word in ([[NORMAL FIRE WATER GRASS ELECTRIC ICE FIGHTING POISON GROUND FLYING
-      PSYCHIC BUG ROCK GHOST DRAGON DARK STEEL FAIRY]]):gmatch("%S+") do
+      PSYCHIC BUG ROCK GHOST DRAGON DARK STEEL FAIRY STELLAR]]):gmatch("%S+") do
     TYPED[word] = true
   end
   local extra = {}
@@ -196,7 +196,7 @@ return function(H, ui, K, read)
   local WHOLE = {}
   for word in ([[NOR FIR FIRE WAT WATER GRA GRASS ELE ELEC ELECT ELECTRIC ICE FIG FIGHT FIGHTING
       POI POISON GRO GROUND FLY FLYING PSY PSYCHIC BUG ROC GHO GHOST DRA DRAGON
-      DAR DARK STE STEEL FAI FAIRY NORMAL PAR PSN SLP BRN FRZ FNT TOX OK EGG ???]]):gmatch("%S+") do
+      DAR DARK STE STEEL FAI FAIRY STELLAR NORMAL PAR PSN SLP BRN FRZ FNT TOX OK EGG ???]]):gmatch("%S+") do
     WHOLE[word] = true
   end
 

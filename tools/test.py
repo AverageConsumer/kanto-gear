@@ -20,7 +20,7 @@ def editions(name):
     if name.startswith("rs_"): return GEN3[3:]
     if name.startswith("emerald_"): return ["emerald"]
     if name in {"gen3_native_test", "gen3_runtime_test", "gen3_progress_test", "gen3_online_test", "gen3_controls_test"}: return GEN3[:2]
-    if name in {"gen3_gifts_test", "gen3_trades_test", "gen3_move_learning_test", "gen3_battle_hints_test", "gen3_relearner_test", "achievement_find3_test"}: return GEN3[:3]
+    if name in {"gen3_gifts_test", "gen3_trades_test", "gen3_move_learning_test", "gen3_battle_hints_test", "gen3_battle_extensions_test", "gen3_relearner_test", "achievement_find3_test"}: return GEN3[:3]
     if name == "gen3_pokeblock_test": return GEN3[2:]
     if name.startswith("gen3_") or name in {"native_dex3_test", "explorer_items3_test", "explorer_snapshot3_test", "held_item_test", "party_storage_test", "unified_summary_test"}: return GEN3
     if name.startswith("gen2_") or name == "pokegear_native_test": return GEN2

@@ -117,6 +117,18 @@ return function(Gen3)
       out.level, out.status = view.level, view.status
     end
     for i, mon in ipairs(st.playerParty or {}) do enrich(snapshot.party[i], mon) end
+    -- The battler's types in this battle (Soak, Conversion, a Tera Type...), not
+    -- its species'. Battle extensions also receive the native battler itself.
+    local function live(out, battler)
+      if not (out and type(battler) == "table") then return end
+      out.nativeBattler = battler
+      if battler.type1 == nil then return end
+      local types = self:types({ battler.type1, battler.type2 })
+      -- Game path [Gen 3]: the ??? type (MYSTERY) is shown only when it is all there is.
+      if #types == 2 and types[2] == "MYSTERY" then table.remove(types, 2)
+      elseif #types == 2 and types[1] == "MYSTERY" then table.remove(types, 1) end
+      out.battleTypes = types
+    end
     local owner = snapshot.active == 2 and st.battlers and st.battlers[2] or st.player
     enrich(snapshot.player, owner and owner.mon)
     enrich(snapshot.enemy, st.enemy and st.enemy.mon)
@@ -126,6 +138,7 @@ return function(Gen3)
         local key = st.double and (side == "player" and snapshot.active or 1) or side
         local shown = self.Anim.shownBattler(key, source)
         enrich(out, shown and shown.mon)
+        live(out, shown or source)
         local _, hp, maxHp = self.Anim.displayHpRatio(key, shown)
         local exp, level = self.Anim.displayExpRatio(key, shown)
         out.hp, out.maxHp = math.floor(hp), maxHp
@@ -148,6 +161,7 @@ return function(Gen3)
         local key = st.double and out.id or out.side
         local shown = self.Anim.shownBattler(key, source)
         enrich(out, shown and shown.mon)
+        live(out, shown or source)
         local _, hp, maxHp = self.Anim.displayHpRatio(key, shown)
         local exp, level = self.Anim.displayExpRatio(key, shown)
         out.hp, out.maxHp = math.floor(hp), maxHp
@@ -176,6 +190,7 @@ return function(Gen3)
       end
       if players ~= 1 or enemies ~= 1 then target = nil end
     end
+    snapshot.nativeTarget = target or nil
     for index, move in ipairs(snapshot.moves or {}) do
       if snapshot.prompt == "moves" then
         local reason = require("src.core.game3.battle.commands").selectionError(st, move.slot or index, snapshot.active)
@@ -183,14 +198,52 @@ return function(Gen3)
       end
       -- API 3 snapshots already carry symbolic move and type IDs.
       if type(move.id) == "number" then move.id = self.Moves.constName(move.id) end
+      -- A type past the base 18 (a mod's added type, such as Fairy on Gen 3)
+      -- reaches the unified snapshot as nil. The game's own move row still
+      -- has it, so read it there rather than showing the move as typeless.
+      if move.type == nil and move.id ~= nil then
+        local ok, row = pcall(self.Moves.get, move.id)
+        if ok and type(row) == "table" then move.type = row.type end
+      end
       -- Base type matchup, as in the other editions.
       if target and move.id ~= "HIDDEN_POWER" and move.id ~= "WEATHER_BALL" then
         move.effectiveness = self.Types.effectiveness(self.Types.ID[move.type] or move.type,
           target.type1, target.type2) * 10
       end
-      move.type = self.typeNames[move.type] or move.type
+      move.type = self:nativeTypeName(move.type) or move.type
     end
     return snapshot
+  end
+  -- A native type ID's name. A type registered after the adapter was made
+  -- (another mod's) is looked up in the live type table and remembered.
+  function Gen3:nativeTypeName(id)
+    local names = self.typeNames
+    local name = names[id]
+    if name == nil and type(id) == "number" and self.Types and self.Types.ID then
+      for typeName, typeId in pairs(self.Types.ID) do
+        if names[typeId] == nil then names[typeId] = typeName end
+      end
+      name = names[id]
+    end
+    return name
+  end
+  -- What a battle extension is told (runtime/battle_extensions.lua): the native
+  -- battle state, the battler choosing a command and the foe a move would hit
+  -- (nil while a double battle has two). Live tables, to be read, never kept.
+  function Gen3:battleContext(snapshot)
+    local state = self:battleState()
+    local st = state and state.battle
+    if not st then return nil end
+    local id = (self.BattleUI and self.BattleUI._active) or 0
+    local battler = st.double and st.battlers and st.battlers[id] or st.player
+    local adapter = self
+    return {
+      generation = 3, edition = self.profile and self.profile.id,
+      raw = st, battler = battler, battlerId = id, double = st.double == true,
+      target = snapshot and snapshot.nativeTarget or nil,
+      prompt = snapshot and snapshot.prompt,
+      typeName = function(id) return adapter:nativeTypeName(id) end,
+    }
   end
   function Gen3:catchChance(itemId, st)
     if not st or not st.wild or st.ghost or st.noCatch or st.double

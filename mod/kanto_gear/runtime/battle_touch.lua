@@ -245,6 +245,22 @@ return function(
       return
     end
     if session.battle.prompt == "moves" then
+      -- Mod path [Gen 3]: a battle extension (a Dynamax scene...) holds the move menu.
+      if session.battle.inputHold then return end
+      local action = session.battle.actionButtons and session.battle.actionButtons[1]
+      if action then
+        local hit
+        if THEME.style == "hgss" then
+          hit = THEME.hgss:battleActionHit(x * THEME.hgssScale, y * THEME.hgssScale)
+        else
+          hit = y < HEADER and x >= 104
+        end
+        if hit then
+          local ctx = displayRuntime.gen3 and displayRuntime.gen3:battleContext(session.battle)
+          if displayRuntime.battleExtensions.press(action.id, ctx) then displayRuntime.haptic("snap") end
+          return
+        end
+      end
       if THEME.style == "hgss" then
         local hx, hy = x * THEME.hgssScale, y * THEME.hgssScale
         if hy < 30 and hx < 28 then back(); return end
