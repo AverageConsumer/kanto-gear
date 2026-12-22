@@ -9,7 +9,11 @@
     "sapphire": "C:/path/to/sapphire/data/generated/gba"
   },
   "gen1_data": "C:/path/to/red/data/generated",
-  "gen2_data": { "crystal": "C:/path/to/crystal/data/generated" },
+  "gen2_data": {
+    "gold": "C:/path/to/gold/data/generated",
+    "silver": "C:/path/to/silver/data/generated",
+    "crystal": "C:/path/to/crystal/data/generated"
+  },
   "node": "node",
   "node_modules": "C:/path/to/node_modules",
   "chromium": "C:/path/to/chrome.exe"

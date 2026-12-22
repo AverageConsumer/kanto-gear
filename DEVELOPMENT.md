@@ -93,8 +93,8 @@ same private touch input as the full app.
 ### API 3 host contract
 
 Gear opts into API 3, available in Gen1Recomp 0.3.93 and newer. The release
-fixtures use the exact 0.3.96 source
-(`0e92b587468c2db7c386f055fc272e6505b0f401`). API 2 hosts are rejected by
+fixtures use the exact 0.4.20 source
+(`ed201a9c35ca04aea5cc5cbd255173ede3058e1c`). API 2 hosts are rejected by
 the manifest.
 
 Gen 3 definitions come from `mod.content` and battle snapshots/intents from
