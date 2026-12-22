@@ -117,6 +117,17 @@ return function(Gen3)
       out.level, out.status = view.level, view.status
     end
     for i, mon in ipairs(st.playerParty or {}) do enrich(snapshot.party[i], mon) end
+    -- The battler's types in this battle (Soak, Conversion, a Tera Type...), not
+    -- its species'.
+    local function live(out, battler)
+      if not (out and type(battler) == "table") then return end
+      if battler.type1 == nil then return end
+      local types = self:types({ battler.type1, battler.type2 })
+      -- Game path [Gen 3]: the ??? type (MYSTERY) is shown only when it is all there is.
+      if #types == 2 and types[2] == "MYSTERY" then table.remove(types, 2)
+      elseif #types == 2 and types[1] == "MYSTERY" then table.remove(types, 1) end
+      if #types > 0 then out.battleTypes = types end
+    end
     local owner = snapshot.active == 2 and st.battlers and st.battlers[2] or st.player
     enrich(snapshot.player, owner and owner.mon)
     enrich(snapshot.enemy, st.enemy and st.enemy.mon)
@@ -126,6 +137,7 @@ return function(Gen3)
         local key = st.double and (side == "player" and snapshot.active or 1) or side
         local shown = self.Anim.shownBattler(key, source)
         enrich(out, shown and shown.mon)
+        live(out, shown or source)
         local _, hp, maxHp = self.Anim.displayHpRatio(key, shown)
         local exp, level = self.Anim.displayExpRatio(key, shown)
         out.hp, out.maxHp = math.floor(hp), maxHp
@@ -148,6 +160,7 @@ return function(Gen3)
         local key = st.double and out.id or out.side
         local shown = self.Anim.shownBattler(key, source)
         enrich(out, shown and shown.mon)
+        live(out, shown or source)
         local _, hp, maxHp = self.Anim.displayHpRatio(key, shown)
         local exp, level = self.Anim.displayExpRatio(key, shown)
         out.hp, out.maxHp = math.floor(hp), maxHp

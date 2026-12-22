@@ -3330,6 +3330,12 @@ function love.load()
       if subject == player then drawPortrait(slot, x, y, size, fainted)
       else drawPortrait(gen1 and 4 or 2, x, y, size, fainted) end
     end
+    if os.getenv("KANTO_GEAR_PREVIEW_LIVE_TYPES") == "1" then
+      player.types, enemy.types = { "WATER", "ICE" }, { "PSYCHIC" }
+      mon.moves[1].pp, mon.moves[1].maxPp, mon.moves[1].ppText = 3, 15, "3/15"
+    else
+      player.types = nil
+    end
     if screen == "battle_full_moves" then
       theme:battleFullStatuses(player, enemy, portrait, playerTeam, enemyTeam)
       for _, move in ipairs(mon.moves) do move.available = true end

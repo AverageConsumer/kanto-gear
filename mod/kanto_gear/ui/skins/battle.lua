@@ -577,7 +577,20 @@ return function(H, ui, K)
   -- Full Gear battle: status cards, move keys, Safari keys; double-battle
   -- opponent picker reuses the status card.
   ---------------------------------------------------------------------------
-  function H:battleStatusCard(mon, x, y, w, player, drawPortrait)
+  -- Center the group including the gaps. A single type can use the full seat.
+  function H:battleTypePills(types, labels, x, y, w, fainted)
+    local n = min(#types, 3)
+    if n == 0 then return end
+    local gap = n == 2 and 2 or 1
+    local pw = floor((w - (n - 1) * gap) / n)
+    local left = x + floor((w - n * pw - (n - 1) * gap) / 2)
+    for i = 1, n do
+      self:v4TypePill(types[i], labels and labels[i], left, y, pw, fainted)
+      left = left + pw + gap
+    end
+  end
+
+  function H:battleStatusCard(mon, x, y, w, player, drawPortrait, facts)
     if not mon then return end
     local colors = self.colors
     local accent = player and hex("3ea04c") or hex("d84838")
@@ -596,7 +609,12 @@ return function(H, ui, K)
     if mon.caught then self:v4MiniBall(x + w - levelWidth - 17, y + 6, "ok") end
     self:partyInfo(level, x + w - levelWidth - 7, y + 4, WHITE)
     self:v4Seat(x + 4, y + 21, 52, fainted)
-    drawPortrait(mon, x + 5, y + 22, 50, fainted)
+    if mon.types and not facts then
+      drawPortrait(mon, x + 12, y + 23, 36, fainted)
+      self:battleTypePills(mon.types, mon.typeLabels, x + 5, y + 62, 50, fainted)
+    else
+      drawPortrait(mon, x + 5, y + 22, 50, fainted)
+    end
     local infoX, infoW = x + 62, w - 69
     if mon.statusId then self:v4StatusPill(mon.statusId, infoX, y + 24, mon.statusLabel) end
     if not player and not mon.statusId and mon.statusLabel and mon.statusLabel ~= "" then
@@ -625,7 +643,17 @@ return function(H, ui, K)
     R(x + 1, y + 4, 2, 29, lit and accent or mix(colors.surface, accent, 0.55))
     local fainted = mon.statusId == "FNT" or (mon.hp or 0) <= 0
     self:v4Seat(x + 5, y + 6, 26, fainted)
-    drawPortrait(mon, x + 6, y + 7, 24, fainted)
+    if mon.types and #mon.types > 0 then
+      drawPortrait(mon, x + 9, y + 7, 18, fainted)
+      local n = min(#mon.types, 3)
+      for i = 1, n do
+        local sx = x + 18 - (4 * n - 1) + (i - 1) * 8
+        R(sx, y + 26, 6, 6, colors.outline)
+        R(sx + 1, y + 27, 4, 4, self:typeColor(mon.types[i]))
+      end
+    else
+      drawPortrait(mon, x + 6, y + 7, 24, fainted)
+    end
     local level = mon.levelText or "L--"
     local lw = self:partyInfoWidth(level)
     self:partyInfo(self:fitPartyInfo(mon.name or translate("POKEMON"), 72 - lw), x + 35, y + 1, colors.ink, 72 - lw)
@@ -672,7 +700,7 @@ return function(H, ui, K)
           self:v4Window(6, y, 228, 78, { fill = self.colors.bandLight })
           self:partyInfo("--", 6, y + 33, self.colors.disabledInk, 228, "center")
         else
-          self:battleStatusCard(mon, 6, y, 228, false, drawPortrait)
+          self:battleStatusCard(mon, 6, y, 228, false, drawPortrait, mon.type ~= nil)
           self:opponentFacts(mon, 68, y)
           ART({ "#..", "##.", "###", "##.", "#.." }, 222, y + 64, { ["#"] = self.colors.mutedInk })
         end
@@ -741,7 +769,8 @@ return function(H, ui, K)
           self:drawTypeBadgeLabel(move.type, move.typeLabel, x + 6, y + 23, 44, 11, WHITE)
           self:fullMoveMatchup(move, x + 52, y + 23, a)
         end
-        self:partyInfo(move.ppText or "", x + w - 49, y + 21, ink, 42, "right")
+        local low = not move.disabled and move.pp and move.maxPp and move.maxPp > 0 and move.pp * 4 <= move.maxPp
+        self:partyInfo(move.ppText or "", x + w - 49, y + 21, low and hex("f8e070") or ink, 42, "right")
         if self.nativeFocus and mon.moveIndex == slot and not move.disabled then self:focusFrame(x, y, w, h) end
         self:endPress(pressed)
         if mon.details then

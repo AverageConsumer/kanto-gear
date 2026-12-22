@@ -29,6 +29,7 @@ return function(
       name = THEME:moveName(source, session.game.data),
       type = moveType,
       typeLabel = THEME:typeName(moveType, mod.content),
+      pp = source.pp or maxPp, maxPp = maxPp,
       ppLabel = THEME:translate("PP"),
       ppText = THEME:format("%d/%d", source.pp or maxPp, maxPp),
       powerLabel = THEME:translate("PWR"),
@@ -55,7 +56,7 @@ return function(
     local view = {
       species = player.species, source = player,
       name = player.name or def.name or player.species or "POKEMON",
-      types = def.types or {},
+      types = player.battleTypes or def.types or {},
       fightLabel = THEME:translate("FIGHT"),
       bagLabel = THEME:translate("BAG"),
       partyLabel = THEME:translate("POKEMON"),
@@ -79,7 +80,15 @@ return function(
     local hp = math.max(0, source.hp or 0)
     local maxHp = source.maxHp or source.stats and source.stats.hp or hp
     local statusId = hp <= 0 and "FNT" or source.status
+    local disclose = side == "player" or assist("enemy_details")
+    local types = disclose and source.battleTypes or nil
+    local labels
+    if types then
+      labels = {}
+      for i, id in ipairs(types) do labels[i] = THEME:typeName(id, mod.content) end
+    end
     return {
+      types = types, typeLabels = labels,
       expProgress = side == "player" and source.expProgress or nil,
       species = source.species,
       id = source.id, absent = source.absent, side = side,

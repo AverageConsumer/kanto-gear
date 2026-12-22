@@ -126,6 +126,12 @@ return function(
     end
   end
 
+  local function typesChanged(before, after)
+    local a, b = before and before.battleTypes, after and after.battleTypes
+    if not a or not b then return a ~= b end
+    return a[1] ~= b[1] or a[2] ~= b[2]
+  end
+
   local function refreshBattle()
     local nextBattle = mod.battle and mod.battle:snapshot() or nil
     if displayRuntime.gen3 then nextBattle = displayRuntime.gen3:battleSnapshot(nextBattle) end
@@ -202,7 +208,8 @@ return function(
       or (session.battle and nextBattle and session.battle.revision ~= nextBattle.revision)
       or (session.battle and nextBattle and prepareBattleSnapshot(session.battle, nextBattle))
       or (session.battle and nextBattle and (
-        (session.battle.player and session.battle.player.hp) ~= (nextBattle.player and nextBattle.player.hp)
+        typesChanged(session.battle.player, nextBattle.player) or typesChanged(session.battle.enemy, nextBattle.enemy)
+        or (session.battle.player and session.battle.player.hp) ~= (nextBattle.player and nextBattle.player.hp)
         or (session.battle.player and session.battle.player.expProgress) ~= (nextBattle.player and nextBattle.player.expProgress)
         or (session.battle.player and session.battle.player.level) ~= (nextBattle.player and nextBattle.player.level)
         or (session.battle.player and session.battle.player.maxHp) ~= (nextBattle.player and nextBattle.player.maxHp)
@@ -224,7 +231,7 @@ return function(
     if session.battle and nextBattle and nextBattle.double then
       for i, mon in ipairs(nextBattle.battlers or {}) do
         local before = session.battle.battlers and session.battle.battlers[i]
-        if not before or before.id ~= mon.id or before.hp ~= mon.hp
+        if not before or typesChanged(before, mon) or before.id ~= mon.id or before.hp ~= mon.hp
             or before.maxHp ~= mon.maxHp or before.species ~= mon.species
             or before.name ~= mon.name or before.status ~= mon.status or before.absent ~= mon.absent
             or before.level ~= mon.level or before.expProgress ~= mon.expProgress
