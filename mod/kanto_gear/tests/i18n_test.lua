@@ -158,8 +158,8 @@ for _, language in ipairs({ "de", "es", "fr", "ja", "it", "pt-BR" }) do
   for key, value in pairs(catalogs[language]) do
     count = count + 1
     check(reference[key] ~= nil, language .. " has no extra key: " .. key)
-    check(value == false or type(value) == "string" and value ~= "",
-      language .. " has a translation or an explicit fallback: " .. key)
+    check(type(value) == "string" and value:find("%S"),
+      language .. " has a non-empty translation: " .. key)
     check(localized:text(key) == (value or key), language .. " resolves its translation or English fallback: " .. key)
     if value == false then expectedMissing[#expectedMissing + 1] = key end
   end
@@ -171,17 +171,6 @@ for _, language in ipairs({ "de", "es", "fr", "ja", "it", "pt-BR" }) do
   table.sort(expectedMissing)
   check(table.concat(localized:coverage(language), "|") == table.concat(expectedMissing, "|"),
     language .. " missing translations come directly from its catalog")
-end
-
-for key, value in pairs(reference) do
-  check(type(value) == "string" and value ~= "",
-    "de has a non-empty value: " .. key)
-end
-for key, value in pairs(catalogs.it) do
-  check(type(value) == "string" and value ~= "", "Italian has a complete translation: " .. key)
-end
-for key, value in pairs(catalogs["pt-BR"]) do
-  check(type(value) == "string" and value ~= "", "Brazilian Portuguese has a complete translation: " .. key)
 end
 
 -- Literal callsites are a release gate; dynamic screen models are additionally

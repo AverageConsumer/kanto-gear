@@ -257,8 +257,8 @@ Use `THEME:translate` or `THEME:format` explicitly for Gear-owned labels.
 Render game-provided names and dialogue directly; shared drawing helpers must
 not translate arbitrary text or translate the same label twice.
 
-Use `false` for an untranslated entry in any catalog; it falls back to English.
-Tests and previews derive missing translations directly from these markers.
+During development, `false` marks a temporary English fallback in previews.
+The release tests require a non-blank translation in every built-in catalog.
 Coverage is not linguistic validation. Older standalone UI packs remain in
 Git history; full-game translation mods are independent.
 
