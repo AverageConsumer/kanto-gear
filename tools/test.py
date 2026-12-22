@@ -27,7 +27,7 @@ def editions(name):
     if name.startswith("gen1_"): return GEN1
     if name in {"legacy_pc_runtime_test", "legacy_shop_test", "legacy_bag_test"}: return GEN1 + GEN2
     if name in {"compat_test", "battle_modes_test", "level_up_runtime_test", "native_dex_test", "touch_companion_test", "party_summary_test", "legacy_party_test", "third_party_modules_test"}: return GEN1 + GEN2
-    if name == "calendar_runtime_test": return ["red"] + GEN2
+    if name in {"calendar_runtime_test", "fruit_trees_test"}: return ["red"] + GEN2
     if name in {"legacy_save_test", "legacy_storage_test", "start_menu_runtime_test",
                 "touch_guard_test", "unified_choice_test", "unified_naming_test"}:
         return GEN1 + GEN2
