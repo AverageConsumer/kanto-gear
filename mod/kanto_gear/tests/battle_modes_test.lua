@@ -92,6 +92,28 @@ for _, style in ipairs({ "hgss", "hgss_dark" }) do
       mode .. " cursor follows the visible lower geometry only when owned")
     snapshot.prompt = "moves"; raw.phase = "moves"; refresh()
     T.eq(call("battle.move_grid_navigation", raw, false), owns, mode .. " move navigation")
+    raw.wideLayout = function() return true end
+    T.eq(call("battle.move_grid_navigation", raw, false), gen == 1 or owns,
+      mode .. " wide layout follows the menu that owns the D-pad")
+    T.eq(call("battle.move_grid_navigation", raw, true), true, "respect another mod's grid")
+    if gen == 2 then
+      local Battle = require("src.ui.gen2.BattleState")
+      local moves = { {}, {}, {} }
+      local state = setmetatable({
+        phase = "moves", slideFrame = 999, game = { input = {}, options = { battleLayout = "wide" } },
+        updateAlarm = function() end, stepFrontAnim = function() end, syncTyper = function() end,
+        playerMoves = function() return moves end,
+        moveGridNavigation = function() return call("battle.move_grid_navigation", raw, false) end,
+      }, { __index = Battle })
+      for key, expected in pairs({ down = owns and 3 or 2, up = 3,
+          left = owns and 2 or 1, right = owns and 2 or 1 }) do
+        state.moveIndex = 1
+        state.game.input.wasPressed = function(_, button) return button == key end
+        state:update(0)
+        T.eq(state.moveIndex, expected, mode .. " Gen 2 wide with three moves, " .. key)
+      end
+    end
+    raw.wideLayout = nil
     raw.phase = nil
     T.check(pcall(display.drawContents), mode .. " move page renders")
     -- The same mode contract must survive native party/text/learning overlays.

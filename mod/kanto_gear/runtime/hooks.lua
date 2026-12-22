@@ -487,6 +487,12 @@ return function(
   -- Game path [Gen 1/2]: the legacy navigation hook remaps their menu grid; native Gen 3 navigation is handled by its presentation adapter.
   mod.hooks:wrap("battle.move_grid_navigation", function(next, state)
     if next(state) == true then return true end
+    -- Gen 2 widens the battlefield but still draws a vertical move list.
+    -- Only Gear's own battle menus need grid input there.
+    if compat.isGen2() then
+      return bottomOwnsBattleUI(customBattleLayout(), session.active,
+        hasDisplay(), session.displayReady, state, session.battle)
+    end
     return not displayRuntime.gen3 and companionMoveGrid(state)
   end)
 
