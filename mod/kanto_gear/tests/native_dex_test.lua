@@ -380,7 +380,17 @@ _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
     T.eq(done,0,"description swipes do not close registration")
     click(120,183)
     T.eq(entry.page,2,"registration advances its actual second description page")
+    local last = view()
     click(120,183)
+    if entry.closeFade then
+      T.eq(done,0,"the native fade owns completion")
+      T.check(not last.valid() and not view().dexModel.canUse,"closing disables stale and fresh controls")
+      T.eq(click(120,183),nil,"a second touch cannot repeat the closing action")
+      for _ = 1, 60 do
+        if game.stack:top() ~= entry then break end
+        tick()
+      end
+    end
   end
   T.eq(done,1,"final registration/preview page runs the original completion callback once")
   T.eq(game.stack:top(),game.world,"completed entry restores the native world")

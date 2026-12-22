@@ -16,7 +16,12 @@ local function describe(top, game, generation, previous)
       local entry = top.dex.entries[row.species] or {}
       return { kind = "profile", species = row.species, owned = row.caught, page = top.page,
         description = row.caught and ({ entry.text or "", entry.text2 or "" })[top.page] or "",
-        field = top.newEntry and nil or "entryAction",
+        field = not top.newEntry and "entryAction" or nil,
+        -- Newer hosts finish registration after a native fade. Keep the
+        -- last page visible but block input until the stack changes.
+        valid = top.newEntry and function(preview)
+          return preview or not (top.closeFade or top.closeFadeDone)
+        end or nil,
         actions = top.newEntry and { { label = "CONTINUE" } } or {
           { label = "PAGE" }, { label = "AREA" }, { label = "CRY" }, { label = "PRNT" } } }
     elseif top.view == "area" then
