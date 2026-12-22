@@ -20,7 +20,7 @@ local function describe(top, game, isGen2)
         item = top.submenu.row, title = top.submenu.row.name }
     end
     return { kind = "items", source = top, field = "index", rows = top.rows, cancel = true,
-      pocket = not top.switching and top:pocket().label or nil,
+      pocket = not top.switching and top:pocket().id or nil,
       pocketIndex = top.pocketIndex, switching = top.switching, title = title }
   end
   local function isBag(candidate)

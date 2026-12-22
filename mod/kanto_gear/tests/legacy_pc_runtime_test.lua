@@ -16,6 +16,7 @@ end
 local input = hook("input.step")
 local display = up(input, "displayRuntime")
 local world = { map = { id = "PALLET_TOWN", def = {} } }
+if generation == 2 then assert(loadfile(path .. "/tests/support/gen2_text.lua"))()(run.data, world) end
 local stack = { states = { world } }
 function stack:top() return self.states[#self.states] end
 function stack:push(state) self.states[#self.states + 1] = state end
@@ -116,7 +117,7 @@ if generation == 2 then
   local pocketPage = list
   step("right")
   T.check(not pocketPage.valid(), "native pocket switch rejects the old item page")
-  T.eq(view().title, "POKé BALLS", "deposit shows the actual selected pocket")
+  T.eq(view().title, "POKE BALLS", "deposit uses the translated Gear key for the selected pocket")
   step("left")
 end
 choose(1)
