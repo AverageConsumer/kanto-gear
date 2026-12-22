@@ -378,7 +378,6 @@ return function(displayRuntime, mod, session)
   -- provider. -> true when the mod drew; false when it failed part-way and nil
   -- when it was not asked, both leaving the move screen to the Gear in the same
   -- frame.
-  E.registerMoveScreen = registerMoveScreen
   function E.drawMoveScreen(current, screen, G, H)
     if type(current) ~= "table" then return nil end
     local spec
@@ -387,8 +386,13 @@ return function(displayRuntime, mod, session)
     end
     if not spec or E.faulted[spec.row] then return nil end
     screen.key = current.key
-    local pressActive, textShadow, suspended
-    if H then pressActive, textShadow, suspended = H.pressActive, H.textShadow, H.shadowSuspended end
+    local pressActive, textShadow, suspended, frozen, touch
+    if H then
+      pressActive, textShadow, suspended = H.pressActive, H.textShadow, H.shadowSuspended
+      frozen, touch = H.frozenTime, H.touchEnabled
+      -- A static theme must not advance when the user taps or a status changes.
+      if H.motionEnabled == false or H.ambientEnabled == false then H.frozenTime = 0 end
+    end
     local depth = G.getStackDepth and G.getStackDepth()
     G.push("all")
     local ok, err = pcall(spec.draw, screen)
@@ -397,7 +401,10 @@ return function(displayRuntime, mod, session)
     else
       G.pop()
     end
-    if H then H.pressActive, H.textShadow, H.shadowSuspended = pressActive, textShadow, suspended end
+    if H then
+      H.pressActive, H.textShadow, H.shadowSuspended = pressActive, textShadow, suspended
+      H.frozenTime, H.touchEnabled = frozen, touch
+    end
     if ok then return true end
     E.faulted[spec.row] = true
     session.dirty, session.nextPoll = true, 0
@@ -434,6 +441,7 @@ return function(displayRuntime, mod, session)
     registerBattlerChipsProvider = function(id, fn) return add("chips", id, fn) end,
     registerInputHold = function(id, fn) return add("hold", id, fn) end,
     registerActionButton = registerActionButton,
+    registerMoveScreen = registerMoveScreen,
     unregister = unregister,
     hosting = function() return E.hosting() end,
   }

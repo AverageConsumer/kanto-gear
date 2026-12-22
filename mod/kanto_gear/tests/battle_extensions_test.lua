@@ -17,7 +17,6 @@ local displayRuntime = {
 }
 local E = factory(displayRuntime, mod, session)
 local api = E.exports
-api.registerMoveScreen = E.registerMoveScreen
 local passed, failed = 0, 0
 local function check(ok, label)
   if ok then passed = passed + 1 else failed = failed + 1; print("FAIL " .. label) end
@@ -256,6 +255,13 @@ check(E.drawMoveScreen({ id = "nobody", key = "x" }, screen, G, H) == nil, "an u
 check(E.drawMoveScreen(onSnap.moveScreen, screen, G, H) == true and drew == 1 and screen.seen == "on",
   "the named move screen draws with its key")
 check(depth == 1, "the graphics stack is put back")
+H.motionEnabled, H.frozenTime = false, 12
+local originalDraw = E.screens[1].draw
+local observedTime
+E.screens[1].draw = function() observedTime = H.frozenTime end
+E.drawMoveScreen(onSnap.moveScreen, screen, G, H)
+check(observedTime == 0 and H.frozenTime == 12, "disabled motion freezes only the extension clock")
+E.screens[1].draw = originalDraw
 local leaky = 0
 E.screens[1].draw = function()
   G.push(); G.push(); H.pressActive, H.textShadow, H.shadowSuspended = true, false, true

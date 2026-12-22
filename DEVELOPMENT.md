@@ -292,6 +292,21 @@ type lists and marks resolved separately. Gear copies the supported fields
 and applies Discovery settings. A failing callback is logged and disabled
 until the next game. Keep callbacks cheap and avoid I/O.
 
+### Custom move screens
+
+Feature-detect `api.registerMoveScreen`. It accepts a table with an `id`,
+`active(ctx)` and `draw(screen)`. Return nil from `active` to keep the default
+screen, or a short theme key such as `"tera:FIRE"`. The first active screen
+draws. The snapshot keeps the key and refreshes when it changes.
+
+Draw the background first. Then call `screen:drawStatus()`,
+`screen:drawCard(slot)` for slots 1 through 4 and `screen:drawActionButton()`.
+Keep `screen.cards` and `screen.actionRect` unchanged. Gear owns touch handling
+in the fixed 240 × 216 canvas. Use `screen.mon`, `screen.full`, `screen.focus`
+and `screen:stab(move)` for presentation. Use `screen.H:clock()` and
+`screen.H:wantAmbient(seconds, fps)` so disabling motion freezes the theme.
+Drawing failures restore the normal move menu in the same frame.
+
 ## Translations
 
 Built-in UI catalogs live in `mod/kanto_gear/i18n/catalogs/`. English labels are
