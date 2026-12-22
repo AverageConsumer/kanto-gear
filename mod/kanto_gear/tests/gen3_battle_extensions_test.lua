@@ -67,6 +67,28 @@ _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
       "a ruleset's extra type is named")
   end
 
+  -- a move type the engine's unified view cannot name (a mod's added type, as
+  -- Fairy on Gen 3) arrives as nil; the card names it from the game's move row
+  do
+    local battleApi = api.battle
+    local realSnapshot = battleApi and battleApi.snapshot
+    if type(realSnapshot) == "function" then
+      battleApi.snapshot = function(self, ...)
+        local snap, why = realSnapshot(self, ...)
+        if type(snap) == "table" and type(snap.moves) == "table" and snap.moves[1] then
+          snap.moves[1].type = nil
+        end
+        return snap, why
+      end
+      local mode = Ui._mode
+      Ui._mode = "moves"; sync()
+      T.eq(hgss.battleMon().moves[1].type, "ELECTRIC",
+        "a move the unified snapshot leaves untyped takes the game's own type")
+      battleApi.snapshot = realSnapshot
+      Ui._mode = mode; sync()
+    end
+  end
+
   -- hosting follows the battle view
   -- (a fixture with no Gear display leaves the menu to the game in every view)
   local shown = session.displayReady and true or false
