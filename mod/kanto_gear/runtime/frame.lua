@@ -136,7 +136,8 @@ return function(
     local nextBattle = mod.battle and mod.battle:snapshot() or nil
     if displayRuntime.gen3 then nextBattle = displayRuntime.gen3:battleSnapshot(nextBattle) end
     -- Mod path [Gen 3]: third-party battle extensions answer once per snapshot, never per draw.
-    if displayRuntime.gen3 and nextBattle and displayRuntime.battleExtensions.any()
+    if displayRuntime.gen3 and nextBattle and not nextBattle.nativeUnsupported
+        and not displayRuntime.gearModules.shown and displayRuntime.battleExtensions.any()
         and (mod.options:get("battle_view") == "gear" or mod.options:get("battle_view") == "full") then
       displayRuntime.battleExtensions.annotate(nextBattle,
         displayRuntime.gen3:battleContext(nextBattle))

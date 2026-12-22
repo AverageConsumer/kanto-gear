@@ -176,6 +176,16 @@ moves are marked, and touch feedback only plays when a control can act.
 Specialized, tutorial and native online flows retain the original controls
 when Gear cannot safely take ownership.
 
+In Gen 3, **Gear** and **Full Gear** show live battle types. Move cards warn
+when a move has a quarter of its PP or less. With compatible versions of
+[WoobleDex](https://github.com/poooooby/national_dex_gen3) or
+[Galar Rising](https://github.com/poooooby/max-raids), open Fight and tap the
+special action above the moves to preview it. Tap again to cancel or choose
+a move to confirm. The installed mods decide which actions are available.
+Dynamax takes priority when offered. Max Raids keep their own controls.
+Gear pauses [OmniUI](https://github.com/1Jamie/omni_ui)'s battle overlay
+while it controls the menus. All three mods are optional.
+
 <p align="center">
   <img src="screenshots/4.0-battle-root-cgear-dark.png" width="49%" alt="C-Gear battle command screen">
   <img src="screenshots/4.0-battle-moves-cgear-dark.png" width="49%" alt="C-Gear move selection">
@@ -331,8 +341,9 @@ and released under the [MIT License](LICENSE). Spanish was contributed by
 and Brazilian Portuguese by [**Solid One (@leomontenegro6)**](https://github.com/leomontenegro6),
 with translation assistance from Gemini.
 Special thanks to [@Rocky5150](https://github.com/Rocky5150) for extensive device testing.
-Thanks to [@poooooby](https://github.com/poooooby) for WoobleSpritePack
-support in Gen 1 and 2.
+Thanks to [Wooble (@poooooby)](https://github.com/poooooby) for WoobleSpritePack
+support in Gen 1 and 2 and the [Gear Link](https://github.com/poooooby/gear-link)
+battle extensions adapted for Kanto Gear.
 
 Font credits:
 

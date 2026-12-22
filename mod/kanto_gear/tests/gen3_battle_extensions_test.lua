@@ -236,6 +236,55 @@ _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
   sync()
   T.check(session.battle.actionButtons == nil and not session.battle.inputHold, "unregistering clears the snapshot")
 
+  -- Galar Rising and WoobleDex can contribute to the same battler.
+  local picked, giant, scene, toggles = false, false, false, 0
+  local basePP = hgss.battleMon().moves[1].pp
+  B.registerBattlerTypesProvider("dex", function(b)
+    if b == st.player then return { types = { "WATER", "FIRE", "GRASS" } } end
+  end)
+  B.registerActionButton({ id = "dex", order = 20,
+    state = function() if not giant then return { label = "MEGA" } end end,
+    press = function() return false end })
+  B.registerActionButton({ id = "max_raids", order = 10,
+    state = function() if not giant then return { label = "DYNAMAX", armed = picked } end end,
+    press = function() picked, toggles = not picked, toggles + 1; return true end })
+  B.registerBattlerTypesProvider("max_raids", function(b)
+    if giant and b == st.player then return { mark = { label = "DYNAMAX" } } end
+  end)
+  B.registerMoveCardProvider("max_raids", function(slot)
+    if not (picked or giant) then return end
+    if slot == 1 then return { name = "G-MAX VOLT CRASH", power = 130, category = "SPECIAL" } end
+    if slot == 4 then return { name = "MAX GUARD", type = "NORMAL", power = 0, category = "STATUS" } end
+  end)
+  B.registerInputHold("max_raids", function() return scene end)
+  sync()
+  T.eq(hgss.battleMon().actionButton.id, "max_raids", "Dynamax wins even when registered last")
+  tapAt(120, 15); sync()
+  moves = hgss.battleMon().moves
+  T.eq(moves[1].name, "G-MAX VOLT CRASH", "Dynamax previews a G-Max move")
+  T.eq(moves[1].pp, basePP, "a G-Max card keeps the original PP")
+  T.eq(moves[4].category, "STATUS", "Max Guard overrides the base category")
+  T.eq(moves[4].powerText, "--", "Max Guard has no displayed power")
+  tapAt(120, 15); sync()
+  T.eq(hgss.battleMon().moves[1].name, baseName, "cancel restores the original move")
+  tapAt(120, 15)
+  scene = true; sync()
+  tapAt(120, 15); tapMove(1)
+  T.eq(toggles, 3, "the Dynamax scene blocks another toggle")
+  T.eq(attempts, 2, "the Dynamax scene blocks submission")
+  picked, scene, giant = false, false, true
+  sync()
+  status = hgss.battleStatus("player", session.battle.player)
+  T.eq(table.concat(status.types, ","), "WATER,FIRE,GRASS", "the mark preserves the other provider's types")
+  T.eq(status.mark.label, "DYNAMAX", "Dynamax adds a mark")
+  T.check(not hgss.battleMon().actionButton and not session.battle.inputHold, "giant state releases the menu")
+  renders("a Dynamaxed battler with three types")
+  display.gearModules.shown = true; sync()
+  T.check(not B.hosting() and not session.battle.extSignature, "a Max Raid module takes over completely")
+  display.gearModules.shown = false; sync()
+  T.eq(B.hosting(), shown, "hosting resumes when the raid module closes")
+  B.unregister("dex"); B.unregister("max_raids")
+  sync()
   api.battle.submit = submit
   st.player.__extProbe = nil
   Message.reset(); Battle._active, Battle._st = false, nil; Ui.reset({ headless = true })

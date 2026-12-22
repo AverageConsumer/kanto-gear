@@ -67,7 +67,7 @@ return function(
     }
   end
 
-  -- live battle types first (Gen 3), then a battle extension's answer
+  -- A battle extension may override the live Gen 3 types.
   local function shownTypes(source)
     local types = source and (source.extTypes or source.battleTypes)
     if not types then return nil end
