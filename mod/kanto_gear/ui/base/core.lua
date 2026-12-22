@@ -108,6 +108,11 @@ return function(ui)
       [3] = { x = 6, y = 166, w = 112, h = 44, color = "amber" },
       [4] = { x = 122, y = 166, w = 112, h = 44, color = "blue" },
     },
+    -- a battle extension's button (Mega, Dynamax...): over the team strip's
+    -- VS, between both teams' balls, on the GEAR and FULL GEAR move screens
+    -- a battle extension's button: the team strip's free gap between your
+    -- balls (28-92) and the widest wild label (136-224), over "VS"
+    battleActionRect = { x = 94, y = 5, w = 42, h = 21 },
   }
 
   function H:setVariant(dark)

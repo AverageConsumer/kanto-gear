@@ -23,12 +23,29 @@ return function(
     if accuracy == nil then accuracy = source.accuracy or def.accuracy end
     local maxPp = source.maxPp or def.pp or source.pp or 0
     local unavailable = THEME:moveUnavailableReason(source)
+    -- Mod path [Gen 3]: a battle extension's card (a Z-Move, a Max Move...)
+    -- stands in for the move it is chosen through; PP stay the move's own.
+    local card = source.extCard
+    local name = card and card.name or THEME:moveName(source, session.game.data)
+    if card then
+      moveType = card.type or moveType
+      if card.power ~= nil then power = card.power > 0 and card.power or nil end
+      if card.accuracy ~= nil then accuracy = card.accuracy > 0 and card.accuracy or nil end
+    end
+    local descriptionLines = {}
+    if details and card and card.description then
+      descriptionLines = THEME:descriptionLines(card.description, 21, 2, 196)
+    elseif details then
+      descriptionLines = compat.moveInfoLines(source, def,
+        battleState() and battleState().ruleset)
+    end
     return {
       id = source.id,
       available = source.id ~= nil,
-      name = THEME:moveName(source, session.game.data),
+      name = name,
       type = moveType,
       typeLabel = THEME:typeName(moveType, mod.content),
+      category = card and card.category or source.extCategory,
       ppLabel = THEME:translate("PP"),
       ppText = THEME:format("%d/%d", source.pp or maxPp, maxPp),
       powerLabel = THEME:translate("PWR"),
@@ -41,21 +58,31 @@ return function(
       effectiveness = assist("type_hints") and (source.effectiveness or enemyTypes
         and compat.typeEffectiveness(moveType, enemyTypes, session.game.data.type_chart)) or nil,
       disabled = unavailable ~= nil,
-      disabledLabel = unavailable and THEME:translate(unavailable),
+      disabledLabel = unavailable and THEME:translate(source.extCard and source.extCard.disabledLabel or unavailable),
       disabledLines = unavailable and THEME:descriptionLines(
         source.disabledReason or THEME:translate(unavailable), 34, 3, 196),
-      descriptionLines = details and compat.moveInfoLines(source, def,
-        battleState() and battleState().ruleset) or {},
+      descriptionLines = descriptionLines or {},
     }
+  end
+
+  -- live battle types first (Gen 3), then a battle extension's answer
+  local function shownTypes(source)
+    local types = source and (source.extTypes or source.battleTypes)
+    if not types then return nil end
+    local labels = {}
+    for index, id in ipairs(types) do labels[index] = THEME:typeName(id, mod.content) end
+    return types, labels
   end
 
   function hgssRuntime.battleMon(detailMove)
     local player = session.battle and session.battle.player or {}
     local def = session.game.data.pokemon[player.species] or {}
+    local buttons = session.battle and session.battle.actionButtons
     local view = {
       species = player.species, source = player,
       name = player.name or def.name or player.species or "POKEMON",
-      types = def.types or {},
+      types = shownTypes(player) or def.types or {},
+      actionButton = buttons and buttons[1] or nil,
       fightLabel = THEME:translate("FIGHT"),
       bagLabel = THEME:translate("BAG"),
       partyLabel = THEME:translate("POKEMON"),
@@ -79,7 +106,12 @@ return function(
     local hp = math.max(0, source.hp or 0)
     local maxHp = source.maxHp or source.stats and source.stats.hp or hp
     local statusId = hp <= 0 and "FNT" or source.status
+    local types, typeLabels = shownTypes(source)
+    local mark = source.extMark
     return {
+      types = types, typeLabels = typeLabels,
+      mark = mark and { label = mark.label, type = mark.type } or nil,
+      chips = source.extChips,
       expProgress = side == "player" and source.expProgress or nil,
       species = source.species,
       id = source.id, absent = source.absent, side = side,

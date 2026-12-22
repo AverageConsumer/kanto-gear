@@ -129,6 +129,11 @@ return function(
   local function refreshBattle()
     local nextBattle = mod.battle and mod.battle:snapshot() or nil
     if displayRuntime.gen3 then nextBattle = displayRuntime.gen3:battleSnapshot(nextBattle) end
+    -- Mod path [Gen 3]: third-party battle extensions answer once per snapshot, never per draw.
+    if displayRuntime.gen3 and nextBattle and displayRuntime.battleExtensions then
+      displayRuntime.battleExtensions.annotate(nextBattle,
+        displayRuntime.gen3:battleContext(nextBattle))
+    end
     if nextBattle then
       local raw = battleState()
       local top = session.game and session.game.stack and session.game.stack:top()
@@ -201,6 +206,7 @@ return function(
     local changed = (not session.battle) ~= (not nextBattle)
       or (session.battle and nextBattle and session.battle.revision ~= nextBattle.revision)
       or (session.battle and nextBattle and prepareBattleSnapshot(session.battle, nextBattle))
+      or (session.battle and nextBattle and session.battle.extSignature ~= nextBattle.extSignature)
       or (session.battle and nextBattle and (
         (session.battle.player and session.battle.player.hp) ~= (nextBattle.player and nextBattle.player.hp)
         or (session.battle.player and session.battle.player.expProgress) ~= (nextBattle.player and nextBattle.player.expProgress)

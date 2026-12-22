@@ -74,7 +74,7 @@ for code, action in pairs({ de = "VERSCHIEBEN", es = "MOVER", fr = "DÉPLACER",
     code .. " distinguishes moving an item from a Pokémon move")
 end
 local types = { "NORMAL", "FIGHTING", "FLYING", "POISON", "GROUND", "ROCK", "BUG",
-  "GHOST", "STEEL", "FIRE", "WATER", "GRASS", "ELECTRIC", "PSYCHIC", "ICE", "DRAGON", "DARK", "FAIRY" }
+  "GHOST", "STEEL", "FIRE", "WATER", "GRASS", "ELECTRIC", "PSYCHIC", "ICE", "DRAGON", "DARK", "FAIRY", "STELLAR" }
 local statuses = { "SLP", "PAR", "PSN", "TOX", "BRN", "FRZ", "FNT" }
 for locale, catalog in pairs(catalogs) do
   selected = locale

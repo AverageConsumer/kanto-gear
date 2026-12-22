@@ -34,6 +34,7 @@ return function(H, ui, draw)
       self:battleMoveCard(move, 6 + column * 116,
         33 + row * 85, mon.moveIndex == slot, self:moveHasStab(mon, move))
     end
+    if self.battleActionButton then self:battleActionButton(mon.actionButton) end
   end
 
   function H:battleFullMoveHit(x, y)

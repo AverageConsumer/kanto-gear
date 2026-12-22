@@ -248,6 +248,93 @@ installed Recomp mods; registration does not download or update code.
 `tests/third_party_modules_test.lua` and `tests/gen3_modules_test.lua` exercise
 the interface, persistence, rendering ownership and fault handling in Gen 1–3.
 
+## Third-party battle extensions
+
+A store module takes the whole screen. A battle extension
+instead adds to the Gear's own battle view. The GEAR and FULL GEAR views hide the
+game's move menu (and, in FULL GEAR, its HP boxes), so a mod that adds a button,
+move names, types or stat chips there would vanish under the Gear. With this
+interface the mod supplies the data and the Gear draws it in its own style.
+As with store modules, the Gear ships no knowledge of any third-party mod.
+The function names and card fields follow OmniUI's battle registries, so a mod's
+OmniUI adapter can feed both. Native Gen 3 battles only for now.
+
+From the other mod (list `kanto_gear` in `optional_dependencies`), the base
+template:
+
+```lua
+local gear = mod.find("kanto_gear")
+local battleUi = gear and gear.exports and gear.exports.battleUi   -- api = 1
+if battleUi and battleUi.api == 1 then
+  local ID = "my_mod"                     -- lowercase [a-z0-9_]
+  battleUi.unregister(ID)                 -- safe to install again on game.ready
+  -- a move card standing in for slot 1..4 (a Z-Move, a Max Move), or nil
+  battleUi.registerMoveCardProvider(ID, function(slot, ctx)
+    return { name = "GIGAVOLT HAVOC",     -- at most 24 characters
+      type = "ELECTRIC",                  -- a type name, or the native type ID
+      power = 160, accuracy = 0,          -- 0 shows "--"
+      category = "SPECIAL",               -- PHYSICAL | SPECIAL | STATUS
+      description = "...",                -- or desc; at most 400 characters
+      disabled = false, disabledLabel = "NO Z-MOVE" }   -- a refused slot
+  end)
+  -- the base move's class (a card's own category wins)
+  battleUi.registerMoveCategoryProvider(ID, function(moveId, ctx, slot) return "PHYSICAL" end)
+  -- slot's multiplier against ctx.target (0, 0.25 ... 4), or nil for the Gear's own
+  battleUi.registerEffectivenessProvider(ID, function(slot, target, ctx) return 2 end)
+  -- a native battler's types (at most 3) and a mark pill (label at most 12)
+  battleUi.registerBattlerTypesProvider(ID, function(battler, ctx)
+    return { types = { "WATER", "FAIRY" }, mark = { label = "TERA", type = "FAIRY" } }
+  end)
+  -- stat chips (at most 8; text at most 12; up = a rise)
+  battleUi.registerBattlerChipsProvider(ID, function(battler, ctx)
+    return { { text = "ATK 2x", up = true } }
+  end)
+  -- true while your own scene plays: the Gear's move taps wait
+  battleUi.registerInputHold(ID, function(ctx) return mySceneIsOn end)
+  -- one button over "VS" in the team strip while the move menu is up
+  battleUi.registerActionButton({ id = ID,
+    order = 50,                           -- lower first; only the first offered shows
+    state = function(ctx)                 -- nil: not offered now
+      return { label = "MEGA", armed = picked, type = nil }   -- type tints it
+    end,
+    press = function(ctx) picked = not picked; return true end,
+  })
+end
+```
+
+Each `register*` returns `true`, or `nil, why` with a warning in the log. A mod
+registers one provider of each kind. `unregister(id)` removes all of them, so an
+install that runs on every `game.ready` should call it first. Registration may
+happen at any time.
+
+The Gear asks providers while it refreshes the battle snapshot (about every
+50 ms), never while drawing, and copies each answer: return fresh or reused
+tables as you like. Move providers are asked only in the move menu. Battler
+providers are asked for the player, the foe and every doubles slot. Types come
+from the first provider that names types, and the mark from the first that names
+a mark, so one mod can supply a Tera Type and another a Dynamax mark. Without a
+types answer the card shows the battler's live `type1` / `type2`.
+
+`ctx` is `{ generation, edition, raw, battler, battlerId, double, target, prompt,
+typeName }`. `raw` is the native battle state; `battler` is the one choosing a
+move; `target` is the foe the hint is for (nil in doubles until a target is
+picked); `typeName(id)` names a native type ID. Treat `ctx` as read-only.
+
+The button's `press` should arm your change, not perform it. A tap on a move
+card then goes through the Gear's ordinary move submission, which runs the game's
+own move choice, where your existing commit hooks fire. `press` returns `true`
+when something changed; the Gear then refreshes and plays its tap haptic.
+
+`battleUi.hosting()` is `true` while the Gear's battle view stands where the
+game's move menu was (GEAR or FULL GEAR, a Gear display, nothing standing it
+down). Use it to keep your own in-game control out of sight then. It reads the
+last frame's stand-down state, so a store module's `shown()` may call it.
+
+A provider that errors is logged once and asked no more until the next game is
+bound. `tests/battle_extensions_test.lua` (the registry) and
+`tests/gen3_battle_extensions_test.lua` (a native Gen 3 battle) exercise the
+interface.
+
 ## Translations
 
 Built-in UI catalogs live in `mod/kanto_gear/i18n/catalogs/`. English labels are

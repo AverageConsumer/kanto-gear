@@ -166,6 +166,10 @@ return function(
       return
     end
     header(THEME:translate("MOVES"), true)
+    -- Mod path [Gen 3]: a battle extension's button takes the clock's corner
+    -- (battle_touch.lua hit-tests the same corner).
+    local action = session.battle.actionButtons and session.battle.actionButtons[1]
+    if action then button(104, 1, 54, 17, action.label, action.armed) end
     local grid = companionMoveGrid(battleState())
     for i = 1, 4 do
       local move = session.battle.moves[i]
