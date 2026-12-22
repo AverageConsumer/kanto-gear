@@ -1123,6 +1123,9 @@ function love.load()
     theme:detailChevron(222, 41, colors.green)
 
     local overview, markers = routeOverview(), nil
+    if os.getenv("KANTO_GEAR_PREVIEW_DARK_CAVE") == "1" then
+      overview.cave = assert(loadfile(root .. "/mod/kanto_gear/core/cave.lua"))()
+    end
     if itemMap then
       markers = {}
       for _, item in ipairs(items) do
@@ -1366,8 +1369,7 @@ function love.load()
           and theme:explorerHit(50 * sx, 170 * sx, explorerModel) == "row"
           and theme:explorerHit(219 * sx, 146 * sx, explorerModel)
             == (explorerModel.pages > 1 and "next" or nil)
-          and mapMarkerIsReachable("item")
-          and mapMarkerIsReachable("trainer")
+          and (overview.cave or (mapMarkerIsReachable("item") and mapMarkerIsReachable("trainer")))
           and (not explorerModel.canScan
             or actionIsReachable("player_scan")),
           "Explorer gallery and map markers are interactive")

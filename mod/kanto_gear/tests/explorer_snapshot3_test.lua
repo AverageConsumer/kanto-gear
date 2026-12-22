@@ -85,6 +85,25 @@ _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
   local canvas = snapshot.canvas
   theme:explorer(model)
   T.eq(snapshot.canvas, canvas, "actual Explorer reuses its viewport cache")
+  local cave = assert(loadfile(path .. "/core/cave.lua"))()
+  local flash = game.session.flashLevel
+  game.session.flashLevel = 4
+  T.eq(cave.active(display.discoveryPolicy(), game, display.gen3), false, "Everything shows dark caves")
+  T.eq(cave.active({mode="vanilla", area_map=false}, game, display.gen3), false, "Vanilla has no live map")
+  local guide = {mode="enhanced", area_map=true}
+  T.check(cave.active(guide, game, display.gen3), "native Flash level limits Guide visibility")
+  local masks, shade = 0, cave.shade
+  cave.shade = function(...) masks = masks + 1; return shade(...) end
+  overview.cave = cave
+  theme:explorer(model)
+  theme:explorer(model)
+  T.eq(masks, 2, "each snapshot is masked once, after painting the player")
+  game.session.flashLevel = 0
+  T.eq(cave.active(guide, game, display.gen3), false, "Flash restores normal sight")
+  overview.cave, game.session.flashLevel = nil, flash
+  theme:explorer(model)
+  T.eq(snapshot.canvas, canvas, "lighting changes preserve terrain cache")
+  T.eq(masks, 2, "lit maps draw without a mask")
   display.openHomeApp("explorer")
   T.check(canvas.released, "reopening releases previous viewport")
   rows()

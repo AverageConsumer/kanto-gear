@@ -73,6 +73,39 @@ T.eq(display.localMapPosition().x, 2, "older hosts fall back to logical cells")
 world.player.px, world.player.py = 36, 52
 local rows = {} for i = 1, 36 do rows[i] = string.rep(" ", 40) end
 local overview = { mapId = "FIX_ROUTE", width = 40, height = 36, rows = rows, markers = {} }
+do
+  local cave = assert(loadfile(path .. "/core/cave.lua"))()
+  local player, marker = { x = 20, y = 16 }, { x = 24, y = 16, kind = "trainer" }
+  local frame = { x = 0, y = 0, w = 160, h = 100 }
+  local opts = { player = player, markers = { marker }, focus = marker }
+  overview.cave = cave
+  local H = theme.hgss
+  local layout = H.mapLayout(overview, 0, 0, frame.w, frame.h, opts)
+  T.eq(layout.left + (player.x + .5) * 8, 80, "darkness keeps the camera on the player")
+  T.eq(H:mapMarkerAt(107, 50, overview, frame, opts), nil, "hidden marker cannot be hit from the light")
+  marker.x = 23
+  T.eq(H:mapMarkerAt(108, 50, overview, frame, opts), nil, "black pixels cannot select a nearby marker")
+  T.eq(H:mapMarkerAt(107, 50, overview, frame, opts), 1, "last lit pixel remains interactive")
+  T.eq(cave.visible(layout, nil, 80, 50), false, "an unknown position cannot reveal the map")
+  player.x, player.y = 20.25, 16.75
+  opts.full = true
+  for zoom = 1, 3 do
+    opts.zoom = zoom
+    layout = H.mapLayout(overview, 0, 0, frame.w, frame.h, opts)
+    local shaded = {}
+    cave.shade(function(_, x, y, w, h)
+      for py = math.max(2, y), math.min(97, y + h - 1) do
+        for px = math.max(2, x), math.min(157, x + w - 1) do shaded[py * 160 + px] = true end
+      end
+    end, player, layout.left, layout.top, layout.tileSize, 2, 2, 156, 96)
+    local match = true
+    for py = 2, 97 do for px = 2, 157 do
+      if cave.visible(layout, player, px, py) == (shaded[py * 160 + px] == true) then match = false end
+    end end
+    T.check(match, "lit pixels and marker hits agree at zoom " .. zoom)
+  end
+  overview.cave = nil
+end
 local model = display.explorerModel(overview)
 now = 0.1
 world.player.px = 40

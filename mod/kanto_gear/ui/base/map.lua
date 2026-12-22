@@ -105,7 +105,7 @@ return function(H, ui, draw)
       tonumber(overview.height) or height / density)
     local tileSize = mapTileSize(baseWidth, baseHeight, innerW, innerH, opts)
     local scale = tileSize / density
-    local focus = opts.focus or opts.player or {}
+    local focus = (overview.cave and opts.player) or opts.focus or opts.player or {}
     local focusX = (tonumber(focus.x) or (overview.width or 1) / 2) * density
       + density / 2
     local focusY = (tonumber(focus.y) or (overview.height or 1) / 2) * density
@@ -191,6 +191,7 @@ return function(H, ui, draw)
         for k, v in pairs(opts) do if k ~= "snapshot" then live[k] = v end end
         -- Player motion must not rebake a stationary camera's terrain/NPC layer.
         live.drawPlayer = nil
+        live.baking = true
         live.retainFrame = nil
         local ok, err = pcall(self.mapOverview, self, overview, 0, 0, w, h, live)
         G.setCanvas(previous)
@@ -213,6 +214,11 @@ return function(H, ui, draw)
           math.floor(layout.left + (player.x + 0.5) * layout.tileSize + 0.5),
           math.floor(layout.top + player.y * layout.tileSize + 0.5) + layout.tileSize,
           layout.tileSize)
+      end
+      if overview.cave then
+        G.setScissor(layout.innerX, layout.innerY, layout.innerW, layout.innerH)
+        overview.cave.shade(box, player, layout.left, layout.top, layout.tileSize,
+          layout.innerX, layout.innerY, layout.innerW, layout.innerH)
       end
       G.pop()
       return layout
@@ -347,6 +353,9 @@ return function(H, ui, draw)
         opts.drawPlayer(focus, anchorX, py + tileSize, tileSize)
       end
     end
+    if overview.cave and not opts.baking then
+      overview.cave.shade(box, opts.player, left, top, tileSize, innerX, innerY, innerW, innerH)
+    end
     G.setScissor()
     return layout
   end
@@ -358,6 +367,8 @@ return function(H, ui, draw)
         or y < layout.innerY or y >= layout.innerY + layout.innerH then
       return nil
     end
+    local cave = overview.cave
+    if cave and not cave.visible(layout, opts and opts.player, x, y) then return nil end
     local best, distance
     for index, marker in ipairs((opts and opts.markers)
         or overview.markers or {}) do
@@ -366,7 +377,8 @@ return function(H, ui, draw)
         local my = layout.top + (marker.y + 0.5) * layout.tileSize
         local d = (x - mx) ^ 2 + (y - my) ^ 2
         local radius = math.max(12, layout.tileSize)
-        if d <= radius ^ 2 and (not distance or d < distance) then
+        if d <= radius ^ 2 and (not distance or d < distance)
+            and (not cave or cave.visible(layout, opts and opts.player, mx, my)) then
           best, distance = index, d
         end
       end

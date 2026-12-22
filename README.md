@@ -143,6 +143,10 @@ Choose what Gear reveals under **Options → Discovery**:
 | **Everything** | All information, including hidden items, unvisited locations, future tasks, genes and egg contents. This does not unlock anything in the game. |
 | **Custom** | Start from your current preset and choose individual information switches in Exploration, Pokédex, Battle, Partner Data and Stamps. Each switch has an explanation and applies across apps, widgets and battle views. |
 
+In dark caves, **Guide** and **Custom** with the live map enabled show up to
+three tiles around you until you use Flash. **Everything** keeps the entire
+map visible. **Vanilla** keeps the live map off.
+
 Native menus also gain matching touch pages for shops, PC storage and item
 storage, dialogue choices, naming, move learning, PP recovery, saving and game
 options. Gen 2 Pokégear and the Gen 3 PokéNav menu have companion controls.

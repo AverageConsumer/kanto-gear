@@ -183,6 +183,9 @@ return function(
         box("fill", px + direction[1] * 2,
             py + direction[2] * 2, 1, 1, THEME.localMap.player)
       end
+      if overview.cave then
+        overview.cave.shade(box, focusX and focusY and pos, left, top, density * scale, 2, 20, 156, 106)
+      end
       render.G.setScissor()
       button(134, 22, 22, 16, session.localMapZoom .. "x", false)
     end

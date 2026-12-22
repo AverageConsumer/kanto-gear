@@ -5,6 +5,17 @@ return function(
   session
 )
   -- Game path [Gen 1/2/3]: terrain comes from Gen 1 tile atlases, Gen 2 native colored canvases or Gen 3 native tilesets; never rebuild the games camera.
+  local Cave = assert(load(mod:read("core/cave.lua"), "@kanto_gear/core/cave.lua"))()
+  local function caveMask()
+    return Cave.active(session.discoveryPolicy, session.game, displayRuntime.gen3) and Cave or nil
+  end
+
+  local function liveMap()
+    if not session.localMap then return nil end
+    session.localMap.cave = caveMask()
+    return session.localMap
+  end
+
   local function loadLocalMap()
     if not assist("area_map") then
       if not Discovery.emptyMap or Discovery.emptyMap.mapId ~= session.mapId then
@@ -34,7 +45,7 @@ return function(
             renderer:draw(x, y, cellSize)
           end }
       end
-      return session.localMap
+      return liveMap()
     end
     if not displayRuntime.nativeMap then
       displayRuntime.nativeMap = assert(load(mod:read("adapters/native_map.lua"),
@@ -47,9 +58,9 @@ return function(
       if detailed then
         session.localMap.drawTerrain = session.localMap.drawTerrain or function(x, y, size) native:draw(x, y, size) end
       else session.localMap.drawTerrain = nil end
-      return session.localMap
+      return liveMap()
     end
-    if session.localMap ~= nil then return session.localMap or nil end
+    if session.localMap == false then return nil end
     if not (mod.world and mod.world.mapOverview) then
       session.localMap = false
       return nil
@@ -59,7 +70,7 @@ return function(
     if session.localMap and detailed then
       session.localMap.drawTerrain = function(x, y, size) native:draw(x, y, size) end
     end
-    return session.localMap or nil
+    return liveMap()
   end
 
   session.loadLocalMapImage = nil
@@ -198,11 +209,14 @@ return function(
     if not model or home and (not state.homeModel or model.page ~= displayRuntime.home.page) then return false end
     local pos = displayRuntime.localMapPosition()
     if not model.overview or not pos or pos.mapId ~= model.overview.mapId then return false end
+    local mask = caveMask()
+    local lightingChanged = model.overview.cave ~= mask
+    model.overview.cave = mask
     local key = home and THEME.hgss:homeMotionKey(model, pos)
       or not home and THEME.hgss:explorerMotionKey(model, pos)
     local terrain = model.overview.drawTerrain and displayRuntime.nativeMap
     local revision = terrain and terrain:revision() or ""
-    if not key or (key == state.key and revision == (state.terrainRevision or "")) then return false end
+    if not key or (not lightingChanged and key == state.key and revision == (state.terrainRevision or "")) then return false end
     session.dirty = true
     return true
   end
