@@ -67,6 +67,40 @@ _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
       "a ruleset's extra type is named")
   end
 
+  -- Recomp 0.4.20's unified snapshot only names the original 18 type IDs.
+  -- Simulate a ruleset registering Fairy after Gear has built its type table.
+  do
+    local Moves = require("src.core.game3.battle.moves")
+    local get, mode, oldSecond = Moves.get, Ui._mode, st.player.type2
+    local id = fairy or 18
+    local oldName = display.gen3.typeNames[id]
+    Types.ID.FAIRY, display.gen3.typeNames[id] = id, nil
+    Moves.get = function(moveId)
+      local row = get(moveId)
+      if row.numId == 85 then row.type = id end
+      return row
+    end
+    Ui._mode = "moves"
+    local raw = api.battle:snapshot()
+    raw.moves[1].type = nil
+    raw.moves[2].type = "WATER"
+    raw.moves[3].id, raw.moves[3].type = "NO_SUCH_MOVE", nil
+    display.gen3:battleSnapshot(raw)
+    T.eq(raw.moves[1].type, "FAIRY", "missing type recovered from the native move row")
+    T.eq(raw.moves[2].type, "WATER", "an explicit battle type beats the base move")
+    T.eq(raw.moves[3].type, nil, "a missing move row leaves the type unset")
+    display.gen3.typeNames[id] = nil
+    st.player.type2 = id
+    sync()
+    T.eq(hgss.battleMon().moves[1].type, "FAIRY", "a Fairy move reaches the card without a provider")
+    T.eq(hgss.battleMon().types[2], "FAIRY", "the same late type reaches the live badges")
+    T.eq(display.gen3:battleContext(session.battle).typeName(id), "FAIRY", "providers see the card's type")
+    renders("a Fairy move")
+    Moves.get, Ui._mode, st.player.type2 = get, mode, oldSecond
+    Types.ID.FAIRY, display.gen3.typeNames[id] = fairy, oldName
+    sync()
+  end
+
   local move = hgss.moveView({ id = "TACKLE", pp = 5, maxPp = 20 })
   T.eq(move.pp, 5, "move cards retain the numeric PP for the warning")
   T.eq(move.maxPp, 20, "the warning uses the adjusted maximum")

@@ -196,14 +196,19 @@ return function(Gen3)
         local reason = require("src.core.game3.battle.commands").selectionError(st, move.slot or index, snapshot.active)
         move.disabled, move.disabledReason = reason ~= nil, reason and self:plainText((reason:gsub("\\[pl]", " ")))
       end
-      -- API 3 snapshots already carry symbolic move and type IDs.
+      -- UnifiedBattle drops numeric types outside the original Gen 3 table.
+      -- Resolve only missing types so a live override still takes priority.
+      if move.type == nil and move.id ~= nil then
+        local ok, row = pcall(self.Moves.get, move.id)
+        if ok and type(row) == "table" then move.type = row.type end
+      end
       if type(move.id) == "number" then move.id = self.Moves.constName(move.id) end
       -- Base type matchup, as in the other editions.
       if target and move.id ~= "HIDDEN_POWER" and move.id ~= "WEATHER_BALL" then
         move.effectiveness = self.Types.effectiveness(self.Types.ID[move.type] or move.type,
           target.type1, target.type2) * 10
       end
-      move.type = self.typeNames[move.type] or move.type
+      move.type = self:nativeTypeName(move.type) or move.type
     end
     return snapshot
   end
@@ -216,24 +221,12 @@ return function(Gen3)
     if not st then return nil end
     local id = (self.BattleUI and self.BattleUI._active) or 0
     local battler = st.double and st.battlers and st.battlers[id] or st.player
-    local names = self.typeNames
-    local Types = self.Types
     return {
       generation = 3, edition = self.profile and self.profile.id,
       raw = st, battler = battler, battlerId = id, double = st.double == true,
       target = snapshot and snapshot.nativeTarget or nil,
       prompt = snapshot and snapshot.prompt,
-      typeName = function(id)
-        local name = names[id]
-        if name == nil and Types and Types.ID then
-          -- a type registered after the adapter was made (another mod's)
-          for typeName, typeId in pairs(Types.ID) do
-            if names[typeId] == nil then names[typeId] = typeName end
-          end
-          name = names[id]
-        end
-        return name
-      end,
+      typeName = function(id) return self:nativeTypeName(id) end,
     }
   end
   function Gen3:catchChance(itemId, st)
