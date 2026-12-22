@@ -142,6 +142,35 @@ return function(T, display, raw)
   choose(#rows + 1)
   T.eq(Pc.mode, "item_storage", "paged cancel returns to the same PC parent")
 
+  -- The deposit quantity page belongs to the Bag child, unlike withdrawal.
+  local menu = require("src.ui.game3.bag_menu")
+  local screens = require("src.ui.game3.screens")
+  session.bag, session.storage.items = Bag.new(), {}
+  local heal = assert(Items.toNumericId("PARLYZ_HEAL"))
+  Bag.add(session.bag, heal, 6)
+  choose(2)
+  menu.settle()
+  T.eq(Stack.top().id, "bag", "deposit opens the native bag")
+  local function tap(x, y, expected)
+    local page = view()
+    raw.input.pressQueue = {}
+    display.tapStartMenu(page, x, y)
+    T.same(raw.input.pressQueue, { expected }, "one deposit touch queues one " .. expected)
+    screens.handleInput("bag", menu, input(raw.input.pressQueue[1]), session)
+    return page
+  end
+  choose(1)
+  T.eq(view().quantity.max, 6, "deposit uses the selected bag stack")
+  tap(130, 76, "up")
+  T.eq(view().quantity.qty, 2, "plus increments the deposit amount")
+  local pending = tap(41, 118, "a")
+  T.check(not pending.valid(), "confirm expires the quantity view")
+  T.eq(session.storage.items[1].qty, 2, "confirm deposits once")
+  T.check(view().notice ~= nil, "deposit exposes its native receipt")
+  tap(80, 90, "a")
+  T.eq(Bag.get(session.bag, heal), 4, "receipt debits the bag exactly once")
+  T.eq(session.storage.items[1].qty, 2, "receipt never repeats the deposit")
+  menu.close()
   Store.close(); Pc.close(); Stack.clear()
   session.storage.items, session.bag = savedItems, savedBag
   a:refresh(); a.syncScreens()
