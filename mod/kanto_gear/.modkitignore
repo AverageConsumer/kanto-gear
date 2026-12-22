@@ -5,6 +5,7 @@ tests/achievements_test.lua
 tests/auto_battle_screen_test.lua
 tests/bag_actions_gen3_cases.lua
 tests/bag_runtime_test.lua
+tests/battle_extensions_test.lua
 tests/battle_modes_test.lua
 tests/calendar_runtime_test.lua
 tests/compat_test.lua
