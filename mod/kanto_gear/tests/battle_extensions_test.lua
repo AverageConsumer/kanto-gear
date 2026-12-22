@@ -175,5 +175,71 @@ api.registerActionButton({ id = "explodes", state = function() return { label = 
 check(E.press("explodes", ctx) == false, "a failing press is contained")
 check(E.press("explodes", ctx) == false, "and stays off")
 
+-- a move screen: asked with the move providers, drawn in place of the Gear's, protected
+ok = api.registerMoveScreen({ id = "screen_probe", active = function() end })
+check(ok == nil, "a move screen needs draw")
+ok = api.registerMoveScreen("screen_probe")
+check(ok == nil, "a move screen spec must be a table")
+local wants, drew = nil, 0
+local screenSpec = { id = "screen_probe",
+  active = function(c) assert(c == ctx, "the move screen is asked with the context"); return wants end,
+  draw = function(screen) drew = drew + 1; screen.seen = screen.key end }
+check(api.registerMoveScreen(screenSpec) == true, "a move screen registers")
+check(api.registerMoveScreen(screenSpec) == nil, "one move screen per mod")
+local quiet = snapshot()
+E.annotate(quiet, ctx)
+check(quiet.moveScreen == nil, "no move screen while it wants none")
+local quietSig = quiet.extSignature
+wants = "mega"
+local armedSnap = snapshot()
+E.annotate(armedSnap, ctx)
+check(armedSnap.moveScreen and armedSnap.moveScreen.id == "screen_probe" and armedSnap.moveScreen.key == "mega",
+  "the move screen that wants the menu is named on the snapshot")
+check(armedSnap.extSignature ~= quietSig, "arming a move screen changes the signature (a repaint)")
+wants = true
+local onSnap = snapshot()
+E.annotate(onSnap, ctx)
+check(onSnap.moveScreen and onSnap.moveScreen.key == "on", "true is the key \"on\"")
+local menuSnap = snapshot()
+menuSnap.prompt = "menu"
+E.annotate(menuSnap, ctx)
+check(menuSnap.moveScreen == nil, "a move screen is only asked in the move menu")
+
+-- drawing: a stand-in graphics stack and skin
+local depth = 1
+local G = {
+  getStackDepth = function() return depth end,
+  push = function() depth = depth + 1 end,
+  pop = function() depth = depth - 1 end,
+}
+local H = { pressActive = false, textShadow = true, shadowSuspended = false }
+local screen = {}
+check(E.drawMoveScreen(nil, screen, G, H) == nil, "no move screen named: the Gear draws its own")
+check(E.drawMoveScreen({ id = "nobody", key = "x" }, screen, G, H) == nil, "an unknown move screen is not drawn")
+check(E.drawMoveScreen(onSnap.moveScreen, screen, G, H) == true and drew == 1 and screen.seen == "on",
+  "the named move screen draws with its key")
+check(depth == 1, "the graphics stack is put back")
+local leaky = 0
+E.screens[1].draw = function()
+  G.push(); G.push(); H.pressActive, H.textShadow, H.shadowSuspended = true, false, true
+  leaky = leaky + 1
+  error("screen blew up")
+end
+before = #warnings
+check(E.drawMoveScreen(onSnap.moveScreen, screen, G, H) == false, "a failing move screen reports it")
+check(depth == 1, "a failing move screen's pushes are popped")
+check(H.pressActive == false and H.textShadow == true and H.shadowSuspended == false,
+  "the skin's per-draw flags are put back")
+check(#warnings == before + 1, "a failing move screen is logged once")
+check(E.drawMoveScreen(onSnap.moveScreen, screen, G, H) == nil and leaky == 1, "and is not drawn again")
+local after = snapshot()
+E.annotate(after, ctx)
+check(after.moveScreen == nil, "nor asked again until the next game")
+E.reset()
+local again = snapshot()
+E.annotate(again, ctx)
+check(again.moveScreen ~= nil, "a new game gives it another chance")
+check(api.unregister("screen_probe") == true and #E.screens == 0, "unregister removes a move screen")
+
 print(("%d/%d checks passed  (battle extensions)"):format(passed, passed + failed))
 if failed > 0 then print("FAILURES") os.exit(1) end

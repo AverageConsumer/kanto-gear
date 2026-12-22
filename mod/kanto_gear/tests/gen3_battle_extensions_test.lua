@@ -141,12 +141,63 @@ _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
   T.eq(attempts, 1, "an armed move is submitted through the Gear")
   T.eq(seen, true, "the arm is still set when the move is submitted")
 
+  -- a move screen draws the move menu while it wants it; taps keep choosing moves
+  local H = up(display.drawContents, "THEME") and up(display.drawContents, "THEME").hgss
+  local drawn, lastScreen = {}, nil
+  local calls = {}
+  if H then
+    for _, name in ipairs({ "battleMoves", "battleFullMoves" }) do
+      local base = H[name]
+      H[name] = function(...) calls[name] = (calls[name] or 0) + 1; return base(...) end
+    end
+  end
+  T.check(B.registerMoveScreen and B.registerMoveScreen({ id = "ext_probe",
+    active = function() return armed and "z" or nil end,
+    draw = function(screen)
+      drawn[#drawn + 1] = (screen.full and "full:" or "gear:") .. screen.key
+      lastScreen = screen
+      screen:drawStatus()
+      for slot = 1, 4 do screen:drawCard(slot) end
+      screen:drawActionButton()
+    end,
+  }), "a move screen registers")
+  sync()
+  T.eq(session.battle.moveScreen and session.battle.moveScreen.key, "z", "the armed move screen reaches the snapshot")
+  if shown then
+    calls = {}
+    renders("a move screen")
+    T.eq(table.concat(drawn, ","), "gear:z,full:z", "the move screen draws in GEAR and FULL GEAR")
+    T.check(not calls.battleMoves and not calls.battleFullMoves, "the Gear's own move screen stands down")
+    T.check(lastScreen and #lastScreen.cards == 4 and lastScreen.actionRect and lastScreen.mon
+      and lastScreen.mon.moves[1].name == "GIGAVOLT HAVOC", "the screen carries the cards, button and move view")
+  end
+  tapMove(1)
+  T.eq(attempts, 2, "a move is still chosen through the Gear under a move screen")
+  B.unregister("ext_probe")
+  T.check(B.registerActionButton({ id = "ext_probe", order = 20,
+    state = function() return { label = "Z-MOVE", armed = armed, type = "ELECTRIC" } end,
+    press = function() armed = not armed; pressed = pressed + 1; st.player.__extProbe = armed; return true end,
+  }), "the action button registers again")
+  B.registerMoveCardProvider("ext_probe", function(slot)
+    if armed and slot == 1 then return { name = "GIGAVOLT HAVOC", type = "ELECTRIC", power = 160 } end
+  end)
+  B.registerMoveScreen({ id = "ext_probe", active = function() return armed and "z" or nil end,
+    draw = function() error("broken move screen") end })
+  sync()
+  calls = {}
+  renders("a failing move screen")
+  if shown then
+    T.check(calls.battleMoves, "a failing move screen leaves the Gear's own")
+  end
+  sync()
+  T.check(session.battle.moveScreen == nil, "a failed move screen is not asked again")
+
   -- an input hold keeps taps away from the move menu
   T.check(B.registerInputHold("ext_probe", function() return true end), "an input hold registers")
   sync()
   T.check(session.battle.inputHold, "the hold reaches the snapshot")
   tapMove(1); tapAt(120, 15)
-  T.eq(attempts, 1, "a held move menu ignores move taps")
+  T.eq(attempts, 2, "a held move menu ignores move taps")
   T.eq(pressed, 1, "a held move menu ignores the action button")
   renders("an input hold")
 

@@ -17,13 +17,13 @@
 return function(displayRuntime, mod, session)
   local E = {
     providers = { card = {}, category = {}, effectiveness = {}, types = {}, chips = {}, hold = {} },
-    buttons = {}, faulted = {},
+    buttons = {}, screens = {}, faulted = {},
   }
   displayRuntime.battleExtensions = E
 
   local KIND_NAMES = {
     card = "move card", category = "move category", effectiveness = "effectiveness",
-    types = "battler types", chips = "battler chips", hold = "input hold",
+    types = "battler types", chips = "battler chips", hold = "input hold", screen = "move screen",
   }
 
   local function refuse(why)
@@ -68,7 +68,7 @@ return function(displayRuntime, mod, session)
   end
 
   function E.any()
-    if #E.buttons > 0 then return true end
+    if #E.buttons > 0 or #E.screens > 0 then return true end
     for _, list in pairs(E.providers) do
       if #list > 0 then return true end
     end
@@ -242,6 +242,19 @@ return function(displayRuntime, mod, session)
           sig[#sig + 1] = button.id .. ":" .. button.label .. ":" .. tostring(button.armed)
         end
       end
+      if #E.screens > 0 then
+        -- the first screen that wants the move menu draws it (an armed Mega, Z-Power...)
+        for _, spec in ipairs(E.screens) do
+          local key = call(spec.row, ctx)
+          key = key == true and "on" or text(key, 32)
+          if key then
+            snapshot.moveScreen = { id = spec.id, key = key }
+            break
+          end
+        end
+        local screen = snapshot.moveScreen
+        sig[#sig + 1] = screen and ("screen:" .. screen.id .. ":" .. screen.key) or "screen:-"
+      end
     end
     if ctx and #E.providers.hold > 0 then
       for _, row in ipairs(E.providers.hold) do
@@ -293,6 +306,60 @@ return function(displayRuntime, mod, session)
     return true
   end
 
+  -- A mod's own drawing of the move menu (GEAR and FULL GEAR, the HGSS skins)
+  -- while it wants it: active(ctx) is asked with the other move providers and
+  -- answers a short key (its theme: "mega", "tera:FIRE"...) or nil; draw(screen)
+  -- is then called in place of the Gear's move screen. Taps keep the Gear's own
+  -- fixed rects, so the mod draws its cards where screen.cards says.
+  local function registerMoveScreen(spec)
+    if type(spec) ~= "table" then return refuse("move screen spec is not a table") end
+    if not validId(spec.id) then return refuse("id must be a lowercase [a-z0-9_] string") end
+    if type(spec.active) ~= "function" or type(spec.draw) ~= "function" then
+      return refuse(spec.id .. ": a move screen needs active and draw functions")
+    end
+    for _, have in ipairs(E.screens) do
+      if have.id == spec.id then return refuse(spec.id .. " already registered a move screen") end
+    end
+    E.screens[#E.screens + 1] = { id = spec.id, draw = spec.draw,
+      row = { id = spec.id, fn = spec.active, kind = "screen" } }
+    session.dirty = true
+    mod.log:info("battle extension registered: %s (move screen)", spec.id)
+    return true
+  end
+
+  -- Draw the move screen the snapshot names (snapshot.moveScreen) through its
+  -- mod, protected: the graphics state and the skin's per-draw flags are put
+  -- back whatever happens, and a draw that errors is switched off like any
+  -- provider. -> true when the mod drew; false when it failed part-way and nil
+  -- when it was not asked, both leaving the move screen to the Gear in the same
+  -- frame.
+  function E.drawMoveScreen(current, screen, G, H)
+    if type(current) ~= "table" then return nil end
+    local spec
+    for _, have in ipairs(E.screens) do
+      if have.id == current.id then spec = have; break end
+    end
+    if not spec or E.faulted[spec.row] then return nil end
+    screen.key = current.key
+    local pressActive, textShadow, suspended
+    if H then pressActive, textShadow, suspended = H.pressActive, H.textShadow, H.shadowSuspended end
+    local depth = G.getStackDepth and G.getStackDepth()
+    G.push("all")
+    local ok, err = pcall(spec.draw, screen)
+    if depth then
+      while G.getStackDepth() > depth do G.pop() end
+    else
+      G.pop()
+    end
+    if H then H.pressActive, H.textShadow, H.shadowSuspended = pressActive, textShadow, suspended end
+    if ok then return true end
+    E.faulted[spec.row] = true
+    session.dirty, session.nextPoll = true, 0
+    mod.log:warn("battle extension %s (move screen) failed and is off until the next game: %s",
+      spec.id, tostring(err))
+    return false
+  end
+
   -- everything a mod registered, under any kind
   local function unregister(id)
     if not validId(id) then return false end
@@ -304,6 +371,9 @@ return function(displayRuntime, mod, session)
     end
     for index = #E.buttons, 1, -1 do
       if E.buttons[index].id == id then table.remove(E.buttons, index); removed = true end
+    end
+    for index = #E.screens, 1, -1 do
+      if E.screens[index].id == id then table.remove(E.screens, index); removed = true end
     end
     if removed then session.dirty = true end
     return removed
@@ -318,6 +388,8 @@ return function(displayRuntime, mod, session)
     registerBattlerChipsProvider = function(id, fn) return add("chips", id, fn) end,
     registerInputHold = function(id, fn) return add("hold", id, fn) end,
     registerActionButton = registerActionButton,
+    -- (newer than api 1's first release: feature-detect it, battleUi.registerMoveScreen ~= nil)
+    registerMoveScreen = registerMoveScreen,
     unregister = unregister,
     hosting = function() return E.hosting() end,
   }

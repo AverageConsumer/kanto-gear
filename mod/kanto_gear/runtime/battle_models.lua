@@ -48,6 +48,8 @@ return function(
       category = card and card.category or source.extCategory,
       ppLabel = THEME:translate("PP"),
       ppText = THEME:format("%d/%d", source.pp or maxPp, maxPp),
+      -- (the card's low-PP tint reads these)
+      pp = source.pp or maxPp, maxPp = maxPp,
       powerLabel = THEME:translate("PWR"),
       power = power or 0,
       powerText = (details or compat.isGen2() or displayRuntime.gen3) and hgssRuntime.numberLabel(power) or "--",

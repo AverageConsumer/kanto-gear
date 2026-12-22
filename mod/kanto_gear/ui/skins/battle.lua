@@ -852,9 +852,16 @@ return function(H, ui, K)
   end
 
   function H:battleFullMoves(mon)
+    for slot in ipairs(self.fullBattleActions) do self:battleFullMoveCard(mon, slot) end
+    self:battleActionButton(mon.actionButton)
+  end
+
+  -- one of FULL GEAR's four move keys (a battle extension's move screen draws them one by one)
+  function H:battleFullMoveCard(mon, slot)
     local c = self.colors
-    for slot, rect in ipairs(self.fullBattleActions) do
-      local move = mon.moves[slot]
+    local rect = self.fullBattleActions[slot]
+    do
+      local move = rect and mon.moves[slot]
       if move and move.available then
         local x, y, w, h = rect.x, rect.y, rect.w, rect.h
         local pressed = self:beginPress(x, y, w, h, not move.disabled)
@@ -884,7 +891,6 @@ return function(H, ui, K)
         end
       end
     end
-    self:battleActionButton(mon.actionButton)
   end
 
   function H:battleFullSafari(model)

@@ -108,6 +108,13 @@ return function(ui)
       [3] = { x = 6, y = 166, w = 112, h = 44, color = "amber" },
       [4] = { x = 122, y = 166, w = 112, h = 44, color = "blue" },
     },
+    -- GEAR's four move cards (runtime/battle_touch.lua hit-tests the same grid)
+    battleMoveRects = {
+      [1] = { x = 6, y = 33, w = 112, h = 80 },
+      [2] = { x = 122, y = 33, w = 112, h = 80 },
+      [3] = { x = 6, y = 118, w = 112, h = 80 },
+      [4] = { x = 122, y = 118, w = 112, h = 80 },
+    },
     -- a battle extension's button (Mega, Dynamax...): over the team strip's
     -- VS, between both teams' balls, on the GEAR and FULL GEAR move screens
     -- a battle extension's button: the team strip's free gap between your

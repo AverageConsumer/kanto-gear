@@ -299,6 +299,14 @@ if battleUi and battleUi.api == 1 then
     end,
     press = function(ctx) picked = not picked; return true end,
   })
+  -- your own drawing of the move screen while you want it (newer than api 1's
+  -- first release: check battleUi.registerMoveScreen ~= nil)
+  if battleUi.registerMoveScreen then
+    battleUi.registerMoveScreen({ id = ID,
+      active = function(ctx) return picked and "mega" or nil end,   -- a key, or nil
+      draw = function(screen) ... end,
+    })
+  end
 end
 ```
 
@@ -329,6 +337,43 @@ when something changed; the Gear then refreshes and plays its tap haptic.
 game's move menu was (GEAR or FULL GEAR, a Gear display, nothing standing it
 down). Use it to keep your own in-game control out of sight then. It reads the
 last frame's stand-down state, so a store module's `shown()` may call it.
+
+### A move screen of your own
+
+`registerMoveScreen({ id, active, draw })` lets a mod draw the GEAR and FULL GEAR
+move screen itself (HGSS skins only; the classic look keeps the Gear's), for
+example in the theme of a change the player has armed. `active(ctx)` is asked with
+the move providers and answers a short key (at most 32 characters; `true` is
+`"on"`) or nil. The first screen that answers is named on the snapshot
+(`moveScreen = { id, key }`), and a new key repaints. While one is named, the
+Gear calls its `draw(screen)` in place of its own move screen, on the 240 x 216
+canvas with no scale:
+
+| `screen` field | What it is |
+|---|---|
+| `key` | what `active` answered |
+| `H` | the skin (`THEME.hgss`): `colors`, `dark`, `skinName` (`pokegear` / `cgear`), `clock()`, `wantAmbient(seconds, fastRate)`, `beginPress` / `endPress` / `isPressed`, `v4Button`, `typeColor`, `v4` primitives |
+| `full` | FULL GEAR (status cards over four keys) or GEAR (team strip over four cards) |
+| `mon` | the move view: `moves[slot]` (name, type, ppText, pp, maxPp, disabled...), `actionButton`, `moveIndex`, `types` |
+| `playerTeam`, `enemyTeam` | the team strip's balls |
+| `cards` | the four card rects where taps land (`battleMoveRects` or `fullBattleActions`) |
+| `actionRect` | the action button's rect (`battleActionRect`, over "VS") |
+| `focus` | the slot the game's cursor is on, or nil |
+| `width`, `height` | 240, 216 |
+| `screen:drawStatus()` | the Gear's strip (GEAR, with its back key) or strip and status cards (FULL GEAR) |
+| `screen:drawCard(slot)` | the Gear's own card for a slot, at `cards[slot]` |
+| `screen:drawActionButton()` | the Gear's own action button |
+| `screen:stab(move)` | whether the move gets STAB |
+
+Taps never look at the drawing: they keep the Gear's fixed rects, so draw the
+cards and the button where `cards` and `actionRect` say, and a tap still
+chooses a move or presses the button. Wrap your own pressable shapes in
+`H:beginPress` / `H:endPress` for the Gear's 2 px press. The Gear repaints only
+when something changes; ask `H:wantAmbient(seconds, fastRate)` while you
+animate (it does nothing with UI motion off, so draw something that also reads
+as a still). The draw runs inside a pushed graphics state that is popped back
+whatever happens; if it errors, the Gear draws its own move screen that frame
+and the screen is switched off until the next game, like any provider.
 
 A provider that errors is logged once and asked no more until the next game is
 bound. `tests/battle_extensions_test.lua` (the registry) and
