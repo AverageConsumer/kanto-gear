@@ -38,6 +38,8 @@ eq(core.normalize("Ferrão Venenoso / canções"), "FERRÃO VENENOSO / CANÇÕES
 eq(core.THEME.bitmapFont:hasGlyphs("FERRÃO VENENOSO ÕÃ ÄÖÜ Ñ Ç"), true, "classic glyph coverage")
 eq(core.normalize("sì può più perché / Ärger über Größe"), "SÌ PUÒ PIÙ PERCHÉ / ÄRGER ÜBER GRÖSSE", "classic accents")
 eq(H.v4Sentence("THE FERRÃO HITS. AÇÕES!", true), "The ferrão hits. Ações!", "sentence accents")
+eq(H:v4Cased("STELLAR"), "STELLAR", "Stellar badge keeps capitals")
+eq(H.v4Sentence("A STELLAR-TYPE MOVE.", true), "A Stellar-type move.", "Stellar in battle prose")
 H:v4Caps(function() eq(H:v4Cased("FERRÃO VENENOSO"), "FERRÃO VENENOSO", "caps scope") end)
 local atlas = module("ui/fonts/glyphs.lua")
 for _, ch in ipairs({ "Ã", "Õ", "ã", "õ", "Ä", "Ö", "ä", "ö", "Œ", "œ", "Ł", "ł", "Ș", "ș" }) do
