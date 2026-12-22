@@ -35,6 +35,22 @@ return function(UI, labels)
     { { "0", "1", "2", "3", "4" }, { "5", "6", "7", "8", "9" },
       { "!", "?", "♂", "♀", "/", "-" }, { "…", "“", "”", "‘", "'" } },
   }
+  local function nicknameGender(pokemon, state)
+    if state.template ~= "CAUGHT_MON" and state.template ~= "NICKNAME" then return end
+    local title = state.title or ""
+    if title:find("♀", 1, true) or title:find("♂", 1, true) then return end
+    -- The avatar's state.gender defaults to 0 even when no mon was supplied.
+    -- The catch flow can also pass 0 for missing gender. Use the same resolver
+    -- as the battle HUD, including any species added by mods.
+    local g = state.monGender
+    if g == 0 and state.template == "CAUGHT_MON" then g = nil end
+    if g == nil and state.species and state.personality ~= nil and pokemon.gender then
+      g = pokemon.gender(state.species, state.personality)
+    end
+    if g == "M" or g == "male" or g == 0 then return "male" end
+    if g == "F" or g == "female" or g == 1 then return "female" end
+  end
+
   function UI:naming(layer)
     local native, state = layer.mod, layer.mod._state
     if not native.openFlag or not state or state.finished then return nil end
@@ -64,6 +80,7 @@ return function(UI, labels)
         view.items[#view.items + 1] = { label = label, btn = i, action = ({ "case", "delete", "confirm" })[i] }
       end
       view.namingModel = self.namingPage.model("", view.items, nil, nil, layout)
+      view.namingModel.gender = nicknameGender(self.adapter.Pokemon, state)
       for _, entry in ipairs(view.namingModel.entries) do
         view.items[entry.index].rect = { entry.x, entry.y, entry.w, entry.h }
       end

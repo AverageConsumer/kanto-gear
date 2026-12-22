@@ -790,7 +790,7 @@ function love.load()
     or screen == "battle_targets" and "CHOOSE TARGET" or startMenu and "CHOOSE ACTION"
     or pokenavMenu and "POKéNAV"
     or pokegearScreen and "POKéGEAR"
-    or legacyNaming and "NAME INPUT"
+    or legacyNaming and (os.getenv("KANTO_GEAR_PREVIEW_NICKNAME_TITLE") or "NAME INPUT")
     or legacyLevelUp and "LEVEL UP"
     or legacyMoveNew and "NEW MOVE"
     or legacyMoveForget and "FORGET MOVE"
@@ -886,7 +886,8 @@ function love.load()
         and not trainerScreen
         and not trainerSteps and not tools and not settings and not swapMode and not noticeHistory and (summary or moves or memo or memoTransition
         or movesTransition or transition and transitionProgress >= 0.42
-        or not context) or toolsScreen and toolPages > 1), headerOffset)
+        or not context) or toolsScreen and toolPages > 1), headerOffset,
+      legacyNaming and os.getenv("KANTO_GEAR_PREVIEW_NICKNAME_GENDER"))
     if context then
       local left, width = 26, 112
       assert(math.abs(titleX - left - (width - titleWidth - (titleX - left)))
@@ -2241,7 +2242,8 @@ function love.load()
     items[#items + 1] = { label = "abc", action = "case" }
     items[#items + 1] = { label = "DEL", action = "delete" }
     items[#items + 1] = { label = "OK", action = "confirm" }
-    theme:naming(Naming.model(gen1 and "RED" or "GOLD", items, 8, 3,
+    theme:naming(Naming.model(os.getenv("KANTO_GEAR_PREVIEW_NICKNAME_TITLE") and "Leoncio"
+      or gen1 and "RED" or "GOLD", items, 8, 3,
       os.getenv("KANTO_GEAR_PREVIEW_KEYBOARD") or "qwerty"))
   elseif legacyLevelUp then
     local levelModel = { name = gen1 and "TAUROS" or "FERALIGATR",

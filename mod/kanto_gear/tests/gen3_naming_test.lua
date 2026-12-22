@@ -19,6 +19,45 @@ _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
   local function settle()
     for _ = 1, 32 do Naming.update(1 / 60) end
   end
+  local Pokemon = require("src.core.game3.pokemon")
+  local walrein = Pokemon.speciesFromNational(365)
+  local skin = display.gen3Ui.layout
+  local headerBar = skin.headerBar
+  local function checkGender(template, species, pid, gender, expected, title)
+    title = title or "WALREIN's nickname?"
+    local state = Naming.open({ template = template, title = title, species = species,
+      personality = pid, gender = gender, session = game.session, maxLen = 10 })
+    state.name = "Leoncio"
+    local menu = assert(display.startMenu())
+    T.eq(menu.namingModel.gender, expected, template .. " gender for " .. tostring(gender))
+    local drawn = false
+    skin.headerBar = function(self, text, back, paged, offset, marker)
+      drawn = true
+      T.eq(marker, expected, "only the Pokémon nickname header carries a gender")
+      return headerBar(self, text, back, paged, offset, marker)
+    end
+    display.drawStartMenu(menu)
+    skin.headerBar = headerBar
+    T.check(drawn, "the native naming view draws the Gear header")
+    T.eq(menu.title, title, "the native prompt stays intact")
+    T.eq(menu.namingModel.name, "Leoncio", "no marker in the editable name")
+    T.eq(state.name, "Leoncio", "no marker in the game data")
+    Naming.dismiss(); Stack.clear()
+  end
+  checkGender("CAUGHT_MON", walrein, 255, "M", "male")
+  checkGender("CAUGHT_MON", walrein, 0, "F", "female")
+  checkGender("CAUGHT_MON", walrein, 0, 0, "female")
+  checkGender("CAUGHT_MON", walrein, 255, 0, "male")
+  checkGender("CAUGHT_MON", Pokemon.speciesFromNational(81), 255, 0, nil)
+  checkGender("CAUGHT_MON", walrein, 0, "U", nil)
+  checkGender("CAUGHT_MON", nil, nil, nil, nil)
+  checkGender("CAUGHT_MON", nil, nil, 0, nil)
+  checkGender("NICKNAME", walrein, 0, nil, "female")
+  checkGender("NICKNAME", walrein, nil, 1, "female")
+  checkGender("NICKNAME", walrein, nil, "male", "male")
+  checkGender("NICKNAME", 29, 0, "F", nil, "NIDORAN♀'s nickname?")
+  checkGender("PLAYER", nil, nil, 1, nil, "PLAYER")
+  checkGender("BOX", nil, nil, 0, nil, "BOX")
   for _, layout in ipairs({ "qwerty", "qwertz" }) do
   run.loader.modOptions.kanto_gear.keyboard_layout = layout
   for page = 1, 3 do

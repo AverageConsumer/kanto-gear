@@ -34,7 +34,7 @@ return function(
     end
   end
 
-  local function header(title, back, paged, hgssContentOffsetY)
+  local function header(title, back, paged, hgssContentOffsetY, nicknameGender)
     title = tostring(title or "")
     local modern = THEME.style ~= "classic"
     local hgss = THEME.style == "hgss"
@@ -62,7 +62,7 @@ return function(
     if hgss then
       render.G.push()
       render.G.scale(1 / THEME.hgssScale, 1 / THEME.hgssScale)
-      THEME.hgss:headerBar(title, back, paged, hgssContentOffsetY)
+      THEME.hgss:headerBar(title, back, paged, hgssContentOffsetY, nicknameGender)
       render.G.pop()
     else
       box("fill", 0, 0, WIDTH, HEADER, background)

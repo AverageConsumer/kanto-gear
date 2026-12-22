@@ -191,7 +191,8 @@ return function(
     end
     local title = top.title == "MOVE" and THEME:menuActionLabel(top.title) or THEME:translate(top.title or "CHOOSE ACTION")
     header(title, not top.namingModel and not top.learningPrompt and not top.nativeStats and top.back ~= false,
-      top.nativePocket or top.trainer and top.trainer.pages > 1 or top.dexModel and top.dexModel.canCycle)
+      top.nativePocket or top.trainer and top.trainer.pages > 1 or top.dexModel and top.dexModel.canCycle,
+      nil, top.namingModel and not top.notice and top.namingModel.gender)
     local model = displayRuntime.startMenuModel(top)
     if session.battle and assist("catch_odds") then
       for _, entry in ipairs(model.entries) do
