@@ -178,6 +178,16 @@ return function(
     end
   end
 
+  function displayRuntime.bindFrontArt(generation)
+    -- WoobleSpritePack replaces the original pack on Gen 1/2 only.
+    -- Native Gen 3 uses its own source-aware sprite readers.
+    local provider = generation ~= 3
+      and (mod.find("g9-battle-sprites") or mod.find("g9-battle-sprites-gen3"))
+    local frontArt = provider and provider.exports and provider.exports.frontArt
+    displayRuntime.frontArt = type(frontArt) == "function" and frontArt or nil
+    displayRuntime.frontArtRetryAt = nil
+  end
+
   mod.events:on("game.ready", function(payload)
     displayRuntime.closeDeviceApp()
     session.toolArmed = nil
@@ -197,11 +207,7 @@ return function(
     session.discoveryPolicy = Discovery.resolve(function(key) return mod.options:get(key) end)
     displayRuntime.sourceGame = session.game
     if displayRuntime.phone then displayRuntime.phone:setGame(session.game) end
-    -- Mod path [Gen 1/2]: g9-battle-sprites may provide front art; native Gen 3 uses its own source-aware sprite readers.
-    local spriteProvider = session.game.generation ~= 3 and mod.find("g9-battle-sprites")
-    local frontArt = spriteProvider and spriteProvider.exports and spriteProvider.exports.frontArt
-    displayRuntime.frontArt = type(frontArt) == "function" and frontArt or nil
-    displayRuntime.frontArtRetryAt = nil
+    displayRuntime.bindFrontArt(session.game.generation)
     displayRuntime.gen3 = nil
     displayRuntime.bindBattleInput(session.game)
     displayRuntime.gen3Field = nil
