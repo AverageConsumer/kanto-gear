@@ -93,5 +93,13 @@ _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
   mon.pokerus = oldPokerus
   Party.close(); Stack.clear()
   display.drawContents = draw
+  -- Returning to the title drops the save while the second display still polls.
+  game.phase, game.session, game.save = "boot", nil, nil
+  for _, page in ipairs({ "HOME", "PARTY", "BAG" }) do
+    up(compose, "page", page)
+    local ok, err = pcall(tick)
+    T.check(ok, page .. " polls before a save exists: " .. tostring(err))
+    T.eq(display.gen3.save, nil, "title polling does not invent a save")
+  end
 end
 dofile(path .. "/tests/gen3_fixture.lua")
