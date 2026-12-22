@@ -185,6 +185,8 @@ return function(
       and (mod.find("g9-battle-sprites") or mod.find("g9-battle-sprites-gen3"))
     local frontArt = provider and provider.exports and provider.exports.frontArt
     displayRuntime.frontArt = type(frontArt) == "function" and frontArt or nil
+    local icon = provider and provider.exports and provider.exports.iconArtHD
+    displayRuntime.iconArt = type(icon) == "function" and icon or nil
     displayRuntime.frontArtRetryAt = nil
   end
 

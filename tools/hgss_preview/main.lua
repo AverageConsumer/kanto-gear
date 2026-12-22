@@ -863,7 +863,7 @@ function love.load()
       and not battleBag and not battleBagTransition
       and not battleSpecial then
     local headerOffset = summary and -1 or 0
-    if not (legacyMoveInfo or legacyPcRoot or pokedexHabitat
+    if not (legacyMoveInfo or legacyPcRoot or screen == "storage_grid" or pokedexHabitat
         or pokedexMoves or pokedexProfile or memo or memoTransition
         or moves or movesTransition or summary
         or transition and transitionProgress >= 0.42) then
@@ -1925,8 +1925,8 @@ function love.load()
       theme:pcNotice({ kind = "pokemon", lines = { "BILL'S PC", "ACCESSED." }, now = 1 })
     else
       local SP = assert(loadfile(root .. "/mod/kanto_gear/ui/pages/storage.lua"))()
-      local items = SP.box({ primary = { label = "WITHDRAW", value = 1 }, cancel = { label = "CANCEL", value = 2 },
-        capacity = 20, name = "BOX 3", monAt = function(slot) return slot <= 7 and slot or nil end,
+      local items = SP.box({ primary = { label = translate("WITHDRAW"), value = 1 }, cancel = { label = translate("CANCEL"), value = 2 },
+        capacity = 20, name = format("BOX %d", 3), monAt = function(slot) return slot <= 7 and slot or nil end,
         enabled = function() return true end })
       local model = { name = nil, entries = {} }
       for i, item in ipairs(items) do
