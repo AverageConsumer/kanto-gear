@@ -38,7 +38,7 @@ local function describe(top, game, isGen2)
         field = ready and "choice" or "index", record = top.message or confirm,
         page = (top.message or confirm).page, title = "ITEM" }
     end
-    return { kind = "actions", source = top, field = "index", rows = top.ENTRIES,
+    return { kind = "actions", source = top, field = "index", rows = top.ENTRIES, held = true,
       mon = top:mon(), title = "ITEM" }
   end
 end
@@ -89,7 +89,16 @@ function Party.project(top, game, isGen2, page, layout, previous)
       cancelValue = #state.mons + 1, cancelKey = "b" })
   elseif state.kind == "actions" then
     items = {}
-    for i, row in ipairs(state.rows or {}) do items[i] = { label = row.label } end
+    for i, row in ipairs(state.rows or {}) do
+      local label = row.label
+      -- Gen 2 now stores a ROM text key on GIVE/TAKE instead of a label.
+      if state.held and not label then
+        local text = game.data and game.data.text
+        label = text and text[row.rom] or ({ give = "GIVE", take = "TAKE" })[row.id]
+      end
+      if type(label) ~= "string" or label == "" then return end
+      items[i] = { label = label }
+    end
     if #items <= 3 then page.actions(layout, items) end
   elseif state.kind == "choice" then items = { { label = "YES" }, { label = "NO" } }
   else items = { { label = "CONTINUE" } } end
