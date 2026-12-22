@@ -56,6 +56,12 @@ check(i18n:text("START GAME") == catalogs.ja["START GAME"], "Japanese UI text co
 check(i18n:format("SIGNALS %d", 3) == string.format(catalogs.ja["SIGNALS %d"], 3), "Japanese format arguments survive")
 check(i18n:text("NOTES") == "ノート", "Japanese Notes text comes from the completion contribution")
 check(i18n:text("NEED HEADBUTT") == catalogs.ja["NEED HEADBUTT"], "Japanese habitat requirements use the completed catalog")
+check(i18n:text("TYPE1") == "タイプ1" and i18n:text("TYPE2") == "タイプ2",
+  "Japanese type slots keep distinct numbers")
+check(i18n:text("MOVE") == "わざ" and i18n:text("MOVE|ACTION") == "ならべかえ",
+  "Japanese distinguishes an attack from changing the order")
+check(i18n:text("FLY") == "そらをとぶ" and i18n:text("ACCURACY") == "めいちゅうりつ",
+  "Japanese uses the move name and full accuracy label")
 selected = "de"
 check(i18n:text("START GAME") == catalogs.de["START GAME"], "switching back from Japanese restores German")
 selected = "invalid"

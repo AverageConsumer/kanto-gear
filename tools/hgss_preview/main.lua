@@ -2364,7 +2364,7 @@ function love.load()
         { key = "battle_view", label = "BATTLE VIEW", value = "COMPANION", raw = "standard", choices = { { "COMPANION", "standard" }, { "INFO", "info" }, { "GEAR", "gear" }, { "FULL GEAR", "full" } } },
         { key = "auto_battle_screen", label = "AUTO BATTLE SCREEN", value = "ON", raw = true, choices = { { "OFF", false }, { "ON", true } } },
         { key = "caught_icon", label = "CAUGHT ICON", value = "ON", raw = true, choices = { { "OFF", false }, { "ON", true } } },
-        { key = "type_hints", label = "TYPE HINTS", value = "ON", raw = true, choices = { { "OFF", false }, { "ON", true } } },
+        { key = "type_hints", label = "TYPE MATCHUPS", value = "ON", raw = true, choices = { { "OFF", false }, { "ON", true } } },
       },
       notifications = {
         { key = "notice_shiny", label = "SHINY HUNT", value = "WITH SOUND", raw = "full",
@@ -2386,7 +2386,7 @@ function love.load()
         { action = "reset_options", label = "RESET OPTIONS", value = "TAP AGAIN", description = "Tap again to reset every option." },
       },
     })[which] or {
-      { key = "info_level", label = "INFO", value = "ENHANCED", raw = "enhanced", choices = { { "VANILLA", "purist" }, { "MORE", "enhanced" }, { "ALL", "spoiler" } } },
+      { key = "info_level", label = "INFO", value = "ENHANCED", raw = "enhanced", choices = { { "VANILLA", "purist" }, { "ENHANCED", "enhanced" }, { "SPOILERS", "spoiler" } } },
     }
     local info = assert(loadfile(root .. "/mod/kanto_gear/core/settings_info.lua"))()
     for _, row in ipairs(rows) do row.info = info.help[row.key or row.action] or row.info end
