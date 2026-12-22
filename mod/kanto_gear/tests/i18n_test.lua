@@ -66,6 +66,13 @@ check(i18n:text("PIKACHU") == "PIKACHU",
 
 local _, _, theme = loadModule("core/theme.lua")()
 theme.i18n = i18n
+check(theme:menuActionLabel("MOVE") == "MOVE", "English action hides the translation context")
+for code, action in pairs({ de = "VERSCHIEBEN", es = "MOVER", fr = "DÉPLACER",
+    it = "SPOSTA", ja = "ならべかえ", ["pt-BR"] = "MOVER" }) do
+  selected = code
+  check(theme:menuActionLabel("MOVE") == action and theme:translate("MOVE") ~= action,
+    code .. " distinguishes moving an item from a Pokémon move")
+end
 local types = { "NORMAL", "FIGHTING", "FLYING", "POISON", "GROUND", "ROCK", "BUG",
   "GHOST", "STEEL", "FIRE", "WATER", "GRASS", "ELECTRIC", "PSYCHIC", "ICE", "DRAGON", "DARK", "FAIRY" }
 local statuses = { "SLP", "PAR", "PSN", "TOX", "BRN", "FRZ", "FNT" }
@@ -83,6 +90,8 @@ for locale, catalog in pairs(catalogs) do
   end
 end
 selected = "pt-BR"
+check(theme:translate("MOVE") == "MOVIMENTO" and theme:format("STATS %d/%d", 1, 3) == "DADOS 1/3",
+  "Brazilian Portuguese preserves the attack noun and short stats header")
 check(theme:typeName("PSYCHIC_TYPE") == "PSÍQUICO"
   and theme:typeShortName("PSYCHIC_TYPE", "PSÍQUICO") == "PSÍ",
   "legacy Psychic type ID resolves both translated labels")

@@ -119,13 +119,16 @@ local MENU_ACTION_LABELS = {
   ["WITHDRAW"] = "WITHDRAW", ["DEPOSIT"] = "DEPOSIT",
   ["RELEASE"] = "RELEASE", ["CHANGE BOX"] = "CHANGE BOX",
   ["STATS"] = "STATS", ["SWITCH"] = "SWITCH",
-  ["MOVE"] = "MOVE", ["CANCEL"] = "CANCEL", ["BACK"] = "BACK",
+  ["MOVE"] = "MOVE|ACTION", ["CANCEL"] = "CANCEL", ["BACK"] = "BACK",
 }
 
 function THEME:menuActionLabel(value)
   value = tostring(value or "")
   local key = MENU_ACTION_LABELS[value]
-  return key and self:translate(key) or value
+  if not key then return value end
+  local label = self:translate(key)
+  if key == "MOVE|ACTION" and label == key then return value end
+  return label
 end
 
 function THEME:batteryState(state, percent, tick)
