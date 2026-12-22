@@ -5,6 +5,8 @@ return function(
 )
   -- Game path [Gen 3 / FRLG]: save.created precedes field entry, and FRLG Continue may replay Quest Log before the session is ready for tool storage.
   function displayRuntime.reloadSavedUi()
+    -- Gen 1/2 emit save.created at boot before game.ready binds the initial save.
+    if not session.game then return end
     if displayRuntime.resetNotices then displayRuntime.resetNotices() end
     if displayRuntime.gen3 then displayRuntime.gen3:clearEncounterPreviews() end
     session.toolArmed = nil
@@ -19,7 +21,7 @@ return function(
     invalidateLocalMap()
     session.dirty = true
     displayRuntime.levelUp = displayRuntime.LevelUp.new()
-    displayRuntime.levelUp:scan(session.game and session.game.save)
+    displayRuntime.levelUp:scan(session.game.save)
     displayRuntime.home.widgetCache = nil
     displayRuntime.notes:bind(displayRuntime.sourceGame or session.game, mod.storage)
     if displayRuntime.gen3 then
