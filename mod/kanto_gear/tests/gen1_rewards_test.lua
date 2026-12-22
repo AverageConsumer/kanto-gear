@@ -185,7 +185,9 @@ do
     { text = "TEXT_GAMECORNERPRIZEROOM_PRIZE_VENDOR_1", x = 2, y = 2 },
     { text = "TEXT_GAMECORNERPRIZEROOM_PRIZE_VENDOR_2", x = 4, y = 2 } } }
   local record = { flags = {}, inventory = { COIN_CASE = 1 }, party = {}, coins = 9999, pokedex = { caught = {} } }
-  local prizeData = { pokemon = {}, items = {}, text = {} }
+  local prizeData = { pokemon = {}, items = {}, text = {
+    _SoYouWantPrizeText = "Confirm {RAM:wNameBuffer}?",
+  } }
   for name in ("ABRA CLEFAIRY NIDORINA NIDORINO DRATINI SCYTHER PINSIR PORYGON VULPIX WIGGLYTUFF"):gmatch("%S+") do
     prizeData.pokemon[name] = { name = name }
   end

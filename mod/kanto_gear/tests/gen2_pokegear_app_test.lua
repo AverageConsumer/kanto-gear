@@ -17,6 +17,11 @@ local Stack = require("src.core.StateStack")
 Stack:init()
 local world = { map = { id = "NEW_BARK_TOWN", def = {} } }
 local save = require("src.core.gen2.Save").newGame()
+local nativeData = os.getenv("KANTO_GEAR_NATIVE_GEN2")
+if nativeData then
+  run.data.gen2Landmarks = dofile(nativeData .. "/landmarks.lua")
+  run.data.text = dofile(nativeData .. "/rom_text.lua")
+end
 local game = { data = run.data, save = save, world = world, overworld = world, stack = Stack,
   input = { wasPressed = function() return false end } }
 Stack:push(world)

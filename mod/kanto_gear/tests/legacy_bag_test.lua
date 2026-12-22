@@ -15,6 +15,9 @@ local display = up(input, "displayRuntime")
 local world = { map = { id = "PALLET_TOWN", def = {} }, useFieldItem = function() return "nowhere" end,
   registerItem = function() return true end }
 local stack = { states = { world } }
+if generation == 2 then
+  assert(loadfile(os.getenv("KANTO_GEAR_MOD_PATH") .. "/tests/support/gen2_text.lua"))()(run.data, world)
+end
 function stack:top() return self.states[#self.states] end
 function stack:push(state) self.states[#self.states + 1] = state end
 function stack:pop() return table.remove(self.states) end

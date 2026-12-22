@@ -13,6 +13,7 @@ for _, entry in ipairs(run.loader.hooks.chains["input.step"]) do
 end
 local display = up(input, "displayRuntime")
 local world = { map = { id = "PALLET_TOWN", def = {} } }
+if generation == 2 then assert(loadfile(path .. "/tests/support/gen2_text.lua"))()(run.data, world) end
 local stack = { states = { world } }
 function stack:top() return self.states[#self.states] end
 function stack:push(state) self.states[#self.states + 1] = state end

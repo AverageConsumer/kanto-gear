@@ -86,7 +86,8 @@ local function stockReady()
 end
 local function confirmation()
   if generation == 1 then
-    untilReady(function() return getmetatable(stack:top()) == require("src.ui.ChoiceBox") end)
+    -- Advance any intermediate native price pages, stopping before YES/NO.
+    untilReady(function() return getmetatable(stack:top()) == require("src.ui.ChoiceBox") end, "a")
     for _ = 1, 20 do step() end
   else
     for _ = 1, 1200 do

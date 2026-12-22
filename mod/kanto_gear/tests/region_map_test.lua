@@ -55,6 +55,12 @@ for _, pointer in ipairs({{14,39},{120,39},{226,151},{100,110}}) do
     "finger position never covers the magnifier center")
 end
 local FM = require("src.world.gen2.FieldMoves")
+if FM.bindFlypoints then
+  FM.bindFlypoints({
+    SPAWN_NEW_BARK = { landmark = "LANDMARK_NEW_BARK_TOWN", region = "johto", order = 1 },
+    SPAWN_GOLDENROD = { landmark = "LANDMARK_GOLDENROD_CITY", region = "johto", order = 2 },
+  })
+end
 local badge = FM.BADGE.FLY
 local save = { player = { badges = {} }, party = { { species = "PIDGEY", moves = { {id="FLY"} } } },
   engineFlags = {}, visitedSpawns = { SPAWN_NEW_BARK = true } }

@@ -6,6 +6,20 @@ local Save = require("src.core.gen2.Save")
 local Phone = require("src.core.gen2.Phone")
 local save = Save.newGame()
 save.version = os.getenv("POKEPORT_VERSION") or "crystal"
+local data = {}
+local hasLandmarks, landmarks = pcall(require, "tests.fixture_data.gen2_landmarks_s7_d")
+if hasLandmarks then
+  data.gen2Landmarks = landmarks.table(save.version)
+  data.text = require("tests.fixture_data.gen2_rom_text_s7_d").text(nil, save.version)
+  data.gen2Constants = { rematchFlags = {}, trainerClassOrder = { "NONE", "YOUNGSTER" },
+    trainerClassMembers = { YOUNGSTER = { "JOEY1" } } }
+  data.gen2EventTables = { phoneNames = { [1] = "MOM" }, permanentNumbers = { 1 },
+    specialCalls = {}, phoneScripts = {}, phone = {
+      [1] = { trainerClass = 0, number = 1 },
+      [15] = { trainerClass = 1, number = 1 },
+    } }
+  Phone.useRegistry(data)
+end
 save.pokegearFlags = { map = true, phone = true, radio = true }
 Phone.addContact(save, 1)
 Phone.addContact(save, 15)
@@ -16,7 +30,7 @@ function input:wasPressed(key)
   return pressed == true
 end
 local top, closed
-local game = { save = save, data = {}, input = input,
+local game = { save = save, data = data, input = input,
   stack = { top = function() return top end } }
 local native = Pokegear.new(game, { clock = { hour = 20, minute = 4, weekday = 1 },
   onClose = function() closed = true end })

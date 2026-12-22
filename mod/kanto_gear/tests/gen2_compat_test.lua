@@ -111,6 +111,7 @@ local game = {
   end },
 }
 run.loader.modOptions.kanto_gear = { display_mode = "separate" }
+assert(loadfile(path .. "/tests/support/gen2_text.lua"))()(run.data, game.world)
 run.loader.events:emit("game.ready", { game = game })
 run.loader.modOptions.kanto_gear = { theme_v3 = "kanto", display_mode = "separate", trigger_tabs = true, info_level = "spoiler" }
 run.loader.events:emit("mod.options_changed",
@@ -314,6 +315,7 @@ do
     "missing terrain data keeps legacy host encounters available")
 
   local encounters = run.data.gen2Encounters
+  encounters.swarmWater = {}
   encounters.swarmGrass = { FIX_ROUTE = { slots = {
     MORN = {}, DAY = {}, NITE = {},
   } } }

@@ -113,6 +113,8 @@ T.eq(tracker:get(mon).from, previous.level, "event-free Gen 1 Candy is captured"
 T.eq(tracker:get(mon).deltas.hp, mon.stats.hp - previous.hp, "Gen 1 Candy maximum HP is exact")
 
 local Mon = require("src.battle.gen2.Mon")
+local hasText, fixture = pcall(require, "tests.fixture_data.gen2_rom_text_s7_g")
+if hasText then data.text = fixture.text("gold", data.text) end
 def.baseStats.specialAttack, def.baseStats.specialDefense = 65, 50
 def.levelMoves = {}
 mon = { species = "FIXMON_A", level = 5, dvs = dvs, statExp = {},

@@ -34,6 +34,9 @@ api.input.tap=function(_,target,key)
 end
 local Stack=require("src.core.StateStack")
 local world={map={id="FIX_TOWN",def={}}}
+if generation == 2 then
+  assert(loadfile(os.getenv("KANTO_GEAR_MOD_PATH") .. "/tests/support/gen2_text.lua"))()(run.data, world)
+end
 local game={generation=generation,data=run.data,world=world,overworld=world,
   stack=setmetatable({states={world}},{__index=Stack}),
   input={wasPressed=function(_,key)
