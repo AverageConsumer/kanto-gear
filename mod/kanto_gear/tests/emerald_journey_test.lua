@@ -134,9 +134,19 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   game.input:step()
   place("EM_MAUVILLE_CITY",15,9)
   display.gen3Field.Bag.add(a.session.bag,"MACH_BIKE",1)
+  display.beginJourney({id="EM_MAUVILLE_CITY",name="Road",point={kind="cell",x=27,y=9}})
+  local speeds = {}
+  for i=1,42 do
+    walk(1)
+    if p.moving and p.progress==0 then speeds[#speeds+1]=p.stepFrames end
+  end
+  T.same({speeds[1],speeds[2],speeds[3]}, {16,8,4}, "Mach Bike gains native speed across consecutive tiles")
+  T.check(p.biking,"use owned bike on a long stretch")
+  T.eq(walk(180),"ARRIVED","coast and dismount before the selected tile")
+  T.check(p.cellX==27 and p.cellY==9 and not p.moving and not p.biking,"no overshoot after full speed")
+  place("EM_MAUVILLE_CITY",15,9)
   display.beginJourney(road)
   walk(42)
-  T.check(p.biking,"use owned bike on a long stretch")
   local trip=display.walk.trip
   local function pick(column,index)
     display.chooseJourney(trip,column)

@@ -57,6 +57,31 @@ return function(Journey,display,session,compat,mod,canFly,flyTargets)
     end
   end
 
+  -- Hoenn samples the next direction on the same tick the wheel reaches
+  -- a tile. An empty tick here resets Mach Bike acceleration.
+  function Transport.pedal(t,p)
+    if (t.mode~="bike" and t.mode~="both") or t.dismount or p.jumping or not p.stepFrames
+        or p.progress~=p.stepFrames-1 or display.gen3.Field.locked then return end
+    local landing=t.node.next
+    if not landing or landing.x~=p.targetX or landing.y~=p.targetY
+        or landing.dir~=p.facing or not landing.next then return end
+    -- At full speed the Mach Bike coasts three more tiles after release.
+    -- Keep that stretch straight and clear, even if the player pauses.
+    local C=display.gen3Field.Collision
+    local from,level=landing,C.nextElevation(C._mapDef,p.currentElevation,landing.x,landing.y,p.cellX,p.cellY)
+    for i=1,(p.bikeType=="acro" and 1 or 4) do
+      local step=from.next
+      if not step or step.action or step.dir~=landing.dir
+          or math.abs(step.x-from.x)+math.abs(step.y-from.y)~=1 then return end
+      local ok,z,action=t.enter(from.x,from.y,step.x,step.y,step.dir,level)
+      if not ok or action then return end
+      from,level=step,z
+    end
+    -- Reserve the normal two-tile approach for dismounting.
+    if not from.next or from.next.action or not from.next.next or from.next.next.action then return end
+    t.token=mod.input:press(display.sourceGame,landing.dir)
+  end
+
   function Transport.bike(t,world,p,step)
     if not t.dismount and t.mode~="bike" and t.mode~="both" then return end
     local riding

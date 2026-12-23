@@ -249,6 +249,14 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
       and not (display.gen3 and display.gen3.Choice.active) and not dialogueChoice()
   end
 
+  local function advance(t,p)
+    local nextNode=t.node.next
+    if nextNode and p.cellX==nextNode.x and p.cellY==nextNode.y then
+      t.node,t.wait,t.used=nextNode,0,nil
+      session.dirty=true
+    end
+  end
+
   function display.stepJourney(game)
     if not game or game~=display.sourceGame then return end
     if walk.untilTime and love.timer.getTime()>=walk.untilTime then display.endJourney() end
@@ -280,7 +288,13 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     end
     if t.menu then return end
     local world,p=field.available(game,true)
-    if p and p.moving then return end
+    if p and p.moving then
+      if t.node and p.biking and display.gen3 and display.gen3.hoenn then
+        advance(t,p)
+        if p.cellX==t.node.x and p.cellY==t.node.y then transport.pedal(t,p) end
+      end
+      return
+    end
     if not p or not field.idle(world) then
       if t.job or t.node then reset(t) end
       t.idle=0
@@ -311,12 +325,8 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
       t.node,t.goal,t.enter,t.job=node,goal,enter,nil
       session.dirty=true
     end
+    advance(t,p)
     local n,g=t.node,t.goal
-    if n.next and p.cellX==n.next.x and p.cellY==n.next.y then
-      n=n.next
-      t.node,t.wait,t.used=n,0,nil
-      session.dirty=true
-    end
     if p.cellX~=n.x or p.cellY~=n.y then return retry(t) end
     t.wait=t.wait+1
     if t.wait>48 then
