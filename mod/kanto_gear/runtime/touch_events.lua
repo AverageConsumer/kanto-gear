@@ -282,6 +282,9 @@ return function(
       if mode == "active" and not session.battle and session.page == "MAP" and THEME.style == "hgss"
           and not session.pendingFly and not session.pendingAction and not session.fieldChoice then
         local model = displayRuntime.regionMapModel()
+        -- Native menus can cover MAP. Only an atlas gesture may reserve
+        -- the confirmation strip on release, including a drag into it.
+        session.touchDown.regionMap = true
         if model.pick and displayRuntime.RegionPage.inside(model, mapX, mapY) then
           session.touchDown.mapModel, session.touchDown.mapX, session.touchDown.mapY = model, mapX, mapY
           displayRuntime.RegionPage.select(displayRuntime.regionCursor, model, mapX, mapY)
@@ -381,8 +384,7 @@ return function(
         Page.select(state, down.mapModel, mapX, mapY)
         return
       end
-      if down.mapConfirm or session.page == "MAP" and THEME.style == "hgss"
-          and displayRuntime.RegionPage.confirmHit(mapX, mapY) then
+      if down.regionMap and (down.mapConfirm or displayRuntime.RegionPage.confirmHit(mapX, mapY)) then
         if session.page == "MAP" and down.mapConfirm and displayRuntime.RegionPage.confirmHit(mapX, mapY)
             and math.abs(dx) < 12 and math.abs(dy) < 12 then
           displayRuntime.dispatchTouchTap(tap, x, y)

@@ -276,4 +276,45 @@ return function(T, run, display, raw)
     Chrome.iconImage=original
   end
   a.itemIcons=nil
+
+  -- The atlas confirmation strip underneath the native bag overlaps USE.
+  -- Exercise both pointer edges: a direct tapStartMenu call skips release routing.
+  local gear = up(display.walkTo, "session")
+  local oldPage, oldClock, oldQueue = gear.page, love.timer.getTime, raw.input.pressQueue
+  local touch
+  for _, entry in ipairs(run.loader.hooks.chains["render.compose"]) do
+    if entry.owner == "kanto_gear" then touch = up(entry.callback, "touchEvent") end
+  end
+  local repel = Items.toNumericId("REPEL")
+  local Sem = require("src.core.game3.field_semantics")
+  local now = oldClock()
+  love.timer.getTime = function() return now end
+  gear.page = "MAP"
+  Bag.add(session.bag, repel, 2)
+  local count = Bag.get(session.bag, repel)
+  for attempt = 1, 2 do
+    clear()
+    T.check(display.gen3Ui:openBagItem(repel), "open native Repel row over the atlas")
+    Menu.settle()
+    Screens.handleInput("bag", Menu, input("a"), session)
+    Screens.handleInput("bag", Menu, input("none"), session)
+    a.syncScreens()
+    local page = assert(display.startMenu())
+    local x,y,w,h = unpack(page.items[1].rect)
+    x,y = math.floor(x+w/2), math.floor(y+h/2)
+    T.check(page.items[1].label == "USE" and display.RegionPage.confirmHit(x,y), "USE overlaps atlas confirmation")
+    raw.input.pressQueue = {}
+    display.syncTouchGuard()
+    now = now + 1
+    touch(("down,%d,%d"):format(x,y), 240, 216)
+    touch(("up,%d,%d"):format(x,y), 240, 216)
+    T.same(raw.input.pressQueue, {"a"}, "only the visible USE receives the gesture")
+    Screens.handleInput("bag", Menu, input(raw.input.pressQueue[1]), session)
+    display.touchGuard.pending = false
+    T.eq(Menu.mode, "message", "native bag reports use or lingering protection")
+    T.eq(Bag.get(session.bag, repel), count-1, "active protection prevents a second consumption")
+    T.eq(Sem.getVar(session, "repelSteps"), 100, "native Repel effect remains active")
+  end
+  gear.page, love.timer.getTime, raw.input.pressQueue = oldPage, oldClock, oldQueue
+  clear()
 end
