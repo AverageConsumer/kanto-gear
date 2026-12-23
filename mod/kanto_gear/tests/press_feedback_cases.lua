@@ -63,6 +63,12 @@ return function(T, display, H)
     local trip={mode="walk",textSpeed="manual",menu=1,controls={
       {label="TRAVEL MODE",choices={{"ON FOOT","walk"},{"USE BIKE","bike"},{"FLY + WALK","fly"},{"FLY + BIKE","both"}}},
       {label="TRAVEL TEXT",choices={{"MANUAL","manual"},{"READ ALONG","read"},{"FAST","fast"}}}}}
+    local function departure() H:departure(trip) end
+    at(52,65,departure,0,"selected departure mode is static")
+    at(175,65,departure,1,"alternative departure mode responds")
+    at(42,158,departure,0,"selected dialogue speed is static")
+    at(185,158,departure,1,"alternate dialogue speed responds")
+    at(120,196,departure,1,"only the start button begins travel")
     local function drawTrip() H:journeyTray(trip) end
     at(52,68,drawTrip,0,"selected travel mode stays still")
     at(52,96,drawTrip,1,"other travel modes respond")

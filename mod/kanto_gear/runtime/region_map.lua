@@ -232,7 +232,7 @@ return function(
       if dest and dest.detail and (dest.here or hx>=122) then
         displayRuntime.openTravelPreview(dest)
       elseif dest and (not dest.detail or hx<118) then
-        displayRuntime.beginJourney(dest,false)
+        displayRuntime.openDeparture(dest)
       end
       return
     end
@@ -258,7 +258,8 @@ return function(
         header(THEME.hgss:fitPartyInfo(detail.name,112),true,false)
         render.G.push()
         render.G.scale(1/THEME.hgssScale,1/THEME.hgssScale)
-        THEME.hgss:travelDetail(detail)
+        if detail.departure then THEME.hgss:departure(detail)
+        else THEME.hgss:travelDetail(detail) end
         render.G.pop()
         return
       end

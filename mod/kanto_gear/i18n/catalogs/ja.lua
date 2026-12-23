@@ -12,7 +12,7 @@ return {
   ["TAP A DESTINATION"] = "いきさきを タッチ",
   ["VISIT FIRST"] = "さきに おとずれてね",
   ["TARGET UNAVAILABLE"] = "みつかりません",
-  ["WALK THERE"] = "あるいていく",
+  ["PLAN TRIP"] = "いどうプラン",
   ["GYM"] = "ジム",
   ["NEED FLASH"] = "フラッシュが ひつよう",
   ["NEED CUT"] = "いあいぎりが ひつよう",

@@ -87,16 +87,27 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
       if not t.flew then t.flightChecked,t.noFlyHere=nil,nil end
     end
   end
-  function display.beginJourney(dest,gym)
+  function display.journeyDefaults()
+    local function defaultFor(row)
+      local saved=mod.options:get(row.key)
+      for _,choice in ipairs(row.choices) do
+        if saved==choice[2] then return saved end
+      end
+      return row.default
+    end
+    return {controls=controls,mode=defaultFor(controls[1]),textSpeed=defaultFor(controls[2])}
+  end
+  function display.beginJourney(dest,gym,selection)
     if not dest or gym and not dest.gym or not gym and dest.here and not dest.point then return end
+    selection=selection or display.journeyDefaults()
     display.endJourney()
     display.stopWalk()
     display.regionCursor.selected=false
     display.explorer.locationPreview,display.explorer.view=nil,nil
     display.explorer.mapFull,session.page=true,"LOCAL"
     walk.trip={target={id=dest.id,gym=gym and dest.gym,point=dest.point},name=gym and translate("GYM").." "..dest.name or dest.name,
-      controls=controls,mode=mod.options:get("travel_mode") or "walk",
-      textSpeed=mod.options:get("travel_text") or "manual",visits={},skip={},idle=0,wait=0,failures=0,hops=0}
+      controls=controls,mode=selection.mode,textSpeed=selection.textSpeed,
+      visits={},skip={},idle=0,wait=0,failures=0,hops=0}
     session.dirty=true
   end
 

@@ -10,7 +10,8 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
     end
   end
   function display.closeTravelPreview()
-    release(display.travelPreview)
+    local v=display.travelPreview
+    release(v and v.previous or v)
     display.travelPreview=nil
     session.dirty=true
   end
@@ -116,7 +117,25 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
   function display.openTravelPreview(dest)
     open(dest.id,dest.name,{})
   end
+  -- Keep the exact cursor, indoor history and terrain until Start. A
+  -- departure is a preview, never an active trip with a countdown.
+  function display.openDeparture(dest)
+    local previous=display.travelPreview
+    if previous and previous.departure or not assist("area_map") then return end
+    local v=display.journeyDefaults()
+    v.departure,v.previous,v.name=dest,previous,dest.name or ""
+    v.policy=session.discoveryPolicy.signature
+    display.travelPreview=v
+    display.touchGuard.pending=true
+    session.dirty=true
+  end
   local function back(v)
+    if v.departure then
+      display.travelPreview=v.previous
+      display.touchGuard.pending=true
+      session.dirty=true
+      return
+    end
     local last=table.remove(v.history)
     if last then open(last.id,last.name,v.history,last.focus)
     else display.closeTravelPreview();display.touchGuard.pending=true end
@@ -132,13 +151,17 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
     open(id,label~="" and label or areaName(id),h,nil,v.id)
   end
   local function valid(v)
-    return session.page=="MAP" and v.policy==session.discoveryPolicy.signature
-      and display.travelAtlas() and T.allowed(v.id)
+    if session.page~="MAP" or not assist("area_map") or v.policy~=session.discoveryPolicy.signature then return false end
+    -- A region marker can be a valid travel target without permission
+    -- to inspect its terrain. Only detail selections require that access.
+    if v.departure then return not v.previous or valid(v.previous) end
+    return display.travelAtlas() and T.allowed(v.id)
   end
   function display.prepareTravelPreview()
     local v=display.travelPreview
     if not v then return end
     if not valid(v) then display.closeTravelPreview();return end
+    if v.departure then return v end
     if not v.overview and not v.failed then
       local ok,result=pcall(build,v)
       if not ok then mod.log:warn("detail map: %s",tostring(result)) end
@@ -155,6 +178,7 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
   end
   local function action(v,x,y)
     if y<24 and x<33 then return "back" end
+    if v.departure then return THEME.hgss:departureHit(x,y) end
     if x>=6 and x<234 and y>=29 and y<176 and v.frame then return "field" end
     if y>=182 and y<210 then
       if x>=6 and x<72 then return "back" end
@@ -194,6 +218,7 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
       return
     end
     local dx,dy=x-down.startX,y-down.startY
+    if v.departure and dx*dx+dy*dy>=144 then down.drag=true end
     if down.hit=="field" and (down.drag or dx*dx+dy*dy>=36) then
       local l=down.frame
       down.drag=true
@@ -206,9 +231,18 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
     session.dirty=true
     if down.drag or not down.hit or down.hit~=action(v,x,y) then return end
     if down.hit=="back" then return back(v) end
+    if v.departure then
+      if down.hit=="start" then
+        display.closeTravelPreview()
+        display.touchGuard.pending=true
+        display.beginJourney(v.departure,false,v)
+      else
+        local button=down.hit
+        v[button.field]=v.controls[button.row].choices[button.index][2]
+      end
+      return
+    end
     if down.hit=="field" then return select(v,down.startX,down.startY) end
-    local dest={id=v.id,name=v.name,point=v.point}
-    display.closeTravelPreview()
-    display.beginJourney(dest,false)
+    display.openDeparture({id=v.id,name=v.name,point=v.point})
   end
 end

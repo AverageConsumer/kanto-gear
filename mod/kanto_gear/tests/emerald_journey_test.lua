@@ -151,14 +151,32 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   local visited=require("src.core.game3.constants").active(a.session):flag("FLAG_VISITED_OLDALE_TOWN")
   a.Flags.setFlag(store,nil,visited,true)
   local route=display.journeyDestination({id=maps.EM_ROUTE101.regionMapSectionId,name="Route 101"})
-  opts.travel_mode="walk"
-  display.beginJourney(route)
+  opts.travel_mode,opts.travel_text="both","fast"
+  session.page="MAP"
+  display.openDeparture(route)
+  event(134,196)
+  T.check(not display.walk.trip,"the gesture opening the panel cannot also start it")
+  for _,entry in ipairs(run.loader.hooks.chains["input.step"]) do
+    if entry.owner=="kanto_gear" then entry.callback(function() end,game,1/60) end
+  end
+  display.syncTouchGuard(); now=now+1
+  local draft=display.prepareTravelPreview()
+  T.check(draft and draft.mode=="both" and draft.textSpeed=="fast","preselect saved flight and dialogue")
+  for i=1,120 do display.stepJourney(game);game.input:step() end
+  T.check(not F.locked and not display.walk.trip and not p.biking,"no auto-departure even with Fly available")
+  event(52,64); event(45,156)
+  T.check(draft.mode=="walk" and draft.textSpeed=="manual","override flight before the first tick")
+  event(134,196)
+  T.check(display.walk.trip and display.walk.trip.mode=="walk" and display.walk.trip.textSpeed=="manual",
+    "confirmed walking and text choices reach the trip")
+  T.check(opts.travel_mode=="both" and opts.travel_text=="fast","saved preferences unchanged")
   walk(12)
   T.check(not F.locked and not p.biking,"owned shortcuts stay off for walkers")
   display.endJourney()
   game.input:step()
   place("EM_MAUVILLE_CITY",15,9)
   local before=#seen
+  opts.travel_mode="walk"
   display.beginJourney(route)
   trip=display.walk.trip
   walk(28)
@@ -270,6 +288,11 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   hit(v,6,4)
   T.check(v.point and v.point.key==1,"select the indoor actor by local ID")
   local script=v.point.script
+  pointer("tap",132,196)
+  T.check(display.travelPreview.previous==v and not display.walk.trip,"person destination waits for Start")
+  pointer("tap",40,196)
+  T.check(display.travelPreview==v and v.point.script==script,"back keeps the exact indoor target")
+  pointer("tap",132,196)
   pointer("tap",132,196)
   T.check(not display.travelPreview and display.walk.trip,"confirm releases preview and starts travel")
   trip=display.walk.trip
