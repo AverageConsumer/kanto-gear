@@ -86,6 +86,24 @@ return function(
     displayRuntime.syncTouchGuard()
   end
 
+  -- Save the tile under the finger before the camera follows the next step.
+  -- A tap on the avatar, current goal or another control is still a stop.
+  local function redirect(x, y, guard)
+    local down = { epoch = guard.epoch }
+    displayRuntime.beginMapDrag(down, x, y)
+    local drag, model = down.localMap, displayRuntime.explorer.renderModel
+    if drag and not drag.onPlayer then
+      local action, slot = THEME.hgss:explorerHit(x / THEME.hgssScale, y / THEME.hgssScale, model)
+      if not action or action == "marker" and model.markers[slot].kind == "warp" then
+        down.redirect = { mapFull = true, walkLayout = drag.layout, overview = drag.overview }
+        return down
+      end
+    end
+    displayRuntime.stopWalk()
+    down.blockedUntilRelease = true
+    return down
+  end
+
   local function touchEvent(value, sourceWidth, sourceHeight)
     if displayRuntime.gearModules.anyShown()
         and not displayRuntime.noticeShadeOwnsTouch()
@@ -139,8 +157,7 @@ return function(
       end
       local mode, top = screenState()
       if displayRuntime.walk.node and mode == "active" then
-        displayRuntime.stopWalk()
-        session.touchDown = { blockedUntilRelease = true }
+        session.touchDown = redirect(mapX, mapY, guard)
         return
       end
       local speed = not (session.battle and currentBattleUIMode() == "info") and textTouch(top) == "speed"
@@ -198,6 +215,11 @@ return function(
       if speed then holdTextSpeed(true) end
       session.dirty = true
     elseif (action == "move" or action == "moved") and x and session.touchDown then
+      if session.touchDown.redirect then
+        local drag = session.touchDown.localMap
+        if (mapX - drag.x)^2 + (mapY - drag.y)^2 >= 36 then displayRuntime.stopWalk() end
+        return
+      end
       session.touchDown.currentX, session.touchDown.currentY = x, y
       if session.touchDown.localMap and guard:allow(love.timer.getTime(), session.touchDown.epoch) then
         displayRuntime.dragLocalMap(session.touchDown, mapX, mapY)
@@ -211,7 +233,7 @@ return function(
         session.dirty = true
       end
     elseif action == "cancel" then
-      if displayRuntime.walk.stick then displayRuntime.stopWalk() end
+      if displayRuntime.walk.stick or session.touchDown and session.touchDown.redirect then displayRuntime.stopWalk() end
       session.textSpeedReleasePending = false
       holdTextSpeed(false)
       session.touchDown = nil
@@ -221,6 +243,11 @@ return function(
       -- Some hosts report down/tap/up for one gesture. Only its up may commit.
       if session.touchDown or not guard:allow(love.timer.getTime()) then return end
       local mode, top = screenState()
+      if displayRuntime.walk.node and mode == "active" then
+        local down = redirect(mapX, mapY, guard)
+        if down.redirect then displayRuntime.walkTo(down.redirect, mapX, mapY) end
+        return
+      end
       if not (session.battle and currentBattleUIMode() == "info") and textTouch(top) == "speed" then
         holdTextSpeed(true)
         session.textSpeedReleasePending = true
@@ -229,6 +256,16 @@ return function(
       end
     elseif action == "up" and x and session.touchDown then
       local down = session.touchDown
+      if down.redirect then
+        session.touchDown = nil
+        local drag = down.localMap
+        if guard:allow(love.timer.getTime(), down.epoch) and (mapX - drag.x)^2 + (mapY - drag.y)^2 < 36 then
+          displayRuntime.walkTo(down.redirect, drag.x, drag.y)
+        else
+          displayRuntime.stopWalk()
+        end
+        return
+      end
       if displayRuntime.walk.stick then
         displayRuntime.stopWalk()
         session.touchDown, session.dirty = nil, true

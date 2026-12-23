@@ -100,7 +100,8 @@ tab; each shortcut respects the game's device and feature unlocks.
 
 Expand the local map in Explorer and tap an open tile to walk there.
 Drag the zoomed map to look around. The dots show the remaining path.
-Tap again to stop after the current step, or take over with the D-pad.
+Tap another open tile to change destination mid-step. Tap your character
+or the same destination to stop after this step, or take over with the D-pad.
 Menus, battles and map changes cancel the walk. The map stays expanded
 when you enter a building. Tap item and trainer markers to inspect them
 as usual.

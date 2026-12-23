@@ -16,7 +16,11 @@ return function(assist, compat, display, mod, screenState, session)
     end
     if state.focus then state.focus, session.dirty = nil, true end
     if state.node then
+      if session.touchDown and session.touchDown.redirect then
+        session.touchDown.blockedUntilRelease = true
+      end
       state.node, state.player, state.world, state.game, state.enter = nil, nil, nil, nil, nil
+      state.tx, state.ty = nil, nil
       session.dirty = true
     end
   end
@@ -143,12 +147,22 @@ return function(assist, compat, display, mod, screenState, session)
   end
 
   function display.walkTo(model, x, y)
+    local old, actor, oldWorld, oldGame = state.node, state.player, state.world, state.game
+    local oldX, oldY = state.tx, state.ty
+    if old then display.stopWalk() end
     local overview, game = model.overview, display.sourceGame
     if not model.mapFull or overview.mapId ~= session.mapId then return end
     local tx, ty = Walk.cell(model.walkLayout, x, y, overview)
-    if not tx then return end
+    if not tx or (tx == oldX and ty == oldY) then return end
     local world, p = available(game)
-    if not p or p.moving or p.biking or not idle(world) then return end
+    if not p or p.biking or (old and (actor ~= p or oldWorld ~= world or oldGame ~= game)) then return end
+    local sx, sy = p.cellX, p.cellY
+    if p.moving then
+      -- Only redirect a step we actually requested. Native movement owns
+      -- the landing, including any encounter or warp that cancels our path.
+      if not old or not old.next or p.targetX ~= old.next.x or p.targetY ~= old.next.y then return end
+      sx, sy = p.targetX, p.targetY
+    elseif not idle(world) then return end
     local enter = terrain(world, p, tx, ty)
     if overview.cave then
       local cave, layout, player = overview.cave, model.walkLayout, { x = p.cellX, y = p.cellY }
@@ -159,9 +173,11 @@ return function(assist, compat, display, mod, screenState, session)
           layout.top + (cy + 0.5) * layout.tileSize) and check(fx, fy, cx, cy, dir)
       end
     end
-    local node = Walk.plan(p.cellX, p.cellY, tx, ty, overview.width, overview.height, enter)
+    local node = Walk.plan(sx, sy, tx, ty, overview.width, overview.height, enter)
     if not node then return end
+    if p.moving then node = { x = old.x, y = old.y, next = node } end
     state.focus = nil
+    state.tx, state.ty = tx, ty
     state.node, state.game, state.world, state.player = node, game, world, p
     state.mapId, state.enter, state.wait = session.mapId, enter, 0
     session.dirty = true
@@ -195,12 +211,13 @@ return function(assist, compat, display, mod, screenState, session)
       return
     end
     if not idle(world) then return display.stopWalk() end
+    if session.touchDown and session.touchDown.redirect then return end
     if node.next and p.cellX == node.next.x and p.cellY == node.next.y then
       node = node.next
       state.node, state.wait = node, 0
     end
     local dest = node.next
-    if not dest or p.cellX ~= node.x or p.cellY ~= node.y or state.wait >= 18
+    if not dest or not dest.dir or p.cellX ~= node.x or p.cellY ~= node.y or state.wait >= 18
         or not state.enter(node.x, node.y, dest.x, dest.y, dest.dir) then return display.stopWalk() end
     state.wait = state.wait + 1
     state.token = mod.input:press(game, dest.dir)

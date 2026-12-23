@@ -84,6 +84,30 @@ local function test(run, display, game)
   T.eq(display.walk.node,nil,"stops at destination")
   p.cellX,p.cellY = 2,3
   begin(); tick()
+  p.moving,p.targetX,p.targetY = true,3,3
+  display.walkTo(model,86,104)
+  tick()
+  T.check(display.walk.node and display.walk.node.next.x == 3 and not game.input:isDown("right"),
+    "keep the committed step without holding the previous direction")
+  display.walkTo(model,86,168)
+  p.cellX,p.cellY,p.moving = 3,3,false
+  tick()
+  T.check(game.input:isDown("down") and not game.input:isDown("up"),"latest goal wins on landing")
+  display.walkTo(model,102,136)
+  T.check(not display.walk.node and not game.input:isDown("down"),"wall cancels previous route")
+  p.cellX,p.cellY = 2,3
+  begin()
+  p.moving,p.targetX,p.targetY = true,2,4
+  display.walkTo(model,86,104)
+  T.check(not display.walk.node,"never redirect an unexpected step")
+  p.moving = false
+  begin()
+  p.moving,p.targetX,p.targetY = true,3,3
+  display.walkTo(model,86,104)
+  p.moving = false
+  tick()
+  T.check(not display.walk.node,"interrupted landing discards the new path")
+  begin(); tick()
   game.input:sourcePress("left","test")
   tick()
   T.check(not display.walk.node and game.input:isDown("left"),"physical input takes over")
@@ -150,6 +174,26 @@ local function test(run, display, game)
     local function pointer(action,dx,dy)
       touch(("%s,%d,%d"):format(action,px+dx,py+dy),240,216)
     end
+    begin(); tick()
+    p.moving,p.targetX,p.targetY = true,3,3
+    pointer("down",l.tileSize,-2*l.tileSize)
+    pointer("tap",l.tileSize,-2*l.tileSize)
+    tick()
+    display.drawContents()
+    pointer("up",l.tileSize,-2*l.tileSize)
+    T.check(display.walk.tx == 3 and display.walk.ty == 1,"one gesture redirects mid-step")
+    p.cellX,p.moving = 3,false
+    tick()
+    T.check(game.input:isDown("up"),"next direction on first free frame")
+    pointer("tap",0,0)
+    T.check(not display.walk.node and not game.input:isDown("up"),"tap painted player to stop")
+    p.cellX = 2
+    begin()
+    pointer("down",l.tileSize,-2*l.tileSize)
+    T.check(session.touchDown.redirect,"gesture starts on an open tile")
+    pointer("move",0,-2*l.tileSize)
+    pointer("up",l.tileSize,-2*l.tileSize)
+    T.check(not display.walk.node,"drag cannot redirect")
     pointer("down",0,0); pointer("move",18,0); tick()
     T.check(display.walk.stick and game.input:isDown("right"),"dragging player steers")
     pointer("move",0,-18); tick()
@@ -170,6 +214,16 @@ local function test(run, display, game)
     T.check(game.input:wasPressed("a") and not game.input:isDown("a"),"hold and lift interacts once")
     game.input:step()
     T.check(not game.input:wasPressed("a"),"no second confirm")
+    input(function() end,game,1/60)
+    now = now+1
+    display.drawContents()
+    display.syncTouchGuard()
+    begin()
+    pointer("down",l.tileSize,-2*l.tileSize)
+    T.check(session.touchDown.redirect,"redirect before opening menu")
+    run.loader.events:emit("screen.pushed",{})
+    pointer("up",l.tileSize,-2*l.tileSize)
+    T.check(not display.walk.node,"menu during gesture discards the new goal")
     run.loader.events:emit("map.entered",{game=game,mapId=id})
     T.check(display.explorer.mapFull and display.explorer.mapZoom==3,"map changes preserve walking view")
   end
