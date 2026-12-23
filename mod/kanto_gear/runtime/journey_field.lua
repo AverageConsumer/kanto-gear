@@ -65,7 +65,16 @@ return function(Journey, compat, display, session, THEME)
       elseif board then action="SURF" end
       return true,C.nextElevation(C._mapDef,level,x,y,fx,fy),action,script
     end
-    return layout.trueWidth or layout.width,layout.trueHeight or layout.height,step,C.isWater
+    local function hop(fx,fy,dir,level)
+      -- Match Player's native jump direction, then require a safe landing.
+      local lx,ly=C.ledgeLanding(display.sourceGame,fx,fy,dir)
+      if not lx or C.isWater(fx,fy) or C.warpAt(lx,ly)
+          or forced.isForcedMovementTile(C.behavior(lx,ly)) then return end
+      local z=C.nextElevation(C._mapDef,level,lx,ly,fx,fy)
+      if not C.canEnter(display.sourceGame,lx,ly,{surfing=false,elevation=z}) then return end
+      return lx,ly,z
+    end
+    return layout.trueWidth or layout.width,layout.trueHeight or layout.height,step,C.isWater,C.ledgeLanding and hop
   end
 
   local function legacy(world,p)
@@ -98,7 +107,7 @@ return function(Journey, compat, display, session, THEME)
 
   return function(atlas,t,world,p,yieldWork)
     local id=session.mapId
-    local w,h,step,water=(display.gen3 and gen3 or legacy)(world,p,id)
+    local w,h,step,water,hop=(display.gen3 and gen3 or legacy)(world,p,id)
     local o={mapId=id,width=w,height=h,drawTerrain=true}
     display.connections.refresh(o)
     local landings={}
@@ -145,7 +154,7 @@ return function(Journey, compat, display, session, THEME)
     end
     local function search()
       if goals.minimum then
-        return Journey.search(w,h,p.cellX,p.cellY,p.currentElevation,goals,enter,yieldWork)
+        return Journey.search(w,h,p.cellX,p.cellY,p.currentElevation,goals,enter,yieldWork,hop)
       end
     end
     local node,goal=search()
@@ -160,6 +169,14 @@ return function(Journey, compat, display, session, THEME)
       end
     end
     if goal then goal.overview=o end
-    return node,goal,nil,enter
+    local function recheck(fx,fy,x,y,dir,level,g)
+      if math.abs(x-fx)+math.abs(y-fy)==2 then
+        if not hop then return end
+        local lx,ly=hop(fx,fy,dir,level)
+        return lx==x and ly==y
+      end
+      return enter(fx,fy,x,y,dir,level,g)
+    end
+    return node,goal,nil,recheck
   end
 end

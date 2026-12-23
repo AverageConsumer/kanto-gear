@@ -36,6 +36,14 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
     Map.current,Map._announced=id,id
     Map.loadNeighborsDepth1(game,maps[id])
   end
+  local function updateField()
+    rt.drainDeferred()
+    require("src.ui.game3.fade").tick(1/60)
+    require("src.core.game3.task").update(1/60)
+    F.update(1/60)
+    a.Hud.update(game,1/60)
+    a.syncScreens()
+  end
   local function walk(limit)
     for i=1,limit do
       now=now+1/60
@@ -186,12 +194,7 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
     display.stepJourney(game)
     if not display.walk.trip then break end
     game.input:step()
-    rt.drainDeferred()
-    require("src.ui.game3.fade").tick(1/60)
-    require("src.core.game3.task").update(1/60)
-    F.update(1/60)
-    a.Hud.update(game,1/60)
-    a.syncScreens()
+    updateField()
   end
   T.eq(seen[before+1],"EM_OLDALE_TOWN","fly to the unlocked town near the destination")
   T.eq(seen[before+2],"EM_ROUTE101","resume walking after landing")
@@ -213,6 +216,47 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   T.eq(walk(12500),"ARRIVED","native route including a bridge, Surf and the Scope")
   T.eq(table.concat(seen,","),"EM_ROUTE118,EM_ROUTE119,EM_FORTREE_CITY","no detour or unintended warp")
   T.check(p.cellX==22 and p.cellY==12 and not p.moving,"stop outside the gym")
+  -- Start at the western shore of Mossdeep with the story passage open.
+  -- Both westbound ledges are necessary to reach the lower town from the sea.
+  place("EM_MOSSDEEP_CITY",0,26)
+  Map._def=maps.EM_MOSSDEEP_CITY
+  store=a:flagStore()
+  a.Flags.setFlag(store,nil,112,true) -- Team Aqua has escaped in the submarine.
+  a.Flags.setFlag(store,nil,852,true) -- The grunts have left Lilycove.
+  seen={}
+  local house="EM_LILYCOVE_CITY_HOUSE3"
+  display.beginJourney({id=house,name="House",point={kind="cell",x=3,y=5}},false,
+    {mode="walk",textSpeed="fast"})
+  local jumps,airborne,checked=0,false,false
+  for i=1,5200 do
+    now=now+1/60
+    display.stepJourney(game)
+    local t=display.walk.trip
+    if not t then break end
+    local n=t.node
+    local step=n and n.next
+    if not checked and step and n.x-step.x==2 then
+      checked=true
+      T.check(not t.enter(step.x,step.y,n.x,n.y,"right",p.currentElevation),
+        "cannot climb a westbound ledge in reverse")
+      -- A walker reserved the landing since the search. Revalidate it
+      -- against the actual object collision layer before issuing input.
+      local npc=O.find(O.listActive()[1])
+      local moving,x,y,z=npc.moving,npc.targetX,npc.targetY,npc.currentElevation
+      npc.moving,npc.targetX,npc.targetY,npc.currentElevation=true,step.x,step.y,0
+      T.check(not t.enter(n.x,n.y,step.x,step.y,step.dir,p.currentElevation),
+        "an incoming NPC blocks the landing")
+      npc.moving,npc.targetX,npc.targetY,npc.currentElevation=moving,x,y,z
+    end
+    game.input:step()
+    updateField()
+    -- Surf also uses a jump animation, but covers only one tile.
+    if p.jumping and not airborne and p.cellX-p.targetX==2 then jumps=jumps+1 end
+    airborne=p.jumping
+  end
+  T.eq(display.walk.message,"ARRIVED","reach a precise indoor destination beyond ledges")
+  T.eq(table.concat(seen,","),"EM_ROUTE124,EM_LILYCOVE_CITY,"..house,"surf west and use the correct door")
+  T.check(checked and jumps==2 and p.cellX==3 and p.cellY==5,"two native jumps and a precise landing")
   -- A detached preview can cross a door without moving the live player.
   -- Mock texture uploads only. Use native layouts, events and transitions.
   local tiles=require("src.core.game3.tileset_native")
@@ -310,12 +354,7 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
       T.check(not display.walk.trip,"stop auto text before the very first A")
       presses=presses+1
     end
-    rt.drainDeferred()
-    require("src.ui.game3.fade").tick(1/60)
-    require("src.core.game3.task").update(1/60)
-    F.update(1/60)
-    a.Hud.update(game,1/60)
-    a.syncScreens()
+    updateField()
     if presses>0 and a.Message.isWaiting() then break end
   end
   T.eq(presses,1,"only the initial interaction is automatic")

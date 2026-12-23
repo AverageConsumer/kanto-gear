@@ -84,7 +84,7 @@ end
 -- Search only the active field. Store one number per queue entry, and
 -- materialize a linked path only for the chosen exit. The caller budgets
 -- work across input ticks and discards a stale search on any interruption.
-function Journey.search(w,h,sx,sy,level,goals,enter,yieldWork)
+function Journey.search(w,h,sx,sy,level,goals,enter,yieldWork,hop)
   -- A bridge and the path underneath can share coordinates. Remember
   -- the approach elevation so neither side cuts the other off.
   local area=w*h
@@ -108,6 +108,14 @@ function Journey.search(w,h,sx,sy,level,goals,enter,yieldWork)
         local k=ny*w+nx
         if nx>=0 and ny>=0 and nx<w and ny<h and (level or prev[k]==nil) then
           local ok,z,action=enter(x,y,nx,ny,d[3],height,goals[k])
+          -- One direction press can land two cells away. Never enqueue
+          -- the lip itself or infer a reverse edge from the landing.
+          if not ok and hop then
+            local lx,ly,lz=hop(x,y,d[3],height)
+            if lx and lx>=0 and ly>=0 and lx<w and ly<h then
+              ok,k,z,action=true,ly*w+lx,lz,nil
+            end
+          end
           if ok then
             local dest=k+(z or 0)*area
             if prev[dest]==nil then
