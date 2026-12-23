@@ -101,7 +101,8 @@ function Journey.search(w,h,sx,sy,level,goals,enter,yieldWork)
       best,exit=key,g
       if g.cost==goals.minimum then break end
     end
-    if not (g and g.edge and g.edge.warp and not g.door) then
+    -- The arrival mat is inert until the player steps off it.
+    if key==root or not (g and g.edge and g.edge.warp and not g.door) then
       for i,d in ipairs(dirs) do
         local nx,ny=x+d[1],y+d[2]
         local k=ny*w+nx
@@ -180,7 +181,11 @@ function Journey.goals(atlas,id,target,w,h,skip,visits,landing,warp,via)
   local dist=Journey.distances(atlas,target.id,skip,id)
   for _,e in ipairs(atlas.exits[id] or {}) do
     local count=visits[e.key] or 0
-    if not skip[e.key] and count<2 and (not via or via.edge==e) then
+    -- Two adjacent cells of one doorway often have different warp IDs,
+    -- and sometimes only one of them is walkable from this side.
+    local paired=via and e.warp and via.edge.to==e.to
+      and math.abs(e.warp.x-via.edge.warp.x)+math.abs(e.warp.y-via.edge.warp.y)==1
+    if not skip[e.key] and count<2 and (not via or via.edge==e or paired) then
       local cost=dist[e.to] and dist[e.to]+count*1000
       if e.warp then
         local tail

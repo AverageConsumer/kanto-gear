@@ -8,7 +8,8 @@ if gen==1 then
   local maps={
     ROAD={tileset="OVERWORLD",connections={north={map="CITY"}},warps={
       {x=3,y=2,destMap="NORTH_GATE"},{x=3,y=9,destMap="SOUTH_GATE"},{x=5,y=9,destMap="HOUSE"}}},
-    SOUTH_GATE={warps={{x=1,y=0,destMap="FOREST"},{x=1,y=7,destMap="LAST_MAP",destWarp=2}}},
+    SOUTH_GATE={warps={{x=1,y=0,destMap="FOREST"},{x=2,y=0,destMap="FOREST"},
+      {x=1,y=7,destMap="LAST_MAP",destWarp=2}}},
     FOREST={warps={{x=1,y=0,destMap="NORTH_GATE"},{x=1,y=7,destMap="SOUTH_GATE"}}},
     NORTH_GATE={warps={{x=1,y=0,destMap="LAST_MAP",destWarp=1},{x=1,y=7,destMap="FOREST"}}},
     HOUSE={warps={{x=1,y=7,destMap="LAST_MAP",destWarp=3}}},CITY={}}
@@ -18,6 +19,12 @@ if gen==1 then
   local gate=goals[93]
   T.check(gate and gate.via and gate.via.edge.to=="FOREST" and gate.via.next.edge.to=="NORTH_GATE"
     and gate.via.next.next.edge.to=="ROAD" and not goals[95],"rejoin a split road without entering a dead-end house")
+  local doors=Journey.goals(atlas,"SOUTH_GATE",{id="CITY"},5,8,{},{},function()end,warp,gate.via)
+  local function walkable(_,_,x,y) return x~=1 or y~=0 end
+  local _,door=Journey.search(5,8,1,7,nil,doors,walkable,function()end)
+  T.check(door and door.x==2,"the second half of a gate can be the only walkable tile")
+  local _,exit=Journey.search(10,14,3,2,nil,goals,walkable,function()end)
+  T.check(exit and exit.edge.to=="CITY","leave the arrival mat and continue north instead of re-entering")
 end
 local function hook(run,name)
   for _,entry in ipairs(run.loader.hooks.chains[name] or {}) do
