@@ -81,8 +81,14 @@ return function(display,compat,session,assist)
   end
 
   local function signs(id,def)
+    if def and def.bgEvents then return def.bgEvents end
     local data=events(id,def)
-    return data.bgEvents or data.signs or {}
+    return data and (data.bgEvents or data.signs) or {}
+  end
+
+  local function readableSign(s)
+    return (not s.kind or s.kind<=4) and (not display.gen3 or s.type=="sign")
+      and (s.scriptKey or s.text)
   end
 
   function T.markers(atlas,id)
@@ -97,8 +103,7 @@ return function(display,compat,session,assist)
       end
     end
     for _,sign in ipairs(signs(id,def)) do
-      if sign.x and sign.y and (not sign.kind or sign.kind<=4)
-          and (not display.gen3 or sign.type=="sign") and (sign.scriptKey or sign.text) then
+      if sign.x and sign.y and readableSign(sign) then
         out[#out+1]={kind="sign",x=sign.x,y=sign.y,script=sign.scriptKey or sign.text}
       end
     end
@@ -121,16 +126,80 @@ return function(display,compat,session,assist)
   end
 
   local delta={up={0,-1,2},down={0,1,1},left={-1,0,3},right={1,0,4}}
-  local function signAt(point,dir,level)
-    local id=session.mapId
-    local def=(compat.isGen2() and session.game.data.gen2Maps or session.game.data.maps)[id]
-    for _,s in ipairs(signs(id,def)) do
-      if s.x==point.x and s.y==point.y and (s.scriptKey or s.text)==point.script then
-        if display.gen3 then
-          return require("src.core.game3.scripting.interaction_scripts").backgroundMatches(s,s.x,s.y,level or s.elevation,delta[dir][3])
-        end
-        return not s.kind or s.kind==0 or s.kind==({up=1,down=2,left=4,right=3})[dir]
+  -- Gen 2 World.interactTile's standard furniture scripts. These are
+  -- collision types, not map coordinates or hidden object locations.
+  local furniture={[0x91]=true,[0x93]=true,[0x94]=true,[0x95]=true,
+    [0x96]=true,[0x97]=true,[0x9d]=true,[0x9f]=true}
+  local function tileScript(x,y,dir,level)
+    local map=world().map
+    if display.gen3Field then
+      local C=display.gen3Field.Collision
+      local behavior=C.behavior(x,y)
+      if behavior==nil then return require("src.core.game3.scripting.collision_std").scriptFor(C.cell(x,y)) end
+      local layout=C._mapDef and C._mapDef.midLayout
+      return require("src.core.game3.scripting.interaction_scripts").scriptFor(behavior,dir,
+        not level or not layout or layout:elevAt(x,y)==level)
+    elseif compat.isGen2() then
+      local coll=map.cellCollision and map:cellCollision(x,y)
+      if furniture[coll] then return coll end
+    else
+      local data=session.game.data
+      local extras=data.field and data.field.hiddenExtras
+      for _,pc in ipairs(extras and extras.pcTiles and extras.pcTiles[map.id] or {}) do
+        if pc.x==x and pc.y==y and (not dir or not pc.facing or pc.facing==dir) then return pc end
       end
+      if not dir or dir=="up" then
+        for _,statue in ipairs(extras and extras.gymStatues and extras.gymStatues[map.id] or {}) do
+          if statue.x==x and statue.y==y then return statue end
+        end
+        local shelves=require("src.world.FieldDefaults").field(data,"bookshelves")
+        local tiles=shelves and map.def and shelves[map.def.tileset]
+        if tiles and map.cellTile then return tiles[map:cellTile(x,y)] end
+      end
+    end
+  end
+
+  local function eventAt(x,y)
+    local map=world().map
+    if not display.gen3 and not compat.isGen2() and map.signAtCell then return map:signAtCell(x,y) end
+    local maps=session.game.data.maps
+    local def=display.gen3 and maps and maps[session.mapId] or map.def
+    for _,s in ipairs(signs(session.mapId,def)) do
+      if s.x==x and s.y==y then return s end
+    end
+  end
+
+  function T.readableAt(x,y)
+    local w=world()
+    if not w or not w.map or w.map.id~=session.mapId then return end
+    local s=eventAt(x,y)
+    if s then
+      local script=readableSign(s)
+      if script then return {kind="sign",x=x,y=y,script=script} end
+      return -- Hidden pickups and other events are not signs.
+    end
+    local script=tileScript(x,y,display.gen3 and "up" or nil)
+    if script then return {kind="tile",x=x,y=y,script=script} end
+  end
+
+  local function readableFrom(point,dir,p)
+    local x,y=point.x,point.y
+    local level
+    if p and display.gen3Field then
+      local def=display.gen3Field.Collision._mapDef
+      local layout=def and def.midLayout
+      level=layout and layout:elevAt(p.cellX,p.cellY) or 0
+      if level==0 then level=p.elevation or 0 end
+    end
+    local s=eventAt(x,y)
+    if point.kind=="tile" then
+      return not s and tileScript(x,y,dir,level)==point.script
+    end
+    if s and readableSign(s)==point.script then
+      if display.gen3 then
+        return require("src.core.game3.scripting.interaction_scripts").backgroundMatches(s,x,y,level or s.elevation,delta[dir][3])
+      end
+      return not s.kind or s.kind==0 or s.kind==({up=1,down=2,left=4,right=3})[dir]
     end
   end
 
@@ -156,9 +225,9 @@ return function(display,compat,session,assist)
       for cell,dir in pairs(Targets.talkCells(world(),o,person)) do
         add(cell%o.width,math.floor(cell/o.width),dir)
       end
-    elseif point.kind=="sign" then
+    elseif point.kind=="sign" or point.kind=="tile" then
       for dir,d in pairs(delta) do
-        if signAt(point,dir) then add(point.x-d[1],point.y-d[2],dir) end
+        if readableFrom(point,dir) then add(point.x-d[1],point.y-d[2],dir) end
       end
     else add(point.x,point.y) end
     return goals
@@ -171,11 +240,13 @@ return function(display,compat,session,assist)
       if Targets.waitForStep(current) then return "wait" end
       if not Targets.present(world(),current)
           or Targets.talkCells(world(),o,current)[p.cellY*o.width+p.cellX]~=g.dir then return "replan" end
-    elseif point.kind=="sign" then
+    elseif point.kind=="sign" or point.kind=="tile" then
+      local d=delta[g.dir]
+      if not d or p.cellX+d[1]~=point.x or p.cellY+d[2]~=point.y then return "missing" end
       local occupied
       if display.gen3Field then occupied=display.gen3Field.Objects.at(point.x,point.y)
       else occupied=world():npcAtCell(point.x,point.y) end
-      if occupied or not signAt(point,g.dir,p.currentElevation) then return "missing" end
+      if occupied or not readableFrom(point,g.dir,p) then return "missing" end
     end
     return "ready"
   end

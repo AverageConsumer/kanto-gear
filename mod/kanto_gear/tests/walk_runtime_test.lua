@@ -298,6 +298,44 @@ local function emeraldField(display,game,maps,session,world,p,run)
   conversation(15,19,28)
   conversation(17,28,29)
   conversation(4,26,22,"departure")
+  local function read(id,x,y,tx,ty,expected)
+    loadField(id,x,y)
+    p.px,p.py,p.turnArmed,p.turnTimer,p.currentElevation=x*16,y*16,true,0,C.elevationAt(x,y)
+    model.snap,model.sites=true,Walk.sites(maps[id],function(name) return name end)
+    model.walkLayout.top=120-ty*8
+    local calls=0
+    Space.startScript=function(script,lid)
+      T.check(not lid and script==expected,"native A starts the requested background script")
+      calls=calls+1
+      return true
+    end
+    display.walkTo(model,tx*8+4,124)
+    T.check(display.walk.finish and display.walk.finish.read,"recognize the exact tile before snapping to a nearby door")
+    for frame=1,240 do
+      tick()
+      O.update(game)
+      p.update(game,game.input)
+      if game.input:wasPressed("a") then T.check(Field.interact(game),"native A reads "..id) end
+      if not display.walk.node then break end
+    end
+    T.eq(calls,1,"one tap reads exactly once")
+    tick()
+    T.check(not game.input:wasPressed("a"),"do not advance the resulting text")
+    reset()
+  end
+  local function scriptAt(id,x,y)
+    for _,s in ipairs(Space.bundle.events[id].bgEvents) do
+      if s.x==x and s.y==y then return s.scriptKey end
+    end
+  end
+  read("EM_ROUTE111",21,114,16,114,scriptAt("EM_ROUTE111",16,114))
+  T.check(not display.travelTargets.readableAt(26,70),"a hidden pickup is not a readable sign")
+  read("EM_OLDALE_TOWN",9,18,8,16,scriptAt("EM_OLDALE_TOWN",8,16))
+  T.check(p.cellX==8 and p.cellY==17 and p.facing=="up","approach a one-sided sign from below")
+  local center="EM_OLDALE_TOWN_POKEMON_CENTER_1F"
+  read(center,10,2,10,1,"EventScript_PC")
+  read(center,11,4,11,1,"EventScript_RegionMap")
+  read(center,3,4,3,1,"EventScript_PokemonCenterBookShelf")
   Field.running,Field._game,Field._session = running,source,save
   Space.active,Space.startScript = active,start
   p.currentElevation=elevation
@@ -374,6 +412,42 @@ local function test(run, display, game, maps)
   end
   display.walkTo(model,102,136)
   T.eq(display.walk.node,nil,"unreachable wall is inert")
+  if gen~=3 then
+    local oldDef,oldSign,oldNpc=map.def,map.signAtCell,world.npcAtCell
+    local sign={x=2,y=2,kind=1,scriptKey="SIGN",text="SIGN"}
+    if gen==2 then map.def={bgEvents={sign}}
+    else map.signAtCell=function(_,x,y) if x==2 and y==2 then return sign end end end
+    world.npcAtCell=function() end
+    p.facing="up"
+    display.walkTo(model,70,120)
+    tick()
+    T.check(game.input:wasPressed("a") and not display.walk.node,"read an adjacent sign")
+    tick()
+    T.check(not game.input:wasPressed("a"),"never skip text")
+    display.walkTo(model,70,120)
+    world.npcAtCell=function() return {} end
+    tick()
+    T.check(not game.input:wasPressed("a") and not display.walk.node,"a new occupant cancels the read")
+    world.npcAtCell=function() end
+    display.walkTo(model,70,120)
+    sign.text,sign.scriptKey="OTHER","OTHER"
+    tick()
+    T.check(not game.input:wasPressed("a") and not display.walk.node,"a changed sign cancels the read")
+    local field,collision=session.game.data.field,map.cellCollision
+    if gen==2 then
+      map.def={bgEvents={}}
+      map.cellCollision=function(_,x,y) return x==2 and y==2 and 0x93 or 0 end
+    else
+      map.signAtCell=function() end
+      session.game.data.field={hiddenExtras={pcTiles={[id]={{x=2,y=2,facing="up"}}}}}
+    end
+    display.walkTo(model,70,120)
+    tick()
+    T.check(game.input:wasPressed("a") and not display.walk.node,"interact with a PC using the native map data")
+    tick()
+    session.game.data.field,map.cellCollision=field,collision
+    map.def,map.signAtCell,world.npcAtCell=oldDef,oldSign,oldNpc
+  end
   begin()
   blocker=display.walk.node.next
   tick()

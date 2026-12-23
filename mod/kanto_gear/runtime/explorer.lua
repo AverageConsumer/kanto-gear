@@ -621,6 +621,7 @@ return function(
     end
     local model = {
       view = view, selected = selected, rows = rows, sites = sites, snap = true,
+      readTile = displayRuntime.readTile,
       total = #source, page = explorer.page, pages = pages, perPage = perPage,
       route = areaName(overview.mapId or session.mapId),
       subarea = displayRuntime.sectionName(overview.mapId or session.mapId,

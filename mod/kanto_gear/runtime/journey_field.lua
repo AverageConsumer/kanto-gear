@@ -215,7 +215,13 @@ return function(Journey, compat, display, session, THEME)
           return localStep(fx,fy,x,y,dir,level)
         end
       end
-      goals,w,h=move.goals(touch,water)
+      if touch.read then
+        goals=display.travelTargets.goals(touch.read,o)
+        w,h=o.width,o.height
+        goals.left,goals.top=0,0
+      else
+        goals,w,h=move.goals(touch,water)
+      end
     else
       goals,o,reason=destinations(atlas,t,world,p,id,w,h,water)
       if reason then return nil,nil,reason end
@@ -230,7 +236,7 @@ return function(Journey, compat, display, session, THEME)
       end
       return unlocked[action]
     end
-    if touch and not touch.goals and not touch.visible and not p.surfing and not p.underwater
+    if touch and not touch.goals and not touch.read and not touch.visible and not p.surfing and not p.underwater
         and water(touch.x,touch.y) and not water(sx,sy) and not allowed("SURF") then
       return nil,nil,"SURF"
     end

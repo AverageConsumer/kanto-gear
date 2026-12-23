@@ -330,6 +330,42 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
     T.check(display.walk.node and not display.walk.trip,"stationary rider accepts a Route 111 map tap")
     for frame=1,110 do tick() end
     T.check(p.cellX==21 and p.cellY==109 and p.biking and not p.moving,"stop on the tapped tile, still mounted")
+    -- Drive the actual Explorer touch and input hooks through Field.interact.
+    -- Capture the script at the VM boundary so the test cannot enter dialogue.
+    do
+      local space=a.Space
+      local active,start,calls=space.active,space.startScript,0
+      space.active=true
+      local sign=display.travelTargets.readableAt(16,114)
+      space.startScript=function(key,lid)
+        T.check(key==sign.script and not lid,"read the sign, not an adjacent NPC")
+        calls=calls+1
+        return true
+      end
+      for pass=1,2 do
+        display.clearExplorerSnapshot()
+        display.drawContents()
+        local view=display.explorer.renderModel
+        local layout=view.walkLayout
+        view.canScan=true
+        view.markers[#view.markers+1]={kind="person",x=15,y=114,npc={}}
+        local sx=math.floor(layout.left+16.5*layout.tileSize)
+        local sy=math.floor(layout.top+114.5*layout.tileSize)
+        display.syncTouchGuard()
+        now=now+1
+        touch(("down,%d,%d"):format(sx,sy),240,216)
+        now=now+.07
+        touch(("up,%d,%d"):format(sx,sy),240,216)
+        T.check(display.walk.finish and display.walk.finish.read,"exact sign beats the scan and nearby NPC hit regions")
+        for frame=1,360 do
+          tick()
+          if not display.walk.node then break end
+        end
+        for frame=1,5 do tick() end
+        T.eq(calls,pass,"read from the bike on approach and again while adjacent, once per tap")
+      end
+      space.active,space.startScript=active,start
+    end
     display.clearExplorerSnapshot()
     display.gen3Map,display.explorer.mapZoom=renderer,zoom
     id="EM_MAUVILLE_CITY"

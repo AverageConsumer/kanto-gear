@@ -906,12 +906,19 @@ return function(H, ui, K)
         player=model.player,focus=focus,markers=model.markers,full=true,walking=model.mapFull,cellSize=cellSize(model)})
       if model.mapFull and marker then
         local m=model.markers[marker]
-        if m.kind=="person" then return "person",marker end
+        if m.kind=="person" then
+          -- The enlarged NPC radius must not swallow a neighboring sign.
+          local read=model.readTile and model.readTile(model,x,y)
+          if read and (read.x~=m.x or read.y~=m.y) then return nil end
+          return "person",marker
+        end
         if m.kind=="warp" then return nil end
       end
       if layout and model.player and model.canScan and focus==model.player then
         local px,py=markerPoint(layout,model.player)
-        if (x-px)^2+(y-py)^2<=12^2 then return "player_scan" end
+        if (x-px)^2+(y-py)^2<=12^2 and not (model.readTile and model.readTile(model,x,y)) then
+          return "player_scan"
+        end
       end
       if marker and model.markers[marker].kind~="warp" then return "marker",marker end
       if not model.mapFull then return "map_toggle" end

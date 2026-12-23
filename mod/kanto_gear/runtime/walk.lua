@@ -64,6 +64,7 @@ return function(assist, compat, display, mod, screenState, session)
     local onPlayer = p and p.x and p.y
       and math.abs(l.left + (p.x + 0.5)*l.tileSize - x) <= math.max(6, l.tileSize/2)
       and math.abs(l.top + (p.y + 0.5)*l.tileSize - y) <= math.max(6, l.tileSize/2)
+    if onPlayer and display.readTile(model,x,y) then onPlayer=false end
     down.localMap = { x = x, y = y, layout = l, overview = model.overview, onPlayer = onPlayer, panOnly = not cell,
       target = { mapFull=true, walkLayout=l, overview=model.overview, sites=model.sites, snap=model.snap },
       playerX = p and p.x, playerY = p and p.y, facing = p and p.facing }
@@ -249,6 +250,17 @@ return function(assist, compat, display, mod, screenState, session)
     session.dirty=true
   end
 
+  -- Resolve the actual tile before the forgiving doorway/ground hit areas.
+  -- Never probe through a dark map mask or into an unloaded neighbor.
+  function display.readTile(model,x,y)
+    local o=model.overview
+    if not model.mapFull or o.cave or o.mapId~=session.mapId or not display.travelTargets then return end
+    local cx,cy=Walk.cell(model.walkLayout,x,y,o)
+    if cx and cx>=0 and cy>=0 and cx<o.width and cy<o.height then
+      return display.travelTargets.readableAt(cx,cy)
+    end
+  end
+
   function display.walkTo(model, x, y, run, planning, person)
     if state.paused and not planning then display.stopWalk() end
     local old, actor, oldWorld, oldGame = state.node, state.player, state.world, state.game
@@ -257,8 +269,10 @@ return function(assist, compat, display, mod, screenState, session)
     local overview, game = model.overview, display.sourceGame
     if not model.mapFull or overview.mapId ~= session.mapId then return end
     local tx, ty, site, nearby = Walk.destination(model, x, y)
-    if person then tx,ty,site,nearby = person.x,person.y,nil,nil end
-    if not tx or (not person and not planning and not run and tx == oldX and ty == oldY) then return end
+    local read=not person and display.readTile(model,x,y)
+    local target=person or read
+    if target then tx,ty,site,nearby = target.x,target.y,nil,nil end
+    if not tx or (not target and not planning and not run and tx == oldX and ty == oldY) then return end
     local world, p = available(game, true)
     if not p then
       local bike=display.gen3Field and display.gen3Field.Player
@@ -294,6 +308,8 @@ return function(assist, compat, display, mod, screenState, session)
         goals = Targets.talkCells(world, overview, person)
         finish = {person=person, overview=overview, corrections=0}
       end
+    elseif read then
+      finish={read=read}
     elseif not edge then
       local dir, door = Targets.transition(world,tx,ty)
       if dir then
@@ -313,9 +329,9 @@ return function(assist, compat, display, mod, screenState, session)
       end
     end
     local route=search(world,p,{overview=overview,sx=sx,sy=sy,x=tx,y=ty,goals=goals,
-      nearby=nearby,edge=edge,visible=visible,person=person})
+      nearby=nearby,edge=edge,visible=visible,person=person,read=read})
     if planning then return route end
-    if not person and not run and route.x==oldX and route.y==oldY then return end
+    if not person and not read and not run and route.x==oldX and route.y==oldY then return end
     startRoute(world,p,route,finish,run,site and site.label)
     if state.node and p.moving then
       state.node={x=old.x,y=old.y,next=state.node}
@@ -413,7 +429,7 @@ return function(assist, compat, display, mod, screenState, session)
       phase=started and "battle" or "pending",finish=state.finish,
       touch={x=state.tx,y=state.ty,edge=state.edge,visible=request.visible,
         overview=landing and {width=landing.w,height=landing.h} or request.overview,
-        goals=request.goals,person=request.person}}
+        goals=request.goals,person=request.person,read=request.read}}
     display.stopWalk()
     state.paused=saved
   end
@@ -549,8 +565,10 @@ return function(assist, compat, display, mod, screenState, session)
     if not dest and finish then
       runButton(game,false)
       if session.touchDown or game.input:isDown("b") then return display.stopWalk() end
-      if finish.person then
-        if not Targets.present(world, finish.person) or Targets.talkCells(world,finish.overview,
+      if finish.person or finish.read then
+        if finish.read then
+          if display.travelTargets.ready(finish.read,p,finish)~="ready" then return display.stopWalk() end
+        elseif not Targets.present(world, finish.person) or Targets.talkCells(world,finish.overview,
             finish.person)[node.y*finish.overview.width+node.x] ~= finish.dir then return display.stopWalk() end
         if p.facing == finish.dir then
           if (p.turnTimer or 0)>0 then return end
