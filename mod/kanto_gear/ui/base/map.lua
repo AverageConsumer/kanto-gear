@@ -220,11 +220,16 @@ return function(H, ui, draw)
         -- Native maps can apply their own palette shader. Grade the resolved
         -- terrain once, before the actors and items enter the cached view.
         if opts.mapInk then
-          if not snapshot.terrain then
-            snapshot.terrain = G.newCanvas(w, h)
-            snapshot.terrain:setFilter("nearest", "nearest")
+          -- At eight pixels per tile, nearest sampling drops three of
+          -- every four source pixels. Resolve the visible terrain at 2x
+          -- and average each 2x2 block before adding crisp live markers.
+          local factor = layout.tileSize < 16 and 2 or 1
+          if not snapshot.terrain or snapshot.terrain:getWidth() ~= w*factor then
+            if snapshot.terrain then snapshot.terrain:release() end
+            snapshot.terrain = G.newCanvas(w*factor, h*factor)
+            snapshot.terrain:setFilter(factor==2 and "linear" or "nearest", "nearest")
           end
-          live.terrain = snapshot.terrain
+          live.terrain, live.terrainScale = snapshot.terrain, factor
         end
         -- Player motion must not rebake a stationary camera's terrain/NPC layer.
         live.drawPlayer = nil
@@ -275,6 +280,9 @@ return function(H, ui, draw)
     if opts.terrain then
       G.push("all")
       G.setCanvas(opts.terrain)
+      local factor = opts.terrainScale
+      G.setScissor(innerX*factor,innerY*factor,innerW*factor,innerH*factor)
+      G.scale(factor,factor)
       G.clear(0, 0, 0, 0)
     end
     box("fill", innerX, innerY, innerW, innerH,
@@ -302,7 +310,8 @@ return function(H, ui, draw)
       G.setShader(opts.mapInk)
       G.setBlendMode("alpha", "premultiplied")
       G.setColor(1, 1, 1, 1)
-      G.draw(opts.terrain)
+      local ratio = 1/opts.terrainScale
+      G.draw(opts.terrain,0,0,0,ratio,ratio)
       G.pop()
     end
 

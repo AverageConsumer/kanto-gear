@@ -602,6 +602,7 @@ return function(
       image = session.loadLocalMapImage(overview, rows_, width, height, density),
       player = player, mapSnapshot = snapshot, mapCacheKey = mapCacheKeys and table.concat(mapCacheKeys, "/"),
       markers = markers, selectedMarker = selectedMarker,
+      playerSize = displayRuntime.gen3 and 16 or nil,
       mapFull = explorer.mapFull == true,
       walk = explorer.mapFull and displayRuntime.walk or nil,
       mapZoom = explorer.mapZoom or 1,
@@ -629,9 +630,14 @@ return function(
       period = guide.timed ~= false and guide.time or nil,
       trainerIcon = allTrainers[1],
       drawPlayer = function(player, x, y, tileSize)
+        if displayRuntime.gen3 and not mapOnly and displayRuntime.gen3:drawExplorerSprite(
+            render.G,nil,player.facing,x,y-tileSize/2,tileSize) then return end
         compat.drawMapMarker(x, y, tileSize / 16, true, player.facing)
       end,
       drawTrainer = function(marker, x, y, tileSize)
+        if displayRuntime.gen3 and not mapOnly and marker.actor and displayRuntime.gen3:drawExplorerSprite(
+            render.G,marker.actor,marker.actor.facing,x,y-tileSize/2,tileSize,
+            marker.state~="open" and {0.45,0.45,0.45,1} or nil) then return end
         if displayRuntime.gen3 and marker.kind=="person" then
           -- Tall GBA frames must leave their head inside the touch target.
           return displayRuntime.gen3:drawActor(render.G,marker.actor,x,y-tileSize/2,

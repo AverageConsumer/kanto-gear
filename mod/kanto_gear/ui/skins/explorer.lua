@@ -324,17 +324,15 @@ return function(H, ui, K)
   local function pin(self, x, y, site)
     local c = self.colors
     local tone = site=="center" and hex("dd4143") or hex("2276b6")
-    for j=0,4 do R(x-4+j,y+6+j,9-2*j,1,c.outline) end
-    for j=0,3 do R(x-3+j,y+6+j,7-2*j,1,WHITE) end
-    RR(x-8,y-8,17,16,5,c.outline)
-    RR(x-7,y-7,15,14,4,WHITE)
-    RR(x-6,y-6,13,12,3,tone)
+    RR(x-7,y-7,14,14,4,c.outline)
+    RR(x-6,y-6,12,12,3,WHITE)
+    RR(x-5,y-5,10,10,2,tone)
     if site=="center" then
-      R(x-4,y-2,9,3,WHITE); R(x-1,y-5,3,9,WHITE)
+      R(x-4,y-1,8,2,WHITE); R(x-1,y-4,2,8,WHITE)
     else
-      R(x-4,y-2,9,1,WHITE); R(x-3,y-1,7,4,WHITE)
-      for j=-2,2,2 do R(x+j,y-1,1,3,tone) end
-      R(x-2,y-4,1,2,WHITE); R(x+2,y-4,1,2,WHITE)
+      R(x-4,y-1,8,1,WHITE); R(x-3,y,6,3,WHITE)
+      R(x-2,y,1,2,tone); R(x+1,y,1,2,tone)
+      R(x-2,y-3,1,2,WHITE); R(x+1,y-3,1,2,WHITE)
     end
   end
 
@@ -375,18 +373,19 @@ return function(H, ui, K)
         vec4 effect(vec4 tint,Image tex,vec2 uv,vec2 screen) {
           vec4 src=Texel(tex,uv);
           vec3 c=src.rgb;
-          vec3 v=c;
-          if (c.r>.88 && c.g>.86 && c.b>.73) v=vec3(.99,.94,.79);
-          else if (c.g>.80 && c.r<.75 && c.b<.50) v=vec3(.36,.72,.44);
-          else if (c.b>.84 && c.b>c.r+.28 && c.b>c.g+.18) v=vec3(.26,.57,.76);
-          else if (c.r>.9 && c.b>.48 && c.g<.80) v=vec3(.97,.78,.57);
-          else if (c.g>.64 && c.r>.66 && c.b<.4) v=vec3(.87,.49,.25);
-          else v=mix(vec3(.13,.28,.31),c,.76);
+          float luma=dot(c,vec3(.25,.55,.20));
+          // Compress only bright terrain. Smooth ramps keep distant grass
+          // and roofs from turning into isolated dots at map scale.
+          float green=smoothstep(.025,.43,c.g-max(c.r,c.b));
+          float pale=smoothstep(.62,1.,min(c.r,min(c.g,c.b)));
+          vec3 v=mix(c,vec3(.25,.69,.43),green*.74);
+          v=mix(v,vec3(.98,.92,.79),pale*.84);
           #ifdef NIGHT
-          // Gen 2 has already applied its night palette. Preserve midtones.
-          float luma=dot(v,vec3(.25,.55,.20));
-          v=mix(v,vec3(luma),.28);
-          v=mix(vec3(.065,.10,.17),vec3(.63,.74,.85),v);
+          vec3 dusk=vec3(.075,.12,.19);
+          v=mix(dusk,vec3(.59,.71,.83),mix(v,vec3(luma),.20));
+          v+=vec3(.045,.012,-.015)*smoothstep(.59,.93,luma);
+          #else
+          v=mix(vec3(.16,.33,.36),v,.82);
           #endif
           return vec4(v*src.a,src.a)*tint;
         }
@@ -454,7 +453,7 @@ return function(H, ui, K)
       end,
       drawPlayer=model.drawPlayer and function(player,cx,feet,size)
         local cy=floor(feet-size/2+.5)
-        local side=min(16,max(14,size))
+        local side=model.playerSize or min(16,max(14,size))
         local top=cy-floor(side/2)
         model.drawPlayer(player,cx,top+side,side)
         -- A small direction-independent locator leaves adjacent tiles visible.
@@ -480,8 +479,8 @@ return function(H, ui, K)
       end
       for _,site in ipairs(model.sites or {}) do
         local sx,sy=markerPoint(layout,site)
-        if (site.kind=="center" or site.kind=="shop") and (not px or math.abs(px-sx)>19 or math.abs(py-sy+11)>20) then
-          pin(self,sx,sy-11,site.kind)
+        if (site.kind=="center" or site.kind=="shop") and (not px or math.abs(px-sx)>16 or math.abs(py-sy+12)>16) then
+          pin(self,sx,sy-12,site.kind)
         end
       end
     end

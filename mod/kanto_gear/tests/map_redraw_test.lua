@@ -58,6 +58,12 @@ end
 local unchangedPixels = 0
 local updateMapRefresh = display.updateMapRefresh
 local theme = up(drawContents, "THEME").hgss
+local gripBottom
+local handle = theme.noticeShadeHandle
+theme.noticeShadeHandle = function(self,y,open,onHeader)
+  if not open and up(compose,"page")=="LOCAL" then gripBottom=y+(onHeader and 2 or 1) end
+  return handle(self,y,open,onHeader)
+end
 display.updateMapRefresh = function(time)
   local due = time + .000001 >= display.mapRefresh.nextAt
   local pos = due and display.localMapPosition()
@@ -91,6 +97,9 @@ local function walk(page)
     full - beforeFull, partial - beforePartial, painted))
 end
 walk("LOCAL")
+T.check(gripBottom and gripBottom < display.explorer.renderModel.walkLayout.innerY,
+  "the closed notification grip stays above the map-only repaint")
+theme.noticeShadeHandle = handle
 T.eq(padCalls, 0, "disabled shortcuts enumerate no controllers over 600 frames")
 local opts = run.loader.modOptions.kanto_gear
 do

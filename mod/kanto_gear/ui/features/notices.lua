@@ -118,8 +118,12 @@ return function(H, G, translate)
     self:partyInfoCentered(model.page .. "/" .. model.pages, 40, pagerY, 160, 17, c.ink)
   end
 
-  function H:noticeShadeHandle(y, open)
-    G.setColor(self.colors.mutedInk)
+  function H:noticeShadeHandle(y, open, onHeader)
+    if onHeader then
+      G.setColor(self.colors.outline)
+      G.rectangle("fill", 110, y-1, 20, 4)
+    end
+    G.setColor(onHeader and self.colors.white or self.colors.mutedInk)
     G.rectangle("fill", open and 104 or 111, y, open and 32 or 18, open and 3 or 2)
   end
 end

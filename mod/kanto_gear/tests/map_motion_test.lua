@@ -555,10 +555,18 @@ do
   theme.hgss:mapOverview(map, 7, 53, 226, 84, opts)
   local terrain = snapshot.terrain
   T.check(terrain and terrain ~= canvas and terrainTarget == terrain, "tint uses the terrain surface only")
+  T.eq(terrain:getWidth(),452,"small cells average four terrain samples per map pixel")
+  T.eq(terrain:getHeight(),168,"only the current viewport is sampled at double resolution")
   T.check(actorTarget == canvas and not actorShader, "trainer keeps its native palette")
   theme.hgss:mapOverview(map, 7, 53, 226, 84, opts)
   T.eq(markerDraws, 1, "unchanged actors stay cached with the finished map")
+  T.eq(snapshot.terrain,terrain,"repeated draws keep the terrain allocation")
   T.eq(love.graphics.getCanvas(), target, "terrain pass restores the original canvas")
+  opts.cellSize = 16
+  theme.hgss:mapOverview(map, 7, 53, 226, 84, opts)
+  T.check(terrain.released,"native cell size releases the doubled surface")
+  terrain = snapshot.terrain
+  T.eq(terrain:getWidth(),226,"native-size cells retain original pixel edges")
   theme.hgss:mapOverview(map, 7, 53, 226, 138, opts)
   T.check(terrain.released, "resizing releases the previous terrain surface")
   T.check(canvas.released, "resizing the viewport releases its old allocation")

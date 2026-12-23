@@ -1,4 +1,38 @@
 return function(Gen3)
+  -- The field's foot anchor includes transparent padding on tall frames.
+  -- Measure the visible pose once from the already loaded CPU pixels.
+  local bounds = setmetatable({}, {__mode="k"})
+  function Gen3:drawExplorerSprite(g, actor, facing, cx, cy, side, tint)
+    local sprites = require("src.core.game3.ow_sprites")
+    local id = actor and actor.graphicsId
+    if not actor then id = sprites.playerGraphicsId(self.game) end
+    local spr = id and sprites.getDraw(id)
+    if not spr or not spr.imageData or not spr.imageData.getPixel then return false end
+    local frame, flip = sprites.pose(spr, facing or "down", false, false)
+    local quad = spr.quads[frame]
+    if not quad or not quad.getViewport then return false end
+    local b = bounds[quad]
+    if b == nil then
+      local x,y,w,h = quad:getViewport()
+      local l,t,r,d = w,h,-1,-1
+      for j=0,h-1 do
+        for i=0,w-1 do
+          local _,_,_,a = spr.imageData:getPixel(x+i,y+j)
+          if a>0 then
+            l,t,r,d = math.min(l,i),math.min(t,j),math.max(r,i),math.max(d,j)
+          end
+        end
+      end
+      b = r>=l and {x=(l+r+1)/2,y=(t+d+1)/2,size=math.max(r-l+1,d-t+1)} or false
+      bounds[quad] = b
+    end
+    if not b then return false end
+    local scale = math.min(1,side/b.size)
+    if tint then g.setColor(unpack(tint)) else g.setColor(1,1,1,1) end
+    g.draw(spr.image,quad,cx,cy,0,flip and -scale or scale,scale,b.x,b.y)
+    return true
+  end
+
   function Gen3:drawPlayer(g, x, y, scale, feet, facing)
     local sprites = require("src.core.game3.ow_sprites")
     local spr = sprites.getDraw(sprites.playerGraphicsId(self.game))
