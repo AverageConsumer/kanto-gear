@@ -1,5 +1,7 @@
 -- Brazilian Portuguese translation contributed by Solid One (https://github.com/leomontenegro6).
 return {
+  ["WALKING"] = "ANDAR",
+  ["RUNNING"] = "CORRER",
   ["TRAVEL MODE"] = "MODO DE VIAGEM",
   ["ON FOOT"] = "A PÉ",
   ["USE BIKE"] = "DE BICI",

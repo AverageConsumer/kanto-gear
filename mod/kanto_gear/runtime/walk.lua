@@ -27,6 +27,8 @@ return function(assist, compat, display, mod, screenState, session)
 
   function display.stopWalk()
     release()
+    if state.options then state.options.readAt=nil end
+    state.mode,state.holdRun,state.dismount,state.bikeAttempt,state.mounted=nil,nil,nil,nil,nil
     state.paused = nil
     state.title, state.preview, state.finish = nil, nil, nil
     state.search, state.used, state.actionWait = nil, nil, nil
@@ -188,7 +190,8 @@ return function(assist, compat, display, mod, screenState, session)
 
   local function search(world,p,touch)
     touch.sx,touch.sy=touch.sx or p.cellX,touch.sy or p.cellY
-    return resume({x=touch.x,y=touch.y,touch=touch,job=field.routeJob({touch=touch},world,p)})
+    local opts=display.explorerControls()
+    return resume({x=touch.x,y=touch.y,touch=touch,job=field.routeJob({touch=touch,mode=opts.mode},world,p)})
   end
 
   -- A guide pin is information, never an instruction to start walking.
@@ -246,7 +249,8 @@ return function(assist, compat, display, mod, screenState, session)
     local touch=route.touch
     if state.untilTime then display.endJourney() end
     state.paused,state.preview,state.landing=nil,nil,nil
-    state.finish,state.edge,state.run,state.title=finish,touch.edge,run,title
+    state.finish,state.edge,state.holdRun,state.title=finish,touch.edge,run,title
+    field.setPace(display.explorerControls())
     state.tx,state.ty=touch.x,touch.y
     state.node,state.game,state.world,state.player={x=touch.sx,y=touch.sy},display.sourceGame,world,p
     state.mapId,state.enter,state.wait,state.replans=session.mapId,nil,0,0
@@ -412,13 +416,14 @@ return function(assist, compat, display, mod, screenState, session)
       node = node.next
     end
     state.mapId, state.landing, state.crossing = n.id, {w=n.w,h=n.h}, true
+    state.bikeAttempt=nil
     state.edge, state.enter, state.wait = nil, nil, 0
     return true
   end
 
 
   -- The field can lock for a trainer approach or a wild encounter wipe
-  -- before battle.started. Only battle.ended can authorize a fresh path.
+  -- before battle.started. Plain field text can also interrupt a route.
   function field.pauseForBattle(started)
     if state.paused then
       if started then state.paused.phase="battle" end
@@ -429,7 +434,7 @@ return function(assist, compat, display, mod, screenState, session)
       return display.stopWalk()
     end
     local landing=state.landing
-    local saved={game=state.game,mapId=state.mapId,run=state.run,title=state.title,
+    local saved={game=state.game,mapId=state.mapId,run=state.holdRun,title=state.title,
       phase=started and "battle" or "pending",finish=state.finish,
       touch={x=state.tx,y=state.ty,edge=state.edge,visible=request.visible,
         overview=landing and {width=landing.w,height=landing.h} or request.overview,
@@ -445,14 +450,22 @@ return function(assist, compat, display, mod, screenState, session)
     -- Input can precede the first rendered battle snapshot.
     if saved.phase=="battle" or session.battle or game.battle or display.gen3 and game.phase~="field" then return end
     if session.page~="LOCAL" or not display.explorer.mapFull then return display.stopWalk() end
-    local mode=screenState()
+    local mode,top=screenState()
     if mode=="title" then return display.stopWalk() end
+    if mode=="textbox" and field.explorerText(game,mode,top) then
+      saved.text,saved.idle=true,0
+      return
+    end
+    if state.options then state.options.readAt=nil end
     if mode~="active" or display.gen3 and display.gen3.Choice.active then saved.idle=0; return end
     if field.steering(game) then return display.stopWalk() end
     local world,p=available(game,true)
     if p and p.moving then return display.stopWalk() end
     if not p or not idle(world) or session.touchDown then saved.idle=0; return end
-    if saved.phase=="pending" then return display.stopWalk() end
+    if saved.phase=="pending" then
+      if not saved.text then return display.stopWalk() end
+      saved.phase="return"
+    end
     if saved.phase~="return" or not field.settled(saved) then return end
     local touch,finish=saved.touch,saved.finish
     if finish and finish.person then
@@ -466,6 +479,11 @@ return function(assist, compat, display, mod, screenState, session)
   end
 
   function display.stepWalk(game)
+    -- A physical A press can dismiss a call with its picker still open.
+    local opts=state.options
+    if opts and opts.menu and not opts.open and not display.journeyDialogue(screenState()) then
+      opts.menu,session.dirty=nil,true
+    end
     if state.paused then return afterBattle(game,state.paused) end
     if state.preview and state.preview.job then resume(state.preview) end
     if not state.node and not state.stick then return end
@@ -482,9 +500,16 @@ return function(assist, compat, display, mod, screenState, session)
         and game==state.game and session.active and not session.battle then return end
     if state.actionWait and game==state.game and session.active and not session.battle
         and session.page=="LOCAL" and session.mapId==state.mapId and display.explorer.mapFull then
-      if screenState()~="active" or not idle(state.world) then return end
+      local mode,top=screenState()
+      if mode=="textbox" then field.explorerText(game,mode,top);return end
+      if mode~="active" or not idle(state.world) then return end
       if state.actionWait>0 then state.actionWait=state.actionWait-1; return end
       state.actionWait=nil
+    end
+    if state.node and game==state.game and screenState()=="textbox" then
+      field.pauseForBattle(false)
+      if state.paused then afterBattle(game,state.paused) end
+      return
     end
     local world, p = available(game, true)
     if state.stick then
@@ -522,7 +547,7 @@ return function(assist, compat, display, mod, screenState, session)
       return
     end
     if not idle(world) then return field.pauseForBattle(false) end
-    if session.touchDown and session.touchDown.redirect then
+    if state.options and state.options.menu or session.touchDown and (session.touchDown.redirect or session.touchDown.journey) then
       runButton(game, false)
       return
     end
@@ -590,6 +615,10 @@ return function(assist, compat, display, mod, screenState, session)
       return
     end
     if not dest or not dest.dir then return display.stopWalk() end
+    if field.explorerBike(world,p,dest) then
+      runButton(game,false)
+      return
+    end
     local ok,_,action,script=state.enter(node.x,node.y,dest.x,dest.y,dest.dir,p.currentElevation)
     if not ok or action and action~=dest.action then
       -- A walker may have moved into the path since the plan was made.
@@ -636,8 +665,7 @@ return function(assist, compat, display, mod, screenState, session)
     if not state.actionWait and not (display.gen3 and state.crossing) then field.pauseForBattle(false) end
   end)
 
-  -- The native field move owns its message and Gen 1 Surf flash. Wait for
-  -- those screens to close manually. Opening any other screen cancels.
+  -- The field move owns its message and Gen 1 Surf flash. Other menus cancel.
   local flash,battleReturn
   mod.events:on("screen.pushed",function(payload)
     local top=payload and payload.state

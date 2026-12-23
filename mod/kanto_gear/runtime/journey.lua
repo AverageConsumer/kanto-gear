@@ -67,13 +67,18 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
       {"ON FOOT","walk"},{"USE BIKE","bike"},{"FLY + WALK","fly"},{"FLY + BIKE","both"}}},
     {label="TRAVEL TEXT",choices={{"MANUAL","manual"},{"READ ALONG","read"},{"FAST","fast"}}}
   }
+  local localControls={
+    {label="TRAVEL MODE",choices={{"WALKING","walk"},{"RUNNING","run"},{"USE BIKE","bike"}}},
+    controls[2],
+  }
   -- Like Home, store UI preferences per playthrough without requiring a
   -- game save. Never persist destinations, actors, routes or input state.
   local function remember(t)
     local values={mode=t.mode,textSpeed=t.textSpeed}
-    mod.save:set("journey_preferences",values)
+    local name=t.explorer and "explorer" or "journey"
+    mod.save:set(name.."_preferences",values)
     if session.game and mod.storage and mod.storage.write then
-      mod.storage:write(display.sourceGame or session.game,"journey/preferences",values)
+      mod.storage:write(display.sourceGame or session.game,name.."/preferences",values)
     end
   end
   local function validChoice(row,value)
@@ -82,6 +87,24 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     end
     return row.choices[1][2]
   end
+  function display.explorerControls()
+    if walk.options then return walk.options end
+    local saved
+    if session.game and mod.storage and mod.storage.read then
+      saved=mod.storage:read(display.sourceGame or session.game,"explorer/preferences")
+    end
+    if type(saved)~="table" then saved=mod.save:get("explorer_preferences") end
+    if type(saved)~="table" then saved={} end
+    walk.options={explorer=true,controls=localControls,
+      mode=validChoice(localControls[1],saved.mode),textSpeed=validChoice(localControls[2],saved.textSpeed)}
+    return walk.options
+  end
+  function display.closeExplorerControls()
+    if walk.options then walk.options.open,walk.options.menu=nil,nil end
+  end
+  local function resetControls() walk.options=nil end
+  mod.events:on("save.loaded",resetControls)
+  mod.events:on("save.created",resetControls)
   function display.journeyDefaults()
     local saved
     if session.game and mod.storage and mod.storage.read then
@@ -96,18 +119,29 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
       textSpeed=validChoice(controls[2],saved.textSpeed),previousChoices=previous}
   end
   function display.chooseJourney(t,column,index)
-    if t~=walk.trip then return end
+    if t~=walk.trip and t~=walk.options then return end
     session.dirty=true
+    if t.explorer and column==-1 then
+      t.open,t.menu=not t.open,nil
+      return
+    end
     if not index then
       t.menu=column~=0 and column~=t.menu and column or nil
       return
     end
     if column~=t.menu then return end
-    local value=controls[column].choices[index][2]
+    local value=t.controls[column].choices[index][2]
     t.menu=nil
     if column==2 then
       if value==t.textSpeed then return end
       t.textSpeed,t.readAt=value,nil
+    elseif value~=t.mode and t.explorer then
+      t.mode=value
+      t.dismount=value~="bike"
+      -- An explicit choice overrides the long press that started this route.
+      walk.holdRun=nil
+      if walk.paused then walk.paused.run=nil end
+      if walk.node then field.setPace(t) end
     elseif value~=t.mode then
       t.mode,t.bikeAttempt=value,nil
       t.dismount=value=="walk" or value=="fly"
@@ -120,6 +154,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     if not dest or gym and not dest.gym or not gym and dest.here and not dest.point then return end
     selection=selection or display.journeyDefaults()
     display.endJourney()
+    display.closeExplorerControls()
     display.stopWalk()
     display.regionCursor.selected=false
     display.explorer.locationPreview,display.explorer.view=nil,nil
@@ -259,9 +294,32 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
   -- Ordinary travel text shares the controls. Prompts and choices retain
   -- their native hit areas, including the first conversation at the goal.
   function display.journeyDialogue(mode,top)
-    return walk.trip and THEME.style=="hgss" and session.page=="LOCAL" and not session.battle
+    local localText=walk.options and (walk.node or walk.paused and walk.paused.phase=="pending")
+    return (walk.trip or localText) and THEME.style=="hgss" and session.page=="LOCAL" and not session.battle
       and mode=="textbox" and top and top.isTextBox and not top.choice
       and not (display.gen3 and display.gen3.Choice.active) and not dialogueChoice()
+  end
+
+  function field.explorerText(game,mode,top)
+    if not display.journeyDialogue(mode,top) then return end
+    local opts=walk.options
+    if not opts.menu and not session.touchDown and not display.noticeShadeActive()
+        and not display.nativeHandoff then dialogue(opts,game,top) end
+    return true
+  end
+
+  function field.setPace(opts)
+    walk.mode=opts.mode=="bike" and "bike" or nil
+    walk.dismount=opts.dismount or opts.mode=="run"
+    walk.bikeAttempt,walk.mounted=nil,nil
+    walk.run=opts.mode=="run" or opts.mode=="walk" and walk.holdRun
+  end
+
+  function field.explorerBike(world,p,step)
+    if not walk.mode and not walk.dismount then return end
+    local changed=transport.bike(walk,world,p,step,true)
+    if not walk.dismount then walk.options.dismount=nil end
+    return changed
   end
 
   function field.advance(t,p)

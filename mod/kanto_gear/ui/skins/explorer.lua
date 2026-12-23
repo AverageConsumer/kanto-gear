@@ -337,17 +337,40 @@ return function(H, ui, K)
     end
   end
 
+  local paceArt={
+    walk={
+      "..##...##......",".#rr###rr#.....",".#rrrrrww#.....",".#rrrrrrrw#....",
+      "#rr#rrrrwwr###.","#rr##rrrrrrrrr#","#rrrr##rrrrrrr#","#######rrrrrrr#",
+      "#wwwwww########","#wwwwwwwwwwwww#",".#############."},
+    run={
+      ".......##......","......#rr##....","####..#rrrw#...",".....#rrrww#...",
+      ".###.#rrrrrw#..","....#rrrrrww##.","###.#rr##rrrrr#","...#www##rrrrr#",
+      "....###ww####w#",".......##wwwww#",".........#####."},
+    bike={
+      ".........###...","..####....#....","....#.....#....","....#######....",
+      "...#.#...#.#...","...#..#.#..#...",".###...#...###.","#..##.##..##..#",
+      "#.#.###...#.#.#","#...#.....#...#",".###.......###."},
+  }
   local function place(self,model)
     local c,paper = self.colors,self.tok.paper
     local walk=model.walk
     local destination = walk and (walk.trip and walk.trip.name or walk.message or walk.title)
     local label = self:fitPartyInfo(destination or model.route or translate("UNKNOWN AREA"),146)
-    local w = self:partyInfoWidth(label)+29
-    RR(5,29,w,18,4,c.outline); RR(6,30,w-2,15,3,paper)
+    local opts=model.mapFull and walk and not walk.trip and not model.overview.disabled and walk.options
+    local w = (opts and K.infoInkWidth(self,label) or self:partyInfoWidth(label))+29
+    model.optionsRight=opts and w+5 or nil
+    local pressed=opts and self:beginPress(5,29,w,18,true)
+    RR(5,29,w,18,4,c.outline); RR(6,30,w-2,15,3,opts and opts.open and mix(paper,c.ink,.12) or paper)
     local tone = hex("de514b")
-    for j=0,3 do R(12+j,39+j,7-2*j,1,tone) end
-    CIRC(11,32,9,tone); CIRC(14,35,3,paper)
-    self:withoutShadow(self.partyInfoCentered,self,label,23,29,w-24,17,c.ink,0)
+    if opts then
+      ART(paceArt[opts.mode],10,32,{["#"]=c.ink,r=tone,w=paper})
+      self:withoutShadow(self.partyInfoCentered,self,label,29,29,w-29,17,c.ink,0)
+      self:endPress(pressed)
+    else
+      for j=0,3 do R(12+j,39+j,7-2*j,1,tone) end
+      CIRC(11,32,9,tone); CIRC(14,35,3,paper)
+      self:withoutShadow(self.partyInfoCentered,self,label,23,29,w-24,17,c.ink,0)
+    end
     model.placeRight = w+5
     if model.period and not destination then
       model.placeRight = w+26
@@ -688,9 +711,9 @@ return function(H, ui, K)
       frame(x,y,tripW,36,5,c.outline)
       frame(x+1,y+1,tripW-2,33,4,open and soft or paper)
       local title=self:fitPartyInfo(translate(row.label),tripW-22)
-      local tw=self:partyInfoWidth(title)
+      local tw=K.infoInkWidth(self,title)
       local left=x+floor((tripW-tw-14)/2)
-      label(self,title,left,y+3,tw,14,accent)
+      self:withoutShadow(self.partyInfoCentered,self,title,left,y+3,tw,14,accent,0)
       label(self,translate(selected or row.choices[1][1]),x+4,y+17,tripW-8,14,c.ink)
       local cx=left+tw+9
       for k=0,3 do
@@ -708,7 +731,11 @@ return function(H, ui, K)
     R(0,top,240,216-top,rail)
     R(0,top,240,1,c.outline)
     R(0,top+1,240,1,mix(rail,WHITE,.22))
-    if full and model.walk and model.walk.trip then return self:journeyTray(model.walk.trip) end
+    if full and model.walk then
+      local opts=model.walk.options
+      local controls=model.walk.trip or opts and opts.open and opts
+      if controls then return self:journeyTray(controls) end
+    end
     if not full then R(0,y+h,240,216-y-h,paper) end
     local counts = { model.wildText, model.trainersText, model.itemsText }
     for i,view in ipairs(sections) do

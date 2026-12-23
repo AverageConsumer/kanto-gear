@@ -95,7 +95,7 @@ return function(Journey,display,session,compat,mod,canFly,flyTargets)
     end
   end
 
-  function Transport.bike(t,world,p,step)
+  function Transport.bike(t,world,p,step,localTap)
     if not t.dismount and t.mode~="bike" and t.mode~="both" then return end
     local riding
     if display.gen3Field then riding=display.gen3Field.Player.biking
@@ -116,7 +116,7 @@ return function(Journey,display,session,compat,mod,canFly,flyTargets)
     end
     -- In Hoenn pedal() already reserves the bike's full stopping distance.
     local hoenn=display.gen3 and display.gen3.hoenn
-    for i=1,(riding and (hoenn and 1 or 3) or (hoenn and 6 or 8)) do
+    for i=1,(localTap and 1 or riding and (hoenn and 1 or 3) or (hoenn and 6 or 8)) do
       if not step or step.action then
         if not riding then return end
         if toggle() then

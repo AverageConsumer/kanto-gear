@@ -74,6 +74,11 @@ return function(T, display, H)
     at(52,96,drawTrip,1,"other travel modes respond")
     at(120,186,drawTrip,0,"gap between journey controls stays still")
     at(178,186,drawTrip,1,"switch to the text picker")
+    local opts={explorer=true,mode="run",textSpeed="manual",open=true,menu=1,controls={
+      {label="TRAVEL MODE",choices={{"WALKING","walk"},{"RUNNING","run"},{"USE BIKE","bike"}}},trip.controls[2]}}
+    local function drawPace() H:journeyTray(opts) end
+    at(52,124,drawPace,0,"selected Explorer pace stays still")
+    at(52,152,drawPace,1,"switch to the bike in Explorer")
   end
   local region = { interactive=true,fly=true,width=160,height=128,cursorX=100,cursorY=90,
     area="TOWN",status="NOT VISITED",drawMap=function() end }

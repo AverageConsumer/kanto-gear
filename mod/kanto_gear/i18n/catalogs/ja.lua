@@ -1,4 +1,6 @@
 return {
+  ["WALKING"] = "あるく",
+  ["RUNNING"] = "はしる",
   ["TRAVEL MODE"] = "移動方法",
   ["ON FOOT"] = "徒歩",
   ["USE BIKE"] = "自転車",

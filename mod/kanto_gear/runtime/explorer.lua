@@ -231,7 +231,8 @@ return function(
     state.only = false
     -- Only a movement-only invalidation may reuse the existing page pixels.
     -- Periodic data updates, input, overlays and transitions still paint fully.
-    if displayRuntime.walk.trip and displayRuntime.walk.trip.menu then return false end
+    local controls=displayRuntime.walk.trip or displayRuntime.walk.options
+    if controls and controls.menu then return false end
     if not only or state.paintedPage ~= session.page or THEME.style ~= "hgss"
         or not state.paintedAt or now - state.paintedAt >= 0.5
         or session.touchDown or hgssRuntime.animation or displayRuntime.motion.started
@@ -292,6 +293,9 @@ return function(
 
   function displayRuntime.explorerModel(overview, mapOnly)
     local explorer = displayRuntime.explorer
+    if not mapOnly and explorer.mapFull and session.page=="LOCAL" and assist("area_map") then
+      displayRuntime.explorerControls()
+    end
     local now, id = love.timer.getTime(), overview.mapId or session.mapId
     local snapshot
     if session.page == "LOCAL" then

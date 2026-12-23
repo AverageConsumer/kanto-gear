@@ -1,4 +1,6 @@
 return {
+  ["WALKING"] = "MARCHER",
+  ["RUNNING"] = "COURIR",
   ["TRAVEL MODE"] = "DÉPLACEMENT",
   ["ON FOOT"] = "À PIED",
   ["USE BIKE"] = "À VÉLO",

@@ -127,7 +127,8 @@ return function(
 
   -- Own the complete gesture, even if a map change or battle intervenes.
   local function journeyPointer(action,x,y,guard)
-    local down,t=session.touchDown,displayRuntime.walk.trip
+    local walk=displayRuntime.walk
+    local down,t=session.touchDown,walk.trip or walk.options
     local owned=down and down.journey
     if not owned and (down or not t or action~="down" and action~="tap") then return end
     local now=love.timer.getTime()
@@ -137,7 +138,23 @@ return function(
       and not session.fieldChoice and not session.moveInfo and not session.radarOpen
       and not displayRuntime.nativeHandoff and (mode=="active" or displayRuntime.journeyDialogue(mode,top))
     local column,index
-    if visible and x and y then column,index=THEME.hgss:journeyHit(t,x,y) end
+    if visible and x and y then
+      local model=displayRuntime.explorer.renderModel
+      if t.explorer and mode=="active" and model and model.optionsRight
+          and x>=5 and x<model.optionsRight and y>=29 and y<47 then
+        column=-1
+      elseif not t.explorer or t.open or mode=="textbox" then
+        column,index=THEME.hgss:journeyHit(t,x,y)
+        -- A map gesture should work on its first try, even with a picker open.
+        if t.explorer and mode=="active" and y<170 and (not column or column==0) then
+          if not owned and guard:allow(now) then
+            displayRuntime.closeExplorerControls()
+            session.dirty=true
+          end
+          column=nil
+        end
+      end
+    end
     if owned then
       if action=="up" or action=="cancel" then
         session.touchDown=nil

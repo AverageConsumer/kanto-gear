@@ -363,6 +363,11 @@ return function(H, ui, K)
     if right < 0 then return 0, 0, 0, 0 end
     return left, top, right - left + 1, bottom - top + 1
   end
+  function K.infoInkWidth(self,value)
+    local shown=self.v4Cased and self:v4Cased(value) or value
+    local _,_,width=headerTextBounds(shown,ui.smallFontMetrics,self:partyInfoWidth(value),9)
+    return width
+  end
 
   -- Keep the symbol visible even when the translated prompt is truncated.
   local nicknameSymbols = {

@@ -351,6 +351,87 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
     local function mount(item)
       T.check(display.gen3Field.ItemUse.useBike(a.session,item),"native bike toggle "..item)
     end
+    do
+      local function tap(x,y)
+        display.syncTouchGuard()
+        now=now+.5
+        touch(("down,%d,%d"):format(x,y),240,216)
+        now=now+.06
+        touch(("up,%d,%d"):format(x,y),240,216)
+        display.drawContents()
+      end
+      local function target(y)
+        local l=display.explorer.renderModel.walkLayout
+        tap(l.left+21.5*l.tileSize,l.top+(y+.5)*l.tileSize)
+      end
+      local function arrive(y)
+        for i=1,240 do
+          tick()
+          if not display.walk.node then break end
+        end
+        T.check(p.cellX==21 and p.cellY==y and not p.moving,"land exactly on the tapped tile")
+        display.drawContents()
+      end
+      display.clearExplorerSnapshot()
+      for i=1,20 do tick() end
+      display.drawContents()
+      local options=display.explorerControls()
+      local travel=display.journeyDefaults()
+      T.check(options.mode=="walk" and options.textSpeed=="manual" and not options.open,
+        "Explorer starts with safe defaults independent of Travel")
+      tap(19,37)
+      T.check(options.open and not display.walk.node,"the location icon opens the two controls without moving")
+      tap(45,191); tap(45,125); tap(160,191); tap(160,150)
+      T.check(options.mode=="run" and options.textSpeed=="fast" and not options.menu,"pick running and fast text")
+      target(113)
+      tick()
+      T.check(display.walk.node and not options.open and game.input:isDown("b"),"first map tap immediately runs even one tile")
+      arrive(113)
+      display.walk.options=nil
+      options=display.explorerControls()
+      T.check(options.mode=="run" and options.textSpeed=="fast" and not options.open,"reload just the Explorer choices")
+      target(109)
+      local stack=session.game.stack.states
+      local box={isTextBox=true,done=true}
+      stack[2]=box
+      run.loader.events:emit("script.started",{})
+      run.loader.events:emit("screen.pushed",{state=box})
+      local function textTick()
+        display.stepWalk(game)
+        game.input:step()
+        return game.input:wasPressed("a")
+      end
+      T.check(textTick(),"advance an incoming call before the first step")
+      box.choice=true;now=now+1
+      T.check(not textTick(),"never accept a choice")
+      box.choice=nil
+      display.syncTouchGuard(); now=now+1
+      event(178,190); event(178,124)
+      T.check(options.textSpeed=="read" and not textTick(),"read along starts a fresh delay")
+      now=now+2.1
+      T.check(textTick(),"read along advances after the same delay as Travel")
+      event(178,190)
+      T.check(options.menu==2,"open the text picker during the call")
+      stack[2]=nil;game.input:step()
+      for i=1,8 do tick() end
+      T.check(not options.menu,"physical dismissal does not leave an invisible picker")
+      T.check(display.walk.node and display.walk.ty==109,"resume the same target after the call")
+      display.drawContents()
+      tap(40,37); tap(45,191); tap(45,150)
+      T.check(options.mode=="bike" and display.walk.ty==109,"change mode in motion without cancelling")
+      arrive(109)
+      T.check(p.biking and display.journeyDefaults().mode==travel.mode and display.journeyDefaults().textSpeed==travel.textSpeed,
+        "ride an owned bike without changing the saved flight or text mode")
+      tap(45,191); tap(45,95);target(110);arrive(110)
+      T.check(not p.biking,"selecting walking dismounts at the next safe opportunity")
+      tap(20,37); tap(45,191); tap(45,150);target(111);arrive(111)
+      T.check(p.biking,"one tile also accepts the bike")
+      tap(20,37); tap(45,191); tap(45,95);tap(160,191);tap(160,95)
+      target(114);arrive(114)
+      T.check(not p.biking and options.textSpeed=="manual","walk back with manual text")
+      display.clearExplorerSnapshot()
+      now=now+1
+    end
     mount("MACH_BIKE")
     for frame=1,20 do tick() end
     -- Route 111 has four family battles behind a single visible actor.

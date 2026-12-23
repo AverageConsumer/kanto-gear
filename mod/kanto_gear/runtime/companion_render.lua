@@ -179,7 +179,10 @@ return function(
   displayRuntime.drawContents = function()
     displayRuntime.mapRefresh.paintedPage = nil
     displayRuntime.mapRefresh.only = false
-    if session.page ~= "LOCAL" then displayRuntime.clearExplorerSnapshot() end
+    if session.page ~= "LOCAL" then
+      displayRuntime.closeExplorerControls()
+      displayRuntime.clearExplorerSnapshot()
+    end
     displayRuntime.backgroundDim = 0
     displayRuntime.nativeHandoff = false
     render.G.setCanvas(session.canvas)
@@ -294,7 +297,7 @@ return function(
         local travel=displayRuntime.journeyDialogue(mode,top)
         drawDim(fade, not travel and mode == "textbox" and textPrompt(top))
         if travel then
-          local t,h=displayRuntime.walk.trip,THEME.hgss
+          local t,h=displayRuntime.walk.trip or displayRuntime.walk.options,THEME.hgss
           local touch=session.touchDown
           local pressed=touch and touch.journey==t and not displayRuntime.noticeShadeActive()
             and displayRuntime.touchGuard:allow(love.timer.getTime(),touch.epoch)
