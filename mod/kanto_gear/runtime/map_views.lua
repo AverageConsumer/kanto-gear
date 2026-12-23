@@ -99,8 +99,7 @@ return function(
     local overview = loadLocalMap()
     if THEME.style == "hgss" then
       header(THEME:translate("EXPLORER"),
-        displayRuntime.explorer.selected ~= nil
-          or displayRuntime.explorer.mapFull
+        not displayRuntime.explorer.mapFull
           or displayRuntime.home.activeApp ~= nil, false)
       render.G.push()
       render.G.scale(1 / THEME.hgssScale, 1 / THEME.hgssScale)

@@ -1345,9 +1345,10 @@ function love.load()
         end
         return false
       end
-      softAssert(theme:explorerHit(211 * sx, 40 * sx,
-        explorerModel) == "map_toggle",
-        "Explorer map expand control is always interactive")
+      if not explorerMap then
+        softAssert(theme:explorerHit(223 * sx, 39 * sx, explorerModel) == "recenter",
+          "Explorer guide has a return-to-player control")
+      end
       local visibleItems = 0
       for _, row in ipairs(itemRows) do
         if enhanced or row.kind ~= "hidden" or row.done then
@@ -1358,14 +1359,9 @@ function love.load()
           == #(overview.markers or {}) + visibleItems + #trainerRows + (fruitCase and 2 or 0),
         "Explorer only reveals hidden-item markers in spoiler mode")
       if explorerMap then
-        softAssert(theme:explorerHit(20 * sx, 61 * sx,
-            explorerModel) == (explorerModel.mapZoom > 1 and "zoom_out" or nil)
-          and theme:explorerHit(73 * sx, 61 * sx,
-            explorerModel) == (explorerModel.mapZoom < 3 and "zoom_in" or nil)
-          and theme:explorerHit(120 * sx, 61 * sx,
-            explorerModel) == nil
-          and theme:explorerHit(210 * sx, 61 * sx,
-            explorerModel) == nil
+        softAssert(theme:explorerHit(40 * sx, 190 * sx, explorerModel) == "wild"
+          and theme:explorerHit(120 * sx, 190 * sx, explorerModel) == "trainers"
+          and theme:explorerHit(200 * sx, 190 * sx, explorerModel) == "items"
           and (not explorerModel.canScan
             or actionIsReachable("player_scan")),
           "Explorer fullscreen tools are interactive without map click-through")
@@ -1378,7 +1374,8 @@ function love.load()
           and theme:explorerHit(50 * sx, 170 * sx, explorerModel) == "row"
           and theme:explorerHit(219 * sx, 146 * sx, explorerModel)
             == (explorerModel.pages > 1 and "next" or nil)
-          and (overview.cave or (mapMarkerIsReachable("item") and mapMarkerIsReachable("trainer")))
+          and theme:explorerHit(120 * sx, 128 * sx, explorerModel) == "trainers"
+          and theme:explorerHit(200 * sx, 128 * sx, explorerModel) == "items"
           and (not explorerModel.canScan
             or actionIsReachable("player_scan")),
           "Explorer gallery and map markers are interactive")

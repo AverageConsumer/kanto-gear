@@ -559,8 +559,16 @@ return function(
           tostring(marker.scanned), tostring(marker.picked) }, ":")
       end
     end
+    local sites
+    if not mapOnly and explorer.mapFull and not overview.disabled and not overview.cave then
+      local def = definitions and definitions[id]
+      if def and displayRuntime.LocationPreview.outdoor(def,
+          displayRuntime.gen3 and 3 or compat.isGen2() and 2 or 1) then
+        sites = displayRuntime.walkSites(def,displayRuntime.sectionName)
+      end
+    end
     local model = {
-      view = view, selected = selected, rows = rows,
+      view = view, selected = selected, rows = rows, sites = sites, snap = true,
       total = #source, page = explorer.page, pages = pages, perPage = perPage,
       route = areaName(overview.mapId or session.mapId),
       subarea = displayRuntime.sectionName(overview.mapId or session.mapId,

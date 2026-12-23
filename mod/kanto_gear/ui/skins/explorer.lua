@@ -1,7 +1,5 @@
--- Kanto Gear v4: Explorer (route header, encounter cards, habitat details,
--- item/trainer/fruit cards, full-map tools and the radar).
--- Geometry contract with ui/base/init.lua/explorerHit: header 32..50, toggle 202..232,
--- map 53..137 (wild detail 53..95), filters 142..158, cards 162..210.
+-- Explorer: live map, walking controls and field guide.
+-- The map and its touch targets share the same camera and sheet geometry.
 return function(H, ui, K)
   local floor, max, min = math.floor, math.max, math.min
   local R, P, RR, RRrows, CH, CHrows = K.R, K.P, K.RR, K.RRrows, K.CH, K.CHrows
@@ -189,38 +187,28 @@ return function(H, ui, K)
   -- Geometry. Share the HGSS map helpers explicitly: debug introspection is
   -- unavailable in the mod sandbox. Drawing, marker hits and motion must agree.
   ---------------------------------------------------------------------------
-  local HEADER_Y, HEADER_H = 32, 20
-  local MAP_X, MAP_W = 7, 226
-  local MAP_Y, MAP_H = 54, 64          -- overview
-  local DETAIL_MAP_H = 40              -- any selection
-  local FULL_Y, FULL_H = 74, 136       -- expanded map
-  -- Bottom half: three folder tabs with progress counts, one paper panel
-  -- with a quiet control strip (HERE / ALL on the left, the page keys on the
-  -- right), then always four calm 109×26 cards. Paging never takes a card slot.
-  local TAB_Y, TAB_H = 120, 18
-  local PANEL_Y, PANEL_B = 137, 214
-  local STRIP_Y, STRIP_H = 140, 14
-  local CARD_W, CARD_H = 109, 26
-  local CARD_POS = { { 9, 157 }, { 122, 157 }, { 9, 186 }, { 122, 186 } }
-  -- page keys: [<]  dots  [>]
+  local TAB_Y, TAB_H, STRIP_Y, STRIP_H = 114, 23, 140, 14
+  local MAP_BOTTOM, MAP_X, MAP_W = 170, 7, 226
   local PAGER_W, PAGER_KEY = 70, 17
   local function pagerRects(right, y)
     local x = right - PAGER_W
     return x, x + PAGER_W - PAGER_KEY, y
   end
   local function tabRect(i)
-    local tw = floor(MAP_W / 3)
-    local x = MAP_X + (i - 1) * tw
-    local w = i == 3 and MAP_W - tw * 2 or tw - 1
-    return x, w
+    return 5 + (i - 1) * 78, 74
   end
 
   local stockLayout, stockMotionKey = K.base.mapLayout, K.base.mapMotionKey
 
   local function mapFrame(model)
-    if model.mapFull then return MAP_X, FULL_Y, MAP_W, FULL_H end
-    if model.selected then return MAP_X, MAP_Y, MAP_W, DETAIL_MAP_H end
-    return MAP_X, MAP_Y, MAP_W, MAP_H
+    local bottom = model.mapFull and MAP_BOTTOM or model.selected and 96 or 109
+    return -2, 22, 244, bottom - 20
+  end
+  -- Keep the same world scale when a drawer opens. A small room can
+  -- use more pixels per tile, but a long route stays easy to survey.
+  local function cellSize(model)
+    local o = model.overview
+    return max(8, min(20, math.ceil(min(240 / max(1,o.width or 1), 146 / max(1,o.height or 1)))))
   end
   local function focusOf(model)
     if model.walk and model.walk.focus then return model.walk.focus end
@@ -232,7 +220,7 @@ return function(H, ui, K)
     if not stockLayout then return nil end
     local x, y, w, h = mapFrame(model)
     local ok, layout = pcall(stockLayout, model.overview, x, y, w, h, {
-      player = player or model.player, focus = focusOf(model), full = model.mapFull, zoom = model.mapZoom })
+      player = player or model.player, focus = focusOf(model), cellSize = cellSize(model) })
     return ok and layout or nil
   end
 
@@ -243,22 +231,8 @@ return function(H, ui, K)
   ---------------------------------------------------------------------------
   -- Pieces
   ---------------------------------------------------------------------------
-  local PIN = { ".ooo.", "o###o", "o#w#o", "o###o", ".o#o.", "..o.." }
-  local EXPAND = { "##..##", "#....#", "......", "......", "#....#", "##..##" }
-  local COLLAPSE = { "#....#", ".#..#.", "......", "......", ".#..#.", "#....#" }
   local CHEV_L = { "..#", ".##", "###", ".##", "..#" }
   local CHEV_R = { "#..", "##.", "###", "##.", "#.." }
-  local TAB_ICON = {
-    wild = { art = { "..#.#..", ".#.#.#.", "##.#.##", "#######" }, tint = "48a858" },
-    trainers = { art = { ".ooo.", "o###o", "oowoo", ".o#o.", "o###o", "ooooo" }, tint = "e05848" },
-    items = { art = { ".ooo.", "o###o", "ooooo", "owwwo", ".ooo." }, tint = "e05848" },
-  }
-  local PERIOD_ORDER = { "MORN", "DAY", "NITE" }
-  local MINI_PERIOD = {
-    MORN = { ".....", "..#..", "#####", ".###.", "....." },
-    DAY = { "#.#.#", ".###.", "#####", ".###.", "#.#.#" },
-    NITE = { ".##..", "##...", "##...", "##...", ".##.." },
-  }
   local PERIOD_TINT = { MORN = "f0a050", DAY = "e8b820", NITE = "5878d8" }
   -- Shared with the stamp book's missing-Pokemon hints.
   function H:v4PeriodIcon(period, x, y)
@@ -266,78 +240,6 @@ return function(H, ui, K)
     return c and K.periodIcon and K.periodIcon(period, x, y, mix(hex(c), { 0, 0, 0, 1 }, 0.15)) or false
   end
 
-  local function periodChip(self, period, right, y)
-    if not period then return right end
-    local colors = self.colors
-    local label = translate(period)
-    local w = self:partyInfoWidth(label) + 20
-    local x = right - w
-    local c = hex(PERIOD_TINT[period] or "e8b820")
-    local fill = mix(colors.surface, c, self.dark and 0.35 or 0.28)
-    if cg(self) then CH(x, y, w, 14, 3, mix(c, { 0, 0, 0, 1 }, 0.3)); CH(x + 1, y + 1, w - 2, 12, 2, fill)
-    else RR(x, y, w, 14, 5, mix(c, { 0, 0, 0, 1 }, 0.3)); RR(x + 1, y + 1, w - 2, 12, 4, fill) end
-    if K.periodIcon then K.periodIcon(period, x + 5, y + 4, mix(c, { 0, 0, 0, 1 }, 0.15)) end
-    self:partyInfo(label, x + 14, y + 1, colors.ink)
-    return x - 4
-  end
-
-  function H:v4RouteHeader(model)
-    local colors, tok = self.colors, self.tok
-    self:v4Window(MAP_X, HEADER_Y, MAP_W, HEADER_H)
-    ART(PIN, 12, HEADER_Y + 7, { o = colors.outline, ["#"] = hex("e05848"), w = WHITE })
-    -- expand / collapse key (hit 202..232)
-    local pressed = self:beginPress(208, HEADER_Y + 3, 21, 14, not (model.overview and model.overview.disabled))
-    self:v4Key(208, HEADER_Y + 3, 21, 14)
-    ART(model.mapFull and COLLAPSE or EXPAND, 215, HEADER_Y + 6, { ["#"] = colors.ink })
-    self:endPress(pressed)
-    local right = periodChip(self, model.period, 204, HEADER_Y + 3)
-    local route = self:fitPartyInfo(model.route or translate("UNKNOWN AREA"), right - 22 - 10)
-    self:partyName(route, 20, HEADER_Y + 3, colors.ink, right - 22)
-    local rw = self:partyInfoWidth(route)
-    local where = translate(model.region or "KANTO")
-    if model.subarea and model.subarea ~= "" then where = where .. " · " .. translate(model.subarea) end
-    local room = right - (20 + rw + 8)
-    if room > 24 then
-      self:partyInfo(self:fitPartyInfo(where, room), 20 + rw + 8, HEADER_Y + 4, colors.mutedInk)
-    end
-  end
-
-  local function zoomBar(self, model)
-    local colors = self.colors
-    local y = 54
-    self:v4Window(MAP_X, y, MAP_W, 17)
-    local zoom = model.mapZoom or 1
-    local off = { cap = colors.bandLight, lip = colors.band, hi = colors.bandLight }
-    local minus = self:beginPress(11, y + 1, 18, 15, zoom > 1)
-    self:v4Key(11, y + 2, 18, 13, zoom > 1 and nil or off)
-    R(17, y + 7, 6, 2, zoom > 1 and colors.ink or colors.disabledInk)
-    self:endPress(minus)
-    for i = 1, 3 do
-      local px = 36 + (i - 1) * 8
-      R(px, y + 5, 6, 6, colors.outline)
-      R(px + 1, y + 6, 4, 4, i <= zoom and (cg(self) and self.tok.acc.M or colors.green) or colors.bandLight)
-    end
-    local plus = self:beginPress(64, y + 1, 18, 15, zoom < 3)
-    self:v4Key(64, y + 2, 18, 13, zoom < 3 and nil or off)
-    local c = zoom < 3 and colors.ink or colors.disabledInk
-    R(70, y + 7, 6, 2, c); R(72, y + 5, 2, 6, c)
-    self:endPress(plus)
-    if not model.showMapStats then return end
-    R(86, y + 3, 1, 11, colors.band); R(158, y + 3, 1, 11, colors.band)
-    local itemsText = tostring(model.itemsText or "--")
-    local iw = self:partyInfoWidth(itemsText)
-    local left = 87 + floor((71 - 10 - iw) / 2)
-    ART(TAB_ICON.items.art, left, y + 6, { o = colors.outline, ["#"] = hex("e05848"), w = WHITE })
-    self:partyInfo(itemsText, left + 9, y + 2, colors.ink)
-    local trainersText = tostring(model.trainersText or "--")
-    local tw = self:partyInfoWidth(trainersText)
-    local tl = 159 + floor((71 - 10 - tw) / 2)
-    ART(TAB_ICON.trainers.art, tl, y + 5, { o = colors.outline, ["#"] = hex("e05848"), w = hex("f8c8a0") })
-    self:partyInfo(trainersText, tl + 9, y + 2, colors.ink)
-  end
-
-  -- Two small keys with page dots between them. Keys at the ends wrap, so
-  -- both stay lit; the dots say where you are.
   function H:v4PageKeys(right, y, page, pages)
     local colors = self.colors
     local x, rx = pagerRects(right, y)
@@ -388,152 +290,6 @@ return function(H, ui, K)
     end
   end
 
-  -- Folder tabs joined to the list panel below.
-  local SWAP = { ".#....", "######", ".#....", "....#.", "######", "....#." }
-  local function tabs(self, model)
-    local colors, tok = self.colors, self.tok
-    local labels = { wild = "WILD", trainers = "TRAINERS", items = "ITEMS" }
-    local counts = { wild = model.wildText, trainers = model.trainersText, items = model.itemsText }
-    local active = model.view
-    for i, view in ipairs({ "wild", "trainers", "items" }) do
-      local x, w = tabRect(i)
-      local on = view == active
-      local pressable = not on
-      local pressed = self:beginPress(x, TAB_Y, w, TAB_H, pressable)
-      if cg(self) then
-        CH(x, TAB_Y + 1, w, 16, 3, on and tok.acc.M or tok.paper2)
-        if on then CH(x + 1, TAB_Y + 2, w - 2, 7, 2, tok.acc.L); R(x + 3, TAB_Y + 16, w - 6, 1, tok.acc.D)
-        else R(x + 3, TAB_Y + 16, w - 6, 1, tok.line) end
-      elseif on then
-        RR(x, TAB_Y, w, 18, 3, colors.outline)
-        RR(x + 1, TAB_Y + 1, w - 2, 17, 2, tok.acc.M)
-        RRrows(x + 1, TAB_Y + 1, w - 2, 17, 2, 0, 7, tok.acc.L)
-        R(x + 3, TAB_Y + 1, w - 6, 1, tok.acc.Hi)
-      else
-        RR(x, TAB_Y + 2, w, 16, 3, colors.outline)
-        RR(x + 1, TAB_Y + 3, w - 2, 15, 2, tok.paper2)
-        R(x + 3, TAB_Y + 3, w - 6, 1, self.dark and hex("3a4659") or WHITE)
-      end
-      local icon = TAB_ICON[view]
-      local label = translate(labels[view])
-      local count = counts[view] and tostring(counts[view]) or nil
-      local swapW = 0
-      local iconW = #icon.art[1] + 2
-      local room = w - 6 - iconW - swapW
-      if view == "wild" and self:partyInfoWidth(label) > room then
-        local shortLabel = translate("WILD SHORT")
-        if shortLabel ~= "WILD SHORT" then label = shortLabel end
-      end
-      local cw = count and (self:partyInfoWidth(" " .. count)) or 0
-      if self:partyInfoWidth(label) + cw > room then cw = 0; count = nil end
-      label = self:fitPartyInfo(label, room - cw)
-      local total = iconW + self:partyInfoWidth(label) + cw + swapW
-      local lx = x + floor((w - total) / 2)
-      local ty = TAB_Y + (on and 2 or 3)
-      local ink = on and WHITE or colors.mutedInk
-      ART(icon.art, lx, ty + floor((13 - #icon.art) / 2), { o = colors.outline, ["#"] = hex(icon.tint), w = WHITE })
-      lx = lx + iconW
-      self:withoutShadow(self.partyInfo, self, label, lx, ty - 1, ink)
-      lx = lx + self:partyInfoWidth(label)
-      if count then
-        self:withoutShadow(self.partyInfo, self, " " .. count, lx, ty - 1, on and WHITE or colors.mutedInk)
-        lx = lx + cw
-      end
-      if swapW > 0 then ART(SWAP, lx + 3, ty + 3, { ["#"] = on and WHITE or colors.mutedInk }) end
-      self:endPress(pressed)
-    end
-  end
-
-  local function panel(self)
-    local colors, tok = self.colors, self.tok
-    if cg(self) then
-      CH(MAP_X, PANEL_Y, MAP_W, PANEL_B - PANEL_Y, 4, tok.border)
-      CH(MAP_X + 1, PANEL_Y + 1, MAP_W - 2, PANEL_B - PANEL_Y - 2, 3, tok.paper2)
-    else
-      RR(MAP_X, PANEL_Y, MAP_W, PANEL_B - PANEL_Y, 3, colors.outline)
-      RR(MAP_X + 1, PANEL_Y + 1, MAP_W - 2, PANEL_B - PANEL_Y - 2, 2, tok.paper2)
-      R(MAP_X + 1, PANEL_Y, 74, 1, tok.acc.M)
-    end
-  end
-
-
-  ---------------------------------------------------------------------------
-  -- Cards
-  ---------------------------------------------------------------------------
-  local function cardFrame(self, x, y, accent, now)
-    local colors, tok = self.colors, self.tok
-    if cg(self) then
-      CH(x + 1, y + 2, CARD_W, CARD_H, 3, colors.shadow)
-      CH(x, y, CARD_W, CARD_H, 3, now and tok.acc.M or tok.border)
-      CH(x + 1, y + 1, CARD_W - 2, CARD_H - 2, 2, tok.paper)
-    else
-      RR(x + 1, y + 2, CARD_W, CARD_H, 3, colors.shadow)
-      RR(x, y, CARD_W, CARD_H, 3, colors.outline)
-      RR(x + 1, y + 1, CARD_W - 2, CARD_H - 2, 2, tok.paper)
-      if now then R(x + 1, y + 3, 2, CARD_H - 6, accent or tok.acc.M) end
-    end
-  end
-  -- "not now" cards fade back like the mock's dim overlay
-  local function dimCard(self, x, y)
-    local tok = self.tok
-    local c = cg(self) and (self.dark and hex("1b232c") or hex("e2e9ee")) or (self.dark and hex("2d3748") or hex("eef2ec"))
-    local veil = { c[1], c[2], c[3], 0.55 }
-    if cg(self) then CH(x + 1, y + 1, CARD_W - 2, CARD_H - 2, 3, veil) else RR(x + 1, y + 1, CARD_W - 2, CARD_H - 2, 3, veil) end
-  end
-  local function periodsFor(row)
-    local on = {}
-    for _, m in ipairs(row.matches or {}) do
-      if m.current ~= nil and (m.mapId == nil or m.rank ~= 4) then
-        if m.time then on[m.time] = true else on.MORN, on.DAY, on.NITE = true, true, true end
-      end
-    end
-    return on
-  end
-
-  local function encounterCard(self, row, x, y, model)
-    local colors, tok = self.colors, self.tok
-    local best = row.best or {}
-    local now = row.gift and row.available ~= false or best.current
-    local pressed = self:beginPress(x, y, CARD_W, CARD_H)
-    cardFrame(self, x, y, tok.acc.M, now and not best.blocked)
-    self:v4Seat(x + 2, y + 1, 24, false, false)
-    if model.drawPokemon then model.drawPokemon(row, x + 4, y + 3, 20, not row.caught and not row.gift) end
-    local nameW = CARD_W - 40
-    self:partyInfo(self:fitPartyInfo(row.isEgg and translate("EGG") or row.name or "???", nameW), x + 29, y + 1, colors.ink)
-    if row.caught then self:v4MiniBall(x + CARD_W - 10, y + 4, "ok")
-    elseif not row.gift then self:v4MiniBall(x + CARD_W - 10, y + 4, "none") end
-    if row.gift then
-      local label = row.trade and "TRADE" or row.loan and "LOAN" or (row.cost or row.coinCost) and "OFFER" or "GIFT"
-      self:v4Pill(label, x + 29, y + 13, hex("d05878"), { maxW = 60 })
-      return self:endPress(pressed)
-    end
-    if model.encounterDetails == false then return self:endPress(pressed) end
-    -- one quiet line: levels on the left, the odds on the right
-    self:partyInfo(self:levelText(best.minLevel, best.maxLevel), x + 29, y + 12, colors.mutedInk)
-    if best.blocked then
-      self:v4Pill("TOOL", x + CARD_W - 4, y + 13, hex("e09a20"), { right = true, maxW = 40 })
-    else
-      local chance = tonumber(best.chance) or 0
-      self:partyInfo(tostring(chance) .. "%", x + CARD_W - 32, y + 12, colors.ink, 28, "right")
-      -- a hairline under the card shows the odds at a glance
-      local f = max(1, floor((CARD_W - 32) * min(1, chance / 50) + 0.5))
-      local cc = chance >= 25 and colors.hp or chance >= 10 and colors.hpMid or hex("c070f0")
-      R(x + 29, y + CARD_H - 3, CARD_W - 33, 1, self.dark and hex("3a4652") or hex("d4ddd6"))
-      R(x + 29, y + CARD_H - 3, f, 1, cc)
-      -- rare finds twinkle while they can appear
-      if now and chance > 0 and chance <= 5 and self.motionEnabled ~= false then
-        self:wantAmbient(0.3)
-        if (self:clock() % 1.8) < 0.7 then
-          local sx, sy = x + 5, y + 4
-          P(sx, sy, WHITE); P(sx - 1, sy, hex("f8e070")); P(sx + 1, sy, hex("f8e070"))
-          P(sx, sy - 1, hex("f8e070")); P(sx, sy + 1, hex("f8e070"))
-        end
-      end
-    end
-    if not now and not best.blocked then dimCard(self, x, y) end
-    self:endPress(pressed)
-  end
-
   local function statusOf(row, kind)
     if kind == "trainers" then
       return row.missed and "MISSED" or row.done and "BEATEN" or row.status or "OPEN"
@@ -542,78 +298,188 @@ return function(H, ui, K)
     return row.done and "FOUND" or row.status == "NOT TRACKED" and "UNKNOWN" or row.status or "OPEN"
   end
 
-  local function listCard(self, row, x, y, model, kind, statusColor)
-    local colors = self.colors
-    local accent = kind == "trainers" and hex("e05848") or hex("e8a030")
-    local status = statusOf(row, kind)
-    local done = row.done
-    local pressed = self:beginPress(x, y, CARD_W, CARD_H)
-    cardFrame(self, x, y, accent, not done)
-    CIRC(x + 3, y + 2, 22, colors.outline)
-    CIRC(x + 4, y + 3, 20, mix(colors.surface, accent, self.dark and 0.3 or 0.2))
-    K.CIRCrows(x + 4, y + 3, 20, 10, 20, mix(colors.surface, accent, self.dark and 0.42 or 0.32))
-    if kind == "trainers" then
-      if model.drawActor then model.drawActor(row, x + 14, y + 13, 1, false, 20) end
-    else
-      self:v4ItemInSeat({ icon = row.kind == "hidden" and "item" or row.icon or "item",
-        label = row.displayLabel or row.label }, x + 14, y + 13, 22, colors.amberLight)
-    end
-    local name = row.kind == "hidden" and not done and translate("HIDDEN") or row.displayLabel or row.label or ""
-    self:partyInfo(self:fitPartyInfo(name, CARD_W - 33), x + 29, y + 1, done and colors.mutedInk or colors.ink)
-    self:v4Pill(status, x + 29, y + 13, statusColor(self, status), { maxW = CARD_W - 33 })
-    if done then dimCard(self, x, y) end
-    self:endPress(pressed)
-  end
-
-  -- Four cards a page; the page keys live in the strip above them.
-  function H:explorerPerPage(view, total)
-    if view == "fruit" then return math.max(1, total) end
-    return 4
+  function H:explorerPerPage(view)
+    return view == "wild" and 4 or 3
   end
 
   function H:explorerMotionRegion(view, selected, full, page, detailPage)
     if full then return nil end
     if selected then return 97, 210, detailPage end
-    return CARD_POS[1][2] - 1, PANEL_B, page
+    return 156, 216, page
   end
 
   ---------------------------------------------------------------------------
   -- Map
   ---------------------------------------------------------------------------
+  local function markerPoint(l,p)
+    return floor(l.left+(p.x+.5)*l.tileSize+.5), floor(l.top+(p.y+.5)*l.tileSize+.5)
+  end
+
+  local function pin(self, x, y, site)
+    local c = self.colors
+    local tone = site=="center" and hex("dd4143") or hex("2276b6")
+    for j=0,4 do R(x-4+j,y+6+j,9-2*j,1,c.outline) end
+    for j=0,3 do R(x-3+j,y+6+j,7-2*j,1,WHITE) end
+    RR(x-8,y-8,17,16,5,c.outline)
+    RR(x-7,y-7,15,14,4,WHITE)
+    RR(x-6,y-6,13,12,3,tone)
+    if site=="center" then
+      R(x-4,y-2,9,3,WHITE); R(x-1,y-5,3,9,WHITE)
+    else
+      R(x-4,y-2,9,1,WHITE); R(x-3,y-1,7,4,WHITE)
+      for j=-2,2,2 do R(x+j,y-1,1,3,tone) end
+      R(x-2,y-4,1,2,WHITE); R(x+2,y-4,1,2,WHITE)
+    end
+  end
+
+  local function place(self,model)
+    local c,paper = self.colors,self.tok.paper
+    local walk=model.walk
+    local label = self:fitPartyInfo(walk and walk.title or model.route or translate("UNKNOWN AREA"),146)
+    local w = self:partyInfoWidth(label)+29
+    RR(5,29,w,18,4,c.outline); RR(6,30,w-2,15,3,paper)
+    local tone = hex("de514b")
+    for j=0,3 do R(12+j,39+j,7-2*j,1,tone) end
+    CIRC(11,32,9,tone); CIRC(14,35,3,paper)
+    self:withoutShadow(self.partyInfoCentered,self,label,23,29,w-24,17,c.ink,0)
+    model.placeRight = w+5
+    if model.period and not (walk and walk.title) then
+      model.placeRight = w+26
+      RR(w+8,29,18,18,4,c.outline); RR(w+9,30,16,15,3,paper)
+      self:v4PeriodIcon(model.period,w+13,34)
+    end
+    local active=walk and walk.focus~=nil
+    if active or not model.mapFull then
+      local press=self:beginPress(212,28,23,23,true)
+      RR(213,29,21,22,6,c.outline); RR(214,30,19,19,5,paper)
+      CIRC(217,33,13,c.ink); CIRC(218,34,11,paper); CIRC(221,37,5,c.ink)
+      for i=-1,1,2 do R(223,39+i*7-1,1,3,c.ink); R(223+i*7-1,39,3,1,c.ink) end
+      self:endPress(press)
+    end
+  end
+
+  -- The native bake can have very bright GBC whites and greens. Tone
+  -- only the Explorer copy, keeping the player and controls full contrast.
+  local inkShaders = {}
+  local function mapInk(self,model)
+    if not model.mapSnapshot or not model.overview.drawTerrain or model.overview.cave then return end
+    local night = not not self.dark
+    if inkShaders[night]==nil then
+      local ok,shader=pcall(ui.graphics.newShader,(night and "#define NIGHT\n" or "")..[[
+        vec4 effect(vec4 tint,Image tex,vec2 uv,vec2 screen) {
+          vec4 src=Texel(tex,uv);
+          vec3 c=src.rgb;
+          vec3 v=c;
+          if (c.r>.88 && c.g>.86 && c.b>.73) v=vec3(.99,.94,.79);
+          else if (c.g>.80 && c.r<.75 && c.b<.50) v=vec3(.36,.72,.44);
+          else if (c.b>.84 && c.b>c.r+.28 && c.b>c.g+.18) v=vec3(.26,.57,.76);
+          else if (c.r>.9 && c.b>.48 && c.g<.80) v=vec3(.97,.78,.57);
+          else if (c.g>.64 && c.r>.66 && c.b<.4) v=vec3(.87,.49,.25);
+          else v=mix(vec3(.13,.28,.31),c,.76);
+          #ifdef NIGHT
+          v=mix(vec3(.025,.065,.17),vec3(.45,.60,.77),v*v);
+          #endif
+          return vec4(v*src.a,src.a)*tint;
+        }
+      ]])
+      inkShaders[night]=ok and shader or false
+    end
+    return inkShaders[night] or nil
+  end
+  -- Magnify the already painted map. Never request hidden terrain or
+  -- redraw the world just to move the reticle.
+  local function drawAim(self,model,layout)
+    local walk = model.walk
+    local aim = walk and walk.aim
+    local route = aim or walk and walk.preview
+    if not route or model.overview.cave then return end
+    local c, paper, G = self.colors, self.tok.paper, ui.graphics
+    local x,y = aim and (aim.left and 7 or 155) or 81, 146
+    local canvas = model.mapSnapshot and model.mapSnapshot.canvas
+    if aim and aim.x and canvas then
+      local mx,my = mapFrame(model)
+      local scale = 24/layout.tileSize
+      local ox = (layout.left-mx+(aim.x+.5)*layout.tileSize)*scale
+      local oy = (layout.top-my+(aim.y+.5)*layout.tileSize)*scale
+      RR(x,y-76,78,94,5,c.outline)
+      RR(x+1,y-75,76,91,4,paper)
+      G.push("all")
+      G.setScissor(x+3,y-73,72,72)
+      G.setBlendMode("alpha","premultiplied")
+      G.setColor(1,1,1,1)
+      local ink = mapInk(self,model)
+      if ink then G.setShader(ink) end
+      G.draw(canvas,floor(x+39-ox+.5),floor(y-37-oy+.5),0,scale,scale)
+      G.pop()
+      for _,dx in ipairs({-1,1}) do
+        for _,dy in ipairs({-1,1}) do
+          local sx,sy = x+39+dx*11, y-37+dy*11
+          local tint = route.node and WHITE or hex("e34b42")
+          R(sx-(dx>0 and 7 or 2),sy-2,9,4,c.outline)
+          R(sx-2,sy-(dy>0 and 7 or 2),4,9,c.outline)
+          R(sx-(dx>0 and 6 or 1),sy-1,7,2,tint)
+          R(sx-1,sy-(dy>0 and 6 or 1),2,7,tint)
+        end
+      end
+    else
+      RR(x,y-1,78,19,4,c.outline)
+      RR(x+1,y,76,16,3,paper)
+    end
+    local text = route.count and (ui.format and ui.format("%d STEPS",route.count)
+      or route.count.." "..translate("STEPS")) or "--"
+    self:withoutShadow(self.partyInfoCentered,self,self:fitPartyInfo(text,72),x,y,78,16,c.ink,0)
+  end
+
   local baseMap = H.explorerMap
   function H:explorerMap(model, retained)
     if not OWN then return baseMap(self, model, retained) end
-    local colors = self.colors
-    local x, y, w, h = mapFrame(model)
+    local colors,G = self.colors,ui.graphics
+    local x,y,w,h = mapFrame(model)
     local focus = focusOf(model)
-    local layout = self:mapOverview(model.overview, x, y, w, h, {
-      walk = model.walk,
-      retainFrame = retained, snapshot = model.mapSnapshot, cacheKey = model.mapCacheKey,
-      image = model.image, player = model.player, markers = model.markers, focus = focus,
-      selected = model.selectedMarker, drawPlayer = model.drawPlayer,
-      drawTrainer = model.drawTrainer, full = model.mapFull, zoom = model.mapZoom,
+    local layout = self:mapOverview(model.overview,x,y,w,h,{
+      walk=model.walk, cellSize=cellSize(model), borderless=true, mapInk=mapInk(self,model),
+      retainFrame=retained,snapshot=model.mapSnapshot,cacheKey=model.mapCacheKey,
+      image=model.image,player=model.player,markers=model.markers,focus=focus,
+      selected=model.selectedMarker,drawTrainer=model.drawTrainer,
+      drawPlayer=model.drawPlayer and function(player,cx,feet,size)
+        local cy=floor(feet-size/2+.5)
+        CIRC(cx-12,cy-12,25,colors.outline)
+        CIRC(cx-11,cy-11,23,WHITE)
+        CIRC(cx-9,cy-9,19,hex("78dac6"))
+        model.drawPlayer(player,cx,cy+8,16)
+      end,
     })
-    model.walkLayout = layout
-    if model.canScan and model.player and focus == model.player and layout then
-      local G = ui.graphics
-      local px = layout.left + (model.player.x + 0.5) * layout.tileSize
-      local py = layout.top + (model.player.y + 0.5) * layout.tileSize
-      local cue = max(6, floor(layout.tileSize * 0.75))
-      G.setScissor(layout.innerX, layout.innerY, layout.innerW, layout.innerH)
-      K.setc(colors.greenLight)
-      G.circle("line", px, py, cue)
-      if model.scanProgress and model.scanProgress < 1 then
-        G.circle("line", px, py, max(cue + 2, layout.tileSize * math.sqrt(41) * model.scanProgress))
-      elseif model.scanHint then
-        local label = translate("SCAN")
-        local lw = max(24, self:partyInfoWidth(label) + 8)
-        local left = max(layout.innerX + 2, min(layout.innerX + layout.innerW - lw - 2, floor(px - lw / 2)))
-        local top = max(layout.innerY + 2, floor(py - cue - 13))
-        self:v4Pill(label, left, top, cg(self) and self.tok.acc.M or colors.green, { w = lw, raw = true })
-        R(floor(px) - 1, top + 11, 3, 2, colors.outline)
+    model.walkLayout=layout
+    if not layout then return end
+    G.setScissor(layout.innerX,layout.innerY,layout.innerW,layout.innerH)
+    local px,py
+    if model.player then px,py=markerPoint(layout,model.player) end
+    if model.mapFull and not model.overview.cave then
+      for _,site in ipairs(model.sites or {}) do
+        local sx,sy=markerPoint(layout,site)
+        if not px or math.abs(px-sx)>19 or math.abs(py-sy+11)>20 then pin(self,sx,sy-11,site.kind) end
       end
-      G.setScissor()
     end
+    if px and model.canScan and focus==model.player then
+      if model.scanProgress and model.scanProgress<1 then
+        K.setc(colors.greenLight)
+        G.circle("line",px,py,max(13,layout.tileSize*math.sqrt(41)*model.scanProgress))
+      elseif model.scanHint and not (model.walk and model.walk.node) then
+        local label=translate("SCAN")
+        local lw=max(24,self:partyInfoWidth(label)+8)
+        local left=max(2,min(238-lw,floor(px-lw/2)))
+        local top=py<72 and py+14 or py-26
+        self:v4Pill(label,left,top,cg(self) and self.tok.acc.M or colors.green,{w=lw,raw=true})
+      end
+    end
+    if model.walk and model.walk.focus and model.walk.focus.kind and not model.overview.cave then
+      local sx,sy=markerPoint(layout,model.walk.focus)
+      RING(sx-10,sy-10,21,2,colors.outline)
+      RING(sx-9,sy-9,19,1,WHITE)
+    end
+    G.setScissor()
+    place(self,model)
+    drawAim(self,model,layout)
   end
 
   local baseMotion = H.explorerMotionKey
@@ -623,7 +489,7 @@ return function(H, ui, K)
   end
 
   ---------------------------------------------------------------------------
-  -- Detail card for items / trainers / fruit (map 54..94, card 97..210)
+  -- Detail card for items / trainers / fruit (map 24..95, card 97..210)
   ---------------------------------------------------------------------------
   local HIDDEN_G = { "..#..", ".#.#.", "#.#.#", ".#.#.", "..#.." }
   -- Compass chip: which way and how many steps from the player.
@@ -702,55 +568,151 @@ return function(H, ui, K)
   ---------------------------------------------------------------------------
   -- Explorer page
   ---------------------------------------------------------------------------
+  local sections = { "wild", "trainers", "items" }
+  local symbols = { "party", "trainer", "bag" }
+  local function enabled(model, i)
+    if i == 1 then return model.guideEnabled ~= false end
+    return model.areaEnabled ~= false
+  end
+  local function palette(self, i)
+    local accent = self.dark and ({ "64dfaa", "80caff", "ffac86" })[i]
+      or ({ "20795c", "386cba", "b24830" })[i]
+    local soft = self.dark and ({ "224a4c", "223e65", "583c41" })[i]
+      or ({ "d5f4dd", "dcefff", "ffe4cc" })[i]
+    return hex(accent), hex(soft)
+  end
+  local function label(self, text, x, y, w, h, color)
+    self:withoutShadow(self.partyInfoCentered, self, self:fitPartyInfo(text, w), x,y,w,h,color,0)
+  end
+  local function tray(self, model)
+    local full, c, paper = model.mapFull, self.colors, self.tok.paper
+    local top = full and MAP_BOTTOM or TAB_Y-5
+    local y, h = top+5, full and 36 or TAB_H
+    local rail = hex(self.dark and "102638" or cg(self) and "273b50" or "285658")
+    R(0,top,240,216-top,rail)
+    R(0,top,240,1,c.outline)
+    R(0,top+1,240,1,mix(rail,WHITE,.22))
+    if not full then R(0,y+h,240,216-y-h,paper) end
+    local counts = { model.wildText, model.trainersText, model.itemsText }
+    for i,view in ipairs(sections) do
+      local x,w = tabRect(i)
+      local on = not full and view == model.view
+      local active = enabled(model,i)
+      local pressed = self:beginPress(x,y,w,h,active and not on)
+      local accent,soft = palette(self,i)
+      local frame = cg(self) and CH or RR
+      frame(x,y,w,h+1,4,c.outline)
+      frame(x+1,y+1,w-2,h-2,3,(full or on) and paper or self.tok.paper2)
+      local name = translate(view:upper())
+      local count = active and tostring(counts[i] or "") or ""
+      if full then
+        frame(x+3,y+3,28,30,3,active and soft or self.tok.paper2)
+        self:v4Icon(symbols[i],x+5,y+6,not active)
+        local done,total = count:match("(%d+)%s*/%s*(%d+)")
+        local meter = total and tonumber(total)>0
+        local ty = y + (count=="" and 12 or meter and 3 or 6)
+        label(self,name,x+32,ty,40,12,active and c.ink or c.mutedInk)
+        if count~="" then label(self,count,x+32,ty+12,40,11,accent) end
+        if meter then
+          local fill = min(32,floor(32*tonumber(done)/tonumber(total)+.5))
+          R(x+36,y+28,32,3,mix(paper,accent,.24))
+          if fill>0 then R(x+36,y+28,fill,3,accent) end
+        end
+      else
+        if on then R(x+1,y+17,w-2,8,paper) end
+        local value = count~="" and name.." "..count or name
+        if self:partyInfoWidth(value)>w-6 then value=name end
+        label(self,value,x+3,y,w-6,h,on and accent or active and c.ink or c.mutedInk)
+      end
+      self:endPress(pressed)
+    end
+  end
+
+  local function rowRect(model,i)
+    local wild = model.view=="wild"
+    local w = wild and 60 or 80
+    local count = min(#model.rows,wild and 4 or 3)
+    local top = (wild or model.pages>1 or model.itemProgress and model.view=="items"
+      and (model.itemProgress.optional or 0)>0) and 157 or 144
+    return (240-count*w)/2+(i-1)*w, top, w, 216-top
+  end
+  local function entry(self,model,row,i)
+    local x,y,w,h = rowRect(model,i)
+    local c, kind = self.colors, model.view
+    local wild, trainers = kind=="wild", kind=="trainers"
+    local accent, soft = palette(self,wild and 1 or trainers and 2 or 3)
+    local cx = x+w/2
+    if i>1 then R(x,y+1,1,h-7,self.tok.line) end
+    local pressed = self:beginPress(x+1,y,w-2,h-2,true)
+    CIRC(cx-15,y,30,soft)
+    if wild then
+      if model.drawPokemon then model.drawPokemon(row,cx-14,y+1,28,not row.caught and not row.gift) end
+      if row.caught then self:v4MiniBall(cx+10,y+1,"ok") end
+      label(self,row.isEgg and translate("EGG") or row.name or "???",x+2,y+30,w-4,12,c.ink)
+      local best = row.best or {}
+      if row.gift or best.blocked then
+        local key = not row.gift and "TOOL" or row.trade and "TRADE" or row.loan and "LOAN"
+          or (row.cost or row.coinCost) and "OFFER" or "GIFT"
+        label(self,translate(key),x+2,y+42,w-4,13,accent)
+      elseif model.encounterDetails~=false and best.minLevel then
+        local odds = tostring(best.chance or 0).."%"
+        local b = self:partyInfoWidth(odds)
+        local level = self:fitPartyInfo(self:levelText(best.minLevel,best.maxLevel),max(4,w-b-8))
+        local a = self:partyInfoWidth(level)
+        local left = floor(cx-(a+b+4)/2+.5)
+        label(self,level,left,y+42,a,13,c.mutedInk)
+        label(self,odds,left+a+4,y+42,b,13,best.current==false and c.mutedInk or accent)
+      end
+    else
+      if trainers then
+        if model.drawActor then model.drawActor(row,cx,y+15,1.5,false,24) end
+      else
+        self:v4ItemInSeat({icon=row.kind=="hidden" and "item" or row.icon or "item",
+          label=row.displayLabel or row.label},cx,y+15,24,c.amberLight)
+      end
+      local name = row.kind=="hidden" and not row.done and translate("HIDDEN") or row.displayLabel or row.label or ""
+      label(self,name,x+3,y+30,w-6,13,c.ink)
+      if row.done then accent,soft=palette(self,1) end
+      local top = y+(y==144 and 49 or 43)
+      RR(cx-33,top,66,13,4,soft)
+      label(self,translate(statusOf(row,kind)),cx-31,top,62,13,accent)
+    end
+    self:endPress(pressed)
+  end
+
   local baseExplorer = H.explorer
   function H:explorer(model)
     if not OWN then return baseExplorer(self, model) end
-    local colors, view, selected = self.colors, model.view, model.selected
-    self:v4RouteHeader(model)
-    if model.mapFull then zoomBar(self, model) end
+    local view = model.view
     self:explorerMap(model)
-    if model.mapFull then return end
-
-    -- details rise into place; lists cascade card by card (in-place only)
-    local G = ui.graphics
-    if selected then
-      local e = self:v4Enter("explorer_detail", tostring(view) .. ":" .. tostring(selected.key or selected.label or selected.species), 0.2)
-      local lift = e < 1 and floor((1 - K.easeOut(e)) * 12 + 0.5) or 0
-      if lift ~= 0 then G.push(); G.translate(0, lift) end
-      local drawn = self:v4ExplorerDetail(model, selected, view)
-      if lift ~= 0 then G.pop() end
-      if drawn then return end
-    end
-
-    -- list: tabs + panel + control strip + cards
-    panel(self)
-    tabs(self, model)
-    if view == "wild" then scopeSwitch(self, model) end
-    if view == "items" and model.itemProgress and model.itemProgress.optional > 0 then
-      local bonus = ui.format and ui.format("%d/%d BONUS", model.itemProgress.bonusDone, model.itemProgress.optional)
-        or (model.itemProgress.bonusDone .. "/" .. model.itemProgress.optional .. " " .. translate("BONUS"))
-      self:partyInfoCentered(self:fitPartyInfo(bonus, 130), MAP_X + 5, STRIP_Y, 130, STRIP_H, colors.mutedInk)
-    end
-    if model.pages > 1 then self:v4PageKeys(MAP_X + MAP_W - 5, STRIP_Y - 1, model.page, model.pages) end
-    local rows = model.rows or {}
-    if #rows == 0 then
-      local text = view == "wild" and (model.emptyHint or (model.wildScope == "ROUTE"
-        and "NO WILD ENCOUNTERS" or "NOTHING HERE NOW")) or "NOTHING HERE"
-      self:partyInfo(translate(text), MAP_X, 178, colors.mutedInk, MAP_W, "center")
+    if not model.mapFull and model.selected and self:v4ExplorerDetail(model, model.selected, view) then
+      if model.selectedMarker and not model.selected.remote and not model.overview.disabled
+          and not model.overview.cave and view~="wild" then
+        local pressed = self:beginPress(123,158,104,46,true)
+        self:v4Key(123,158,104,46)
+        self:v4Icon("map",163,162)
+        label(self,translate("MAP"),125,187,100,13,self.colors.ink)
+        self:endPress(pressed)
+      end
       return
     end
-    local enter = self:v4Enter("explorer_cards", table.concat({ tostring(view),
-      tostring(model.wildScope), tostring(model.page) }, ":"), 0.28)
-    for index, row in ipairs(rows) do
-      local pos = CARD_POS[index]
-      if pos then
-        local _, dy = self:v4Stagger(enter, index, 0.08, 6)
-        if dy ~= 0 then G.push(); G.translate(0, dy) end
-        if view == "wild" then encounterCard(self, row, pos[1], pos[2], model)
-        else listCard(self, row, pos[1], pos[2], model, view, statusColor) end
-        if dy ~= 0 then G.pop() end
-      end
+    tray(self,model)
+    if model.mapFull then return end
+    if view == "wild" then scopeSwitch(self, model) end
+    if view=="items" and model.itemProgress and (model.itemProgress.optional or 0)>0 then
+      local v = model.itemProgress
+      local bonus = ui.format and ui.format("%d/%d BONUS",v.bonusDone,v.optional)
+        or v.bonusDone.."/"..v.optional.." "..translate("BONUS")
+      label(self,bonus,12,STRIP_Y,130,STRIP_H,self.colors.mutedInk)
     end
+    if model.pages>1 then self:v4PageKeys(228,139,model.page,model.pages) end
+    if not model.rows or #model.rows==0 then
+      local text = view=="wild" and (model.emptyHint or (model.wildScope=="ROUTE"
+        and "NO WILD ENCOUNTERS" or "NOTHING HERE NOW")) or "NOTHING HERE"
+      label(self,translate(text),7,157,226,54,self.colors.mutedInk)
+      return
+    end
+    for i,row in ipairs(model.rows) do entry(self,model,row,i) end
   end
 
   -- Returns true when a detail view was drawn.
@@ -805,28 +767,39 @@ return function(H, ui, K)
   function H:explorerHit(x, y, model)
     if not OWN then return baseHit(self, x, y, model) end
     x, y = x * 1.5, y * 1.5
-    if not model.overview.disabled and x >= 202 and x < 233 and y >= HEADER_Y and y < HEADER_Y + HEADER_H then return "map_toggle" end
-    if model.mapFull and y >= 54 and y < 71 then
-      if x >= 11 and x < 29 and (model.mapZoom or 1) > 1 then return "zoom_out" end
-      if x >= 64 and x < 82 and (model.mapZoom or 1) < 3 then return "zoom_in" end
+    if (model.mapFull or not model.selected) and y >= (model.mapFull and MAP_BOTTOM or TAB_Y) and y < (model.mapFull and 216 or TAB_Y+TAB_H) then
+      for i,view in ipairs(sections) do
+        local tx,tw=tabRect(i)
+        local ty=model.mapFull and MAP_BOTTOM+5 or TAB_Y
+        if x>=tx and x<tx+tw and y>=ty and y<ty+(model.mapFull and 36 or TAB_H)
+            and enabled(model,i) and (model.mapFull or model.view~=view) then return view end
+      end
       return nil
     end
-    local mx, my, mw, mh = mapFrame(model)
-    local focus = focusOf(model)
-    if model.canScan and model.player and focus == model.player then
-      local layout = layoutOf(model)
-      if layout then
-        local px = layout.left + (model.player.x + 0.5) * layout.tileSize
-        local py = layout.top + (model.player.y + 0.5) * layout.tileSize
-        local radius = model.mapFull and max(5, layout.tileSize * 0.6) or max(12, layout.tileSize)
-        if (x - px) ^ 2 + (y - py) ^ 2 <= radius ^ 2 then return "player_scan" end
+    local mx,my,mw,mh=mapFrame(model)
+    if y>=my+2 and y<my+mh-2 then
+      if x>=212 and x<235 and y>=28 and y<51 and (not model.mapFull or model.walk and model.walk.focus) then
+        return "recenter"
       end
+      if y>=29 and y<47 and x>=5 and x<(model.placeRight or 0) then return "label" end
+      if model.overview.disabled then return nil end
+      local focus=focusOf(model)
+      local layout=model.walkLayout or layoutOf(model)
+      if layout and model.player and model.canScan and focus==model.player then
+        local px,py=markerPoint(layout,model.player)
+        if (x-px)^2+(y-py)^2<=12^2 then return "player_scan" end
+      end
+      local marker=self:mapMarkerAt(x,y,model.overview,{x=mx,y=my,w=mw,h=mh},{
+        player=model.player,focus=focus,markers=model.markers,full=true,cellSize=cellSize(model)})
+      if marker and model.markers[marker].kind~="warp" then return "marker",marker end
+      if not model.mapFull then return "map_toggle" end
+      return nil
     end
-    local marker = self:mapMarkerAt(x, y, model.overview, { x = mx, y = my, w = mw, h = mh }, {
-      player = model.player, focus = focus, markers = model.markers, full = model.mapFull, zoom = model.mapZoom })
-    if marker then return "marker", marker end
     if model.mapFull then return nil end
     if model.selected then
+      if model.selectedMarker and not model.selected.remote and not model.overview.disabled and not model.overview.cave
+          and (model.view=="trainers" or model.view=="items" or model.view=="fruit")
+          and x>=123 and x<227 and y>=158 and y<204 then return "show_target" end
       if not model.overview.disabled and model.view == "items" and model.selected.remote and not model.selected.outsideMap
           and model.selected.x ~= nil and model.selected.y ~= nil
           and x >= 123 and x < 227 and y >= 158 and y < 204 then return "locate" end
@@ -837,17 +810,7 @@ return function(H, ui, K)
       end
       return nil
     end
-    if y >= TAB_Y and y < TAB_Y + TAB_H then
-      for i, view in ipairs({ "wild", "trainers", "items" }) do
-        local tx, tw = tabRect(i)
-        if x >= tx and x < tx + tw then
-          if view ~= model.view then return view end
-          return nil
-        end
-      end
-      return nil
-    end
-    if y >= STRIP_Y - 2 and y < STRIP_Y + STRIP_H + 1 then
+    if (model.view=="wild" or model.pages>1) and y >= STRIP_Y - 2 and y < STRIP_Y + STRIP_H + 1 then
       if model.view == "wild" and x >= MAP_X + 5 and x < MAP_X + 83 then
         local route = x >= MAP_X + 45
         if route ~= (model.wildScope == "ROUTE") then return route and "wild_route" or "wild_here" end
@@ -860,17 +823,12 @@ return function(H, ui, K)
       end
       return nil
     end
-    for index, pos in ipairs(CARD_POS) do
-      if x >= pos[1] and x < pos[1] + CARD_W and y >= pos[2] - 1 and y < pos[2] + CARD_H + 1 then
-        if model.rows and model.rows[index] then return "row", index end
-      end
+    for index in ipairs(model.rows or {}) do
+      local sx,sy,sw,sh=rowRect(model,index)
+      if x>=sx+1 and x<sx+sw-1 and y>=sy and y<sy+sh-2 then return "row",index end
     end
-    return nil
   end
 
-  ---------------------------------------------------------------------------
-  -- Item radar: a Pokétch-style LCD with a rotating sweep.
-  ---------------------------------------------------------------------------
   function H:explorerRadar(model)
     local G, colors = ui.graphics, self.colors
     local pressed = self:beginPress(7, 32, 226, 178)

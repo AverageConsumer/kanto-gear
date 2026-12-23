@@ -25,8 +25,8 @@ return function(
     displayRuntime.mapRefresh.homeModel = nil
     displayRuntime.home.widgetCache = nil
     displayRuntime.explorer.selected, displayRuntime.explorer.page,
-      displayRuntime.explorer.data, displayRuntime.explorer.mapFull,
-      displayRuntime.explorer.mapZoom = nil, 1, nil, false, 1
+      displayRuntime.explorer.data, displayRuntime.explorer.mapFull = nil, 1, nil, true
+    displayRuntime.explorer.view = nil
   end
 
   displayRuntime.displayBridge = {}

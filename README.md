@@ -68,7 +68,7 @@ contest, Frontier and other native screens remain on the game screen.
 
 | App | What it does |
 | --- | --- |
-| **Explorer** | A detailed local map with three zoom levels, encounters, trainers, items and hidden finds. “Here” prioritizes catches you can make now; “All” helps plan the rest of the location. Trainer positions stay still for inspection while your player and camera keep moving. |
+| **Explorer** | A live local map with touch navigation. Open Wild, Trainers or Items below the map to see your progress. “Here” prioritizes catches you can make now. “All” helps plan the rest of the location. |
 | **Map** | Browse the region, inspect places and select an available Fly destination with a movable cursor and a separate confirmation button. |
 | **Party** | Check HP, status, experience, types, held items and moves. Inspect full partner summaries and give or take held items where the game supports them. |
 | **Bag** | Browse pockets, inspect items and use the actions available in the current context, including Use, Give and Toss. A recent-item shortcut stays available while you still own that item. |
@@ -98,17 +98,24 @@ tab; each shortcut respects the game's device and feature unlocks.
 
 ### Walking with one hand
 
-Expand the local map in Explorer and tap an open tile to walk there.
-Drag the zoomed map to look around. The dots show the remaining path.
+Explorer opens on the map. Tap an open tile to walk there, or tap the
+front of a marked shop or Pokémon Center to head for its entrance.
+Taps on blocked tiles can land on a nearby open tile. Drag the map to
+look around. The dots show the remaining path.
+Hold briefly on the map to preview the path and step count. Once the
+magnifier appears, slide to pick an exact tile and lift to go there.
+In dark caves you can only target visible tiles and the magnifier stays off.
 Tap another open tile to change destination mid-step. Tap your character
 or the same destination to stop after this step, or take over with the D-pad.
 To run, hold a destination for about half a second and lift your thumb.
-The first contact selects the tile. A short tap on another tile returns
+A short tap on another tile returns
 to walking. Running uses the game's B command, so the game or a compatible
 mod decides when running is available.
 Menus, battles and map changes cancel the walk. The map stays expanded
 when you enter a building. Tap item and trainer markers to inspect them
-as usual.
+as usual. In the field guide, tap the map to close the panel. The Map
+button in a local trainer or item detail previews a path to the target
+without moving your character. Tap the crosshair to return to your position.
 
 For precise control, start a drag on your character and hold in the direction
 you want to move. Drag farther to run, ease back to walk and lift to stop.
@@ -118,7 +125,7 @@ lift. A short tap still scans when you have the Itemfinder.
 
 Walking is local to the current map and follows normal encounters.
 Special terrain, moving obstacles and scripted sequences may interrupt a
-route. In dark caves, only visible tiles can be used to plan a path.
+route.
 
 ### Notifications
 

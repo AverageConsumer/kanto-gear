@@ -38,6 +38,14 @@ for _, skin in ipairs({ "pokegear", "cgear" }) do
   for _, dark in ipairs({ false, true }) do
     theme:setVariant(dark)
     local function hit(x, y) return theme:explorerHit(x / 1.5, y / 1.5, model) end
+    model.mapFull = true
+    T.eq(hit(40,190), "wild", "map opens wild encounters")
+    T.eq(hit(120,190), "trainers", "map opens trainer progress")
+    T.eq(hit(200,190), "items", "map opens item progress")
+    model.areaEnabled = false
+    T.eq(hit(200,190), nil, "disabled area guide stays inert")
+    model.mapFull, model.areaEnabled = false, true
+    T.eq(hit(223,39), "recenter", "one tap returns to the player")
     T.eq(hit(70, 146), "wild_route", "HERE / ALL switch changes scope in the sandbox")
     T.eq(hit(120, 128), "trainers", "Trainers folder uses the new map frame")
     T.eq(hit(210, 128), "items", "Items folder uses the new map frame")
@@ -79,10 +87,10 @@ for _, skin in ipairs({ "pokegear", "cgear" }) do
     theme.explorerMap = function() end -- Only the portrait cards are under test.
     theme:explorer(trainers)
     theme.explorerMap = drawMap
-    T.eq(portraits[1][1], 23, "trainer list portrait uses the circle's horizontal center")
-    T.eq(portraits[1][2], 170, "trainer list portrait uses the circle's vertical center")
+    T.eq(portraits[1][1], 120, "single trainer stays centered on the sheet")
+    T.eq(portraits[1][2], 159, "trainer list portrait uses the circle's vertical center")
     T.eq(portraits[1][4], false, "list portraits use center anchoring")
-    T.eq(portraits[1][5], 20, "list portraits fit the circle's inner diameter")
+    T.eq(portraits[1][5], 24, "list portraits fit the circle's inner diameter")
     theme:v4ExplorerDetail(trainers, trainers.rows[1], "trainers")
     T.eq(portraits[2][1], 36, "trainer detail portrait uses the circle's horizontal center")
     T.eq(portraits[2][2], 126, "trainer detail portrait uses the circle's vertical center")

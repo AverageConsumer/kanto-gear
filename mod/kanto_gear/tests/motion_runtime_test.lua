@@ -93,11 +93,11 @@ local cases = {
     display.achievements, "page", 56, 211 },
   { "stamp Pokemon", "ACHIEVEMENTS", function() display.achievements.view = "finds"; display.achievements.category = 4 end,
     display.achievements, "page", 56, 189 },
-  { "explorer default", "LOCAL", function() display.explorer.view = nil; display.explorer.selected = nil end,
-    display.explorer, "page", 156, 214 },
-  { "explorer explicit", "LOCAL", function() display.explorer.view = "wild"; display.explorer.selected = nil end,
-    display.explorer, "page", 156, 214 },
-  { "explorer details", "LOCAL", function() display.explorer.selected = "mon" end,
+  { "explorer items", "LOCAL", function() display.explorer.mapFull=false; display.explorer.view = "items"; display.explorer.selected = nil end,
+    display.explorer, "page", 156, 216 },
+  { "explorer explicit", "LOCAL", function() display.explorer.mapFull=false; display.explorer.view = "wild"; display.explorer.selected = nil end,
+    display.explorer, "page", 156, 216 },
+  { "explorer details", "LOCAL", function() display.explorer.mapFull=false; display.explorer.selected = "mon" end,
     display.explorer, "detailPage", 97, 210 },
   { "store apps", "STORE", function() display.home.storeView = "apps"; display.home.storeConfirm = nil end,
     display.home.storePages or {}, "apps", 58, 164 },
@@ -134,16 +134,17 @@ theme.explorerHit = function() return action end
 for _, view in ipairs({ false, "wild" }) do
   settle(function()
     page("LOCAL"); display.explorer.view = view or nil
+    display.explorer.mapFull = false
     display.explorer.selected = nil; display.explorer.page = 2
     display.explorer.filters.wildScope = "HERE"
   end)
   still("Here Now page 2 to Whole Route", function() action = "wild_route"; tap(80, 100) end)
   T.eq(display.explorer.page, 1, "real filter handler resets page")
-  flip("real Explorer pager", function() action = "next"; tap(80, 100) end, 1, 156, 214)
+  flip("real Explorer pager", function() action = "next"; tap(80, 100) end, 1, 156, 216)
   still("in-flight Whole Route to Here Now", function() action = "wild_here"; tap(80, 100) end)
-  flip("real Explorer reverse wrap", function() action = "prev"; tap(80, 100) end, -1, 156, 214)
+  flip("real Explorer reverse wrap", function() action = "prev"; tap(80, 100) end, -1, 156, 216)
   still("map expansion", function() action = "map_toggle"; tap(80, 100) end)
-  still("map collapse", function() action = "map_toggle"; tap(80, 100) end)
+  still("open drawer", function() action = "wild"; tap(80, 100) end)
 end
 display.explorerModel, theme.explorerHit = model, hit
 up(tap, "loadLocalMap", loadMap)

@@ -55,11 +55,7 @@ return function(
     session.mapId, session.pendingFly, session.pendingAction, session.fieldChoice, session.dirty =
       payload.mapId, nil, nil, nil, true
     displayRuntime.lastStepAt = nil
-    local explorer = displayRuntime.explorer
-    local expanded = session.page == "LOCAL" and explorer.mapFull
-    local zoom = explorer.mapZoom
     invalidateLocalMap()
-    if expanded then explorer.mapFull, explorer.mapZoom = true, zoom end
     displayRuntime.pokedex.data = nil
     session.guidePage, displayRuntime.guideDetail, session.areaPage = 1, nil, 1
     session.radarOpen = false
@@ -143,7 +139,7 @@ return function(
             or (displayRuntime.explorer.view == "items"
                 or displayRuntime.explorer.view == "trainers")
               and not assist("area")) then
-        displayRuntime.explorer.view, displayRuntime.explorer.selected = nil, nil
+        displayRuntime.explorer.view, displayRuntime.explorer.selected, displayRuntime.explorer.mapFull = nil, nil, true
       end
       if session.page == "LOCAL" and THEME.style ~= "hgss"
           and localMapMode(mod.options:get("local_map")) == "off" then

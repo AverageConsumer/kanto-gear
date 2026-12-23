@@ -316,9 +316,8 @@ return function(
     end
     if THEME.style == "hgss" and displayRuntime.home.activeApp
         and y < HEADER and x < 22
-        and not (session.page == "LOCAL" and (displayRuntime.explorer.selected
-          or displayRuntime.explorer.view
-          or displayRuntime.explorer.mapFull)) then
+        and not (session.page == "LOCAL" and (displayRuntime.explorer.locationPreview or not displayRuntime.explorer.mapFull)) then
+      if session.page == "LOCAL" then displayRuntime.stopWalk() end
       session.page, displayRuntime.home.activeApp, session.dirty = "HOME", nil, true
       return
     end
@@ -375,14 +374,18 @@ return function(
         return
       end
       if action == "wild" or action == "items" or action == "trainers" then
+        displayRuntime.stopWalk()
+        displayRuntime.explorer.mapFull = false
         displayRuntime.explorer.view = action
         displayRuntime.explorer.selected, displayRuntime.explorer.page,
           displayRuntime.explorer.detailPage = nil, 1, 1
-      elseif action == "map_toggle" then
+      elseif action == "map_toggle" or action == "recenter" or action == "show_target" then
         displayRuntime.stopWalk()
-        displayRuntime.explorer.mapFull = not displayRuntime.explorer.mapFull
-      elseif action == "zoom_out" or action == "zoom_in" then
-        displayRuntime.adjustExplorerZoom(action == "zoom_in" and 1 or -1)
+        local e = displayRuntime.explorer
+        e.mapFull, e.selected, e.view, e.page = true, nil, nil, 1
+        if action == "show_target" then
+          displayRuntime.focusTarget(model)
+        end
       elseif action == "next" or action == "prev" then
         local direction = action == "next" and 1 or -1
         displayRuntime.requestPageMotion(direction)
@@ -413,7 +416,7 @@ return function(
         displayRuntime.explorer.mapFull = false
       elseif model.mapFull and (not action or action == "marker" and model.markers[slot].kind == "warp") then
         if drag then
-          displayRuntime.walkTo({mapFull = true, walkLayout = drag.layout, overview = overview},
+          displayRuntime.walkTo(drag.target,
             drag.x, drag.y, displayRuntime.Home.longPress(love.timer.getTime() - down.at, 0, 0))
         elseif painted and painted.overview == overview and painted.mapZoom == model.mapZoom then
           displayRuntime.walkTo(painted, x * THEME.hgssScale, y * THEME.hgssScale)
@@ -550,6 +553,7 @@ return function(
     if view == "wild" then
       return y >= 140 and ((pages or 1) > 1 and "page" or "scope") or nil
     end
+    if (view == "items" or view == "trainers") and y >= 140 and (pages or 1) > 1 then return "page" end
   end
   assert(displayRuntime.explorerSwipeTarget("wild", false, 160, 1) == "scope"
       and displayRuntime.explorerSwipeTarget("wild", false, 160, 2) == "page"

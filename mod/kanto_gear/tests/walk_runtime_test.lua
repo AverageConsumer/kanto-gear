@@ -58,6 +58,26 @@ local function test(run, display, game)
   T.eq(Walk.cell(model.walkLayout,134,136,model.overview),6,"tile center")
   display.walkTo(model,102,136)
   T.eq(display.walk.node,nil,"unreachable wall is inert")
+  model.snap = true
+  local plan = display.walkTo(model,96,136,true,true)
+  T.check(plan.x==3 and plan.y==3 and plan.count==1 and not display.walk.node,"nearest free landing is a preview")
+  model.precise = true
+  T.check(not display.walkTo(model,96,136,true,true).node,"fine aiming never snaps across a wall")
+  model.precise,model.snap = nil,nil
+  model.sites = Walk.sites({warps={
+    {destMap="TEST_MART", x=4, y=2}, {destMap="TEST_POKECENTER_1F",x=9,y=7},
+    {destMap="RETURN", x=6, y=1}, {destMap="TEST_MART",destWarp=255,x=3,y=1}
+  }},function(name) return name end)
+  T.check(#model.sites==2 and model.sites[2].kind=="center","only fixed public entrances")
+  display.walkTo(model,120,88)
+  T.check(display.walk.tx==4 and display.walk.ty==2 and display.walk.title=="TEST_MART","facade routes to door")
+  display.stopWalk()
+  model.sites = nil
+  model.selectedMarker={kind="trainer",x=4,y=3}
+  display.focusTarget(model)
+  T.check(display.walk.preview.count==1 and not display.walk.node,"show on map stops before trainer without walking")
+  display.stopWalk()
+  T.check(not display.walk.preview,"recenter clears guide path")
   model.overview.cave = dofile(path .. "/core/cave.lua")
   display.walkTo(model,134,136)
   T.eq(display.walk.node,nil,"cannot plan through the dark")
@@ -219,6 +239,26 @@ local function test(run, display, game)
       touch(("%s,%d,%d"):format(action,px+dx,py+dy),240,216)
     end
     local edge = math.ceil(l.tileSize*2.5)
+    pointer("down",3*l.tileSize,0); now=now+.31
+    display.updateWalkAim(now)
+    T.check(display.walk.aim and display.walk.aim.x==5 and not display.walk.node,"hold previews without moving")
+    pointer("move",3*l.tileSize,l.tileSize)
+    T.check(display.walk.aim.y==4 and not display.walk.focus,"precision drag adjusts instead of panning")
+    pointer("up",3*l.tileSize,l.tileSize)
+    T.check(display.walk.tx==5 and display.walk.ty==4 and not display.walk.aim,"release commits corrected tile")
+    display.stopWalk()
+    pointer("down",3*l.tileSize,0); now=now+.5
+    display.updateWalkAim(now)
+    pointer("cancel",3*l.tileSize,0); tick()
+    T.check(not display.walk.aim and not display.walk.node and not game.input:isDown("b"),"cancel clears loupe and run")
+    begin(); tick()
+    touch("down,40,190",240,216)
+    touch("up,40,190",240,216)
+    T.check(not display.walk.node and display.explorer.view=="wild" and not display.explorer.mapFull,
+      "one tap opens the guide during a walk")
+    display.explorer.view,display.explorer.mapFull = nil,true
+    display.syncTouchGuard(); now=now+1
+    display.drawContents()
     pointer("down",edge+1,0); now=now+0.5
     pointer("move",edge-2,0); pointer("up",edge-2,0); tick()
     T.check(display.walk.tx == 5 and game.input:isDown("b"),"hold selects first tile across slight drift")

@@ -29,7 +29,7 @@ return function(T, run, display)
   run.loader.modOptions.kanto_gear.info_level = "spoiler"
   display.setPackageInstalled("explorer", true)
   display.openHomeApp("explorer")
-  display.explorer.view = "items"
+  display.explorer.view, display.explorer.mapFull = "items", false
   local overview = { mapId = city, width = 20, height = 20, rows = {}, markers = {} }
   for i = 1,20 do overview.rows[i] = string.rep(".",20) end
   local model = display.explorerModel(overview)

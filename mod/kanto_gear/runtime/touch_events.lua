@@ -87,7 +87,7 @@ return function(
   end
 
   -- Save the tile under the finger before the camera follows the next step.
-  -- A tap on the avatar, current goal or another control is still a stop.
+  -- The avatar and current goal stop travel. Let guide tabs open immediately.
   local function redirect(x, y, guard)
     local down = { epoch = guard.epoch, at = love.timer.getTime() }
     displayRuntime.beginMapDrag(down, x, y)
@@ -95,11 +95,14 @@ return function(
     if drag and not drag.onPlayer then
       local action, slot = THEME.hgss:explorerHit(x / THEME.hgssScale, y / THEME.hgssScale, model)
       if not action or action == "marker" and model.markers[slot].kind == "warp" then
-        down.redirect = { mapFull = true, walkLayout = drag.layout, overview = drag.overview }
+        down.redirect = drag.target
         return down
       end
     end
     displayRuntime.stopWalk()
+    if model and y >= 170 and THEME.hgss:explorerHit(x / THEME.hgssScale, y / THEME.hgssScale, model) then
+      return
+    end
     down.blockedUntilRelease = true
     return down
   end
@@ -158,7 +161,7 @@ return function(
       local mode, top = screenState()
       if displayRuntime.walk.node and mode == "active" then
         session.touchDown = redirect(mapX, mapY, guard)
-        return
+        if session.touchDown then return end
       end
       local speed = not (session.battle and currentBattleUIMode() == "info") and textTouch(top) == "speed"
       session.touchDown = { x = x, y = y,
@@ -188,6 +191,14 @@ return function(
       session.touchDown.homeHelp = displayRuntime.homeHelpActive()
       if mode == "active" and session.page == "LOCAL" then
         displayRuntime.beginMapDrag(session.touchDown, mapX, mapY)
+        local drag = session.touchDown.localMap
+        if drag then
+          local hit = THEME.hgss:explorerHit(mapX / THEME.hgssScale, mapY / THEME.hgssScale,
+            displayRuntime.explorer.renderModel)
+          if hit == "label" then session.touchDown.blockedUntilRelease = true
+          elseif hit == "recenter" then session.touchDown.localMap = nil
+          else drag.noAim = hit ~= nil end
+        end
       end
       if mode == "active" and not session.battle and session.page == "STORE" and THEME.style == "hgss"
           and displayRuntime.home.storeView == "apps" and not displayRuntime.home.storeConfirm
@@ -215,6 +226,7 @@ return function(
       if speed then holdTextSpeed(true) end
       session.dirty = true
     elseif (action == "move" or action == "moved") and x and session.touchDown then
+      if session.touchDown.localMap and displayRuntime.updateWalkAim(love.timer.getTime(), mapX, mapY) then return end
       if session.touchDown.redirect then
         local drag = session.touchDown.localMap
         if (mapX - drag.x)^2 + (mapY - drag.y)^2 >= 36 then displayRuntime.stopWalk() end
@@ -233,7 +245,9 @@ return function(
         session.dirty = true
       end
     elseif action == "cancel" then
-      if displayRuntime.walk.stick or session.touchDown and session.touchDown.redirect then displayRuntime.stopWalk() end
+      if displayRuntime.walk.stick or displayRuntime.walk.aim or session.touchDown and session.touchDown.redirect then
+        displayRuntime.stopWalk()
+      end
       session.textSpeedReleasePending = false
       holdTextSpeed(false)
       session.touchDown = nil
@@ -245,8 +259,8 @@ return function(
       local mode, top = screenState()
       if displayRuntime.walk.node and mode == "active" then
         local down = redirect(mapX, mapY, guard)
-        if down.redirect then displayRuntime.walkTo(down.redirect, mapX, mapY) end
-        return
+        if down and down.redirect then displayRuntime.walkTo(down.redirect, mapX, mapY) end
+        if down then return end
       end
       if not (session.battle and currentBattleUIMode() == "info") and textTouch(top) == "speed" then
         holdTextSpeed(true)
@@ -256,6 +270,7 @@ return function(
       end
     elseif action == "up" and x and session.touchDown then
       local down = session.touchDown
+      if displayRuntime.walk.aim then return displayRuntime.finishWalkAim(love.timer.getTime(), mapX, mapY) end
       if down.redirect then
         session.touchDown = nil
         local drag = down.localMap

@@ -3,6 +3,7 @@ return function(assist, compat, display, mod, screenState, session)
   local state = {}
   local buttons = {"up","down","left","right","a","b","start","select"}
   display.walk = state
+  display.walkSites = Walk.sites
 
   local function release()
     if state.token then mod.input:release(state.token); state.token = nil end
@@ -21,6 +22,11 @@ return function(assist, compat, display, mod, screenState, session)
 
   function display.stopWalk()
     release()
+    state.title, state.preview = nil, nil
+    if state.aim then
+      if session.touchDown then session.touchDown.blockedUntilRelease = true end
+      state.aim, session.dirty = nil, true
+    end
     runButton(nil, false)
     state.run = nil
     if state.stick then
@@ -49,6 +55,7 @@ return function(assist, compat, display, mod, screenState, session)
       and math.abs(l.left + (p.x + 0.5)*l.tileSize - x) <= math.max(6, l.tileSize/2)
       and math.abs(l.top + (p.y + 0.5)*l.tileSize - y) <= math.max(6, l.tileSize/2)
     down.localMap = { x = x, y = y, layout = l, overview = model.overview, onPlayer = onPlayer,
+      target = { mapFull=true, walkLayout=l, overview=model.overview, sites=model.sites, snap=model.snap },
       playerX = p and p.x, playerY = p and p.y, facing = p and p.facing }
   end
 
@@ -58,6 +65,7 @@ return function(assist, compat, display, mod, screenState, session)
     local dx, dy = x - drag.x, y - drag.y
     if not drag.moved and dx*dx + dy*dy < 36 then return false end
     drag.moved = true
+    state.preview = nil
     if drag.onPlayer then
       if down == session.touchDown and not down.blockedUntilRelease then
         state.stick, state.focus = down, nil
@@ -169,14 +177,41 @@ return function(assist, compat, display, mod, screenState, session)
     end
   end
 
-  function display.walkTo(model, x, y, run)
+  local function preview(node, x, y)
+    local step, count = node, 0
+    while step and step.next do
+      step, count = step.next, count + 1
+    end
+    return {node=node, x=x, y=y, count=node and count}
+  end
+
+  -- A guide pin is information, never an instruction to start walking.
+  function display.focusTarget(model)
+    local pin, o = model.selectedMarker, model.overview
+    if not pin or o.cave or o.mapId ~= session.mapId then return end
+    state.focus = pin
+    local world, p = available(display.sourceGame, true)
+    if not p or p.moving or p.biking or not idle(world) then return end
+    if math.abs(p.cellX-pin.x)+math.abs(p.cellY-pin.y)==1 then
+      state.preview = preview({x=p.cellX, y=p.cellY}, p.cellX, p.cellY)
+      return
+    end
+    local enter = terrain(world, p)
+    local node, x, y = Walk.plan(p.cellX, p.cellY, pin.x, pin.y, o.width, o.height,
+      function(fx, fy, cx, cy, dir)
+        return (cx ~= pin.x or cy ~= pin.y) and enter(fx, fy, cx, cy, dir)
+      end, {x=pin.x, y=pin.y, adjacent=true})
+    if node then state.preview = preview(node, x, y) end
+  end
+
+  function display.walkTo(model, x, y, run, planning)
     local old, actor, oldWorld, oldGame = state.node, state.player, state.world, state.game
     local oldX, oldY = state.tx, state.ty
-    if old then display.stopWalk() end
+    if old and not planning then display.stopWalk() end
     local overview, game = model.overview, display.sourceGame
     if not model.mapFull or overview.mapId ~= session.mapId then return end
-    local tx, ty = Walk.cell(model.walkLayout, x, y, overview)
-    if not tx or (not run and tx == oldX and ty == oldY) then return end
+    local tx, ty, site, nearby = Walk.destination(model, x, y)
+    if not tx or (not planning and not run and tx == oldX and ty == oldY) then return end
     local world, p = available(game, true)
     if not p or p.biking or (old and (actor ~= p or oldWorld ~= world or oldGame ~= game)) then return end
     local sx, sy = p.cellX, p.cellY
@@ -196,19 +231,55 @@ return function(assist, compat, display, mod, screenState, session)
           layout.top + (cy + 0.5) * layout.tileSize) and check(fx, fy, cx, cy, dir)
       end
     end
-    local node = Walk.plan(sx, sy, tx, ty, overview.width, overview.height, enter)
-    if not node then return end
+    local node, endX, endY = Walk.plan(sx, sy, tx, ty, overview.width, overview.height, enter, nearby)
+    if planning then return preview(node, endX or tx, endY or ty) end
+    if not node or (not run and endX==oldX and endY==oldY) then return end
     if p.moving then node = { x = old.x, y = old.y, next = node } end
-    state.focus = nil
+    state.focus, state.preview = nil, nil
     state.run = run
-    state.tx, state.ty = tx, ty
+    state.tx, state.ty, state.title = endX, endY, site and site.label
     state.node, state.game, state.world, state.player = node, game, world, p
     state.mapId, state.enter, state.wait = session.mapId, enter, 0
     session.dirty = true
   end
 
+  -- Lock the gesture before panning starts. Keep the camera from touch-down
+  -- and only search again when the finger crosses into another cell.
+  function display.updateWalkAim(now, x, y)
+    local down = session.touchDown
+    local drag = down and down.localMap
+    if not drag or drag.moved or drag.noAim or drag.onPlayer or drag.overview.cave
+        or not down.at or now-down.at < 0.30 or down.blockedUntilRelease then return false end
+    if session.localMap ~= drag.overview or not display.touchGuard:allow(now, down.epoch) then
+      if state.aim then display.stopWalk() end
+      return false
+    end
+    local target = drag.target
+    if not x and state.aim then return true end
+    if x and (x-drag.x)^2+(y-drag.y)^2 >= 36 then target.precise = true end
+    if not target.precise then x, y = drag.x, drag.y end
+    local cx, cy = Walk.cell(drag.layout, x, y, drag.overview)
+    local aim = state.aim
+    if aim and aim.cx == cx and aim.cy == cy and aim.precise == target.precise then return true end
+    aim = cx and display.walkTo(target, x, y, true, true) or {}
+    aim.cx, aim.cy, aim.precise = cx, cy, target.precise
+    aim.px, aim.py, aim.left = x, y, x >= 120
+    state.aim, session.dirty = aim, true
+    return true
+  end
+
+  function display.finishWalkAim(now, x, y)
+    local down = session.touchDown
+    display.updateWalkAim(now, x, y)
+    local aim = state.aim
+    state.aim, session.touchDown, session.dirty = nil, nil, true
+    if aim and aim.node and not down.blockedUntilRelease then
+      display.walkTo(down.localMap.target, aim.px, aim.py, display.Home.longPress(now-down.at, 0, 0))
+    elseif down.redirect then display.stopWalk() end
+  end
+
   mod.events:on("world.stepped", function()
-    if state.focus then display.stopWalk() end
+    if state.focus or state.aim then display.stopWalk() end
   end)
 
   function display.stepWalk(game)

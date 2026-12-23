@@ -61,7 +61,7 @@ return function(
   end
   do local initial = {
     explorer = {
-      page = 1, mapFull = false, mapZoom = 1,
+      page = 1, mapFull = true, mapZoom = 1,
       filters = { wildScope = "HERE" },
       scanRevealed = {},
     },
@@ -100,17 +100,6 @@ return function(
       and displayRuntime.pcStateKey({ message = { page = 1 } })
         ~= displayRuntime.pcStateKey({ message = { page = 2 } }),
     "PC redraw key follows every native cursor")
-  function displayRuntime.adjustExplorerZoom(direction)
-    local explorer = displayRuntime.explorer
-    local current = math.max(1, math.min(3, explorer.mapZoom or 1))
-    explorer.mapZoom = math.max(1, math.min(3, current + direction))
-    return explorer.mapZoom ~= current
-  end
-  assert(not displayRuntime.adjustExplorerZoom(-1)
-      and displayRuntime.adjustExplorerZoom(1)
-      and displayRuntime.explorer.mapZoom == 2,
-    "Explorer fullscreen zoom clamps and advances")
-  displayRuntime.explorer.mapZoom = 1
   displayRuntime.autoBattle = {}
   function displayRuntime.gearPrimary()
     if THEME.displayModeOverride then return false end

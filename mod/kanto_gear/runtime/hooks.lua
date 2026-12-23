@@ -694,6 +694,7 @@ return function(
     displayRuntime.perf:call("notes_flush", displayRuntime.notes.flush, displayRuntime.notes)
     if displayRuntime.notes:takeChanged() then session.dirty = true end
     displayRuntime.updateHomeLongPress(now)
+    if session.touchDown and session.touchDown.localMap then displayRuntime.updateWalkAim(now) end
     -- Installed Stamps prepares in short, throttled slices during normal play.
     -- Menus, battles and loading retain priority over album preparation.
     local stamps = displayRuntime.achievements

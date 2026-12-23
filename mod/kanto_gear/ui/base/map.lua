@@ -69,6 +69,7 @@ return function(H, ui, draw)
   end
 
   local function mapTileSize(baseWidth, baseHeight, innerW, innerH, opts)
+    if opts.cellSize then return opts.cellSize end
     if not opts.full then return 8 end
     local zoom = math.max(1, math.min(3, tonumber(opts.zoom) or 1))
     local fit = math.min(innerW / baseWidth, innerH / baseHeight)
@@ -165,8 +166,9 @@ return function(H, ui, draw)
   -- The camera can move without rebaking the terrain. Draw the remaining
   -- steps over that cached layer, below the player and inside its clip.
   local function trail(layout, walk, colors)
-    if not walk or not walk.node then return end
-    local step = walk.node.next
+    local route = walk and (walk.aim or walk.preview or walk)
+    if not route or not route.node then return end
+    local step = route.node.next
     local size = layout.tileSize
     while step do
       local w = step.next and (size >= 9 and 4 or 3) or 8
@@ -230,7 +232,9 @@ return function(H, ui, draw)
       end
       G.setBlendMode("alpha", "premultiplied")
       color({ 1, 1, 1, 1 })
+      if opts.mapInk then G.setShader(opts.mapInk) end
       G.draw(snapshot.canvas, x, y)
+      if opts.mapInk then G.setShader() end
       local player = opts.player
       if opts.drawPlayer and player and player.x ~= nil and player.y ~= nil then
         G.setBlendMode("alpha")
@@ -249,7 +253,7 @@ return function(H, ui, draw)
       G.pop()
       return layout
     end
-    if not opts.retainFrame then self:panel(x, y, w, h, false) end
+    if not opts.retainFrame and not opts.borderless then self:panel(x, y, w, h, false) end
     local layout = mapLayout(overview, x, y, w, h, opts)
     if not layout then return nil end
     local rows, width, height, density = layout.rows, layout.width,
