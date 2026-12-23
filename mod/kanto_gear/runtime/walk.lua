@@ -10,6 +10,10 @@ return function(assist, compat, display, mod, screenState, session)
 
   function display.stopWalk()
     release()
+    if state.stick then
+      state.stick.blockedUntilRelease = true
+      state.stick = nil
+    end
     if state.focus then state.focus, session.dirty = nil, true end
     if state.node then
       state.node, state.player, state.world, state.game, state.enter = nil, nil, nil, nil, nil
@@ -20,11 +24,15 @@ return function(assist, compat, display, mod, screenState, session)
   function display.beginMapDrag(down, x, y)
     local model = display.explorer.renderModel
     if session.page ~= "LOCAL" or not display.explorer.mapFull or not model or not model.mapFull
-        or model.overview.cave
         or display.explorer.locationPreview or display.nativeHandoff or session.battle
         or session.radarOpen or session.pendingAction or session.fieldChoice or session.moveInfo
         or not Walk.cell(model.walkLayout, x, y, model.overview) then return end
-    down.localMap = { x = x, y = y, layout = model.walkLayout, overview = model.overview }
+    local l, p = model.walkLayout, model.player
+    local onPlayer = p and p.x and p.y
+      and math.abs(l.left + (p.x + 0.5)*l.tileSize - x) <= math.max(6, l.tileSize/2)
+      and math.abs(l.top + (p.y + 0.5)*l.tileSize - y) <= math.max(6, l.tileSize/2)
+    down.localMap = { x = x, y = y, layout = l, overview = model.overview, onPlayer = onPlayer,
+      playerX = p and p.x, playerY = p and p.y, facing = p and p.facing }
   end
 
   function display.dragLocalMap(down, x, y)
@@ -33,6 +41,19 @@ return function(assist, compat, display, mod, screenState, session)
     local dx, dy = x - drag.x, y - drag.y
     if not drag.moved and dx*dx + dy*dy < 36 then return false end
     drag.moved = true
+    if drag.onPlayer then
+      if down == session.touchDown and not down.blockedUntilRelease then
+        state.stick, state.focus = down, nil
+        if dx*dx + dy*dy < 64 then
+          drag.dir = nil
+        elseif math.abs(dx) > math.abs(dy) then
+          drag.dir = dx < 0 and "left" or "right"
+        else
+          drag.dir = dy < 0 and "up" or "down"
+        end
+      end
+      return true
+    end
     local layout = drag.layout
     if layout.tileSize * drag.overview.width <= layout.innerW
         and layout.tileSize * drag.overview.height <= layout.innerH then return true end
@@ -66,7 +87,7 @@ return function(assist, compat, display, mod, screenState, session)
     if not p or p.inputLocked or not p.cellX or not p.cellY then return end
     if display.gen3 then
       if not display.gen3Field or game.phase ~= "field" or game.session ~= display.gen3.session
-          or game.session.map ~= session.mapId or p.biking or p.boulderPush then return end
+          or not game.session or game.session.map ~= session.mapId or p.boulderPush then return end
     elseif world.engaging or world.spinnerSliding or world.transitioning
         or world.runner and world.runner.isRunning and world.runner:isRunning()
         or #(world.scriptMoves or {}) > 0 then return end
@@ -127,7 +148,7 @@ return function(assist, compat, display, mod, screenState, session)
     local tx, ty = Walk.cell(model.walkLayout, x, y, overview)
     if not tx then return end
     local world, p = available(game)
-    if not p or p.moving or not idle(world) then return end
+    if not p or p.moving or p.biking or not idle(world) then return end
     local enter = terrain(world, p, tx, ty)
     if overview.cave then
       local cave, layout, player = overview.cave, model.walkLayout, { x = p.cellX, y = p.cellY }
@@ -151,10 +172,20 @@ return function(assist, compat, display, mod, screenState, session)
   end)
 
   function display.stepWalk(game)
-    if not state.node then return end
+    if not state.node and not state.stick then return end
     -- Drop only our own button before looking for overlapping physical input.
     release()
     local world, p = available(game)
+    if state.stick then
+      local down = state.stick
+      if not p or session.touchDown ~= down or down.blockedUntilRelease
+          or down.localMap.overview ~= session.localMap
+          or not display.touchGuard:allow(love.timer.getTime(), down.epoch)
+          or not p.moving and not idle(world) then return display.stopWalk() end
+      local dir = down.localMap.dir
+      if dir and not p.moving then state.token = mod.input:press(game, dir) end
+      return
+    end
     if game ~= state.game or world ~= state.world or p ~= state.player or session.mapId ~= state.mapId then
       return display.stopWalk()
     end
@@ -173,6 +204,21 @@ return function(assist, compat, display, mod, screenState, session)
         or not state.enter(node.x, node.y, dest.x, dest.y, dest.dir) then return display.stopWalk() end
     state.wait = state.wait + 1
     state.token = mod.input:press(game, dest.dir)
+  end
+
+  -- Hold on the player, then lift to interact once. Short taps still scan.
+  -- Revalidate on release so a dialog opening under the thumb never gets A.
+  function display.releasePlayer(down)
+    local drag = down.localMap
+    if not drag or not drag.onPlayer or drag.moved
+        or not display.Home.longPress(love.timer.getTime() - down.at, 0, 0) then return false end
+    local world, p = available(display.sourceGame)
+    if p and not p.moving and idle(world) and session.localMap == drag.overview
+        and p.cellX == drag.playerX and p.cellY == drag.playerY and p.facing == drag.facing then
+      display.touchGuard.pending = true
+      mod.input:tap(display.sourceGame, "a")
+    end
+    return true
   end
 
   for _, event in ipairs({"map.entered", "map.reloaded", "player.warped", "save.loading", "screen.pushed",

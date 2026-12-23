@@ -211,6 +211,7 @@ return function(
         session.dirty = true
       end
     elseif action == "cancel" then
+      if displayRuntime.walk.stick then displayRuntime.stopWalk() end
       session.textSpeedReleasePending = false
       holdTextSpeed(false)
       session.touchDown = nil
@@ -228,6 +229,11 @@ return function(
       end
     elseif action == "up" and x and session.touchDown then
       local down = session.touchDown
+      if displayRuntime.walk.stick then
+        displayRuntime.stopWalk()
+        session.touchDown, session.dirty = nil, true
+        return
+      end
       local dx, dy = x - down.x, y - down.y
       session.touchDown = nil
       session.dirty = true
@@ -237,6 +243,7 @@ return function(
         return
       end
       if down.localMap and displayRuntime.dragLocalMap(down, mapX, mapY) then return end
+      if down.localMap and displayRuntime.releasePlayer(down) then return end
       if down.storeView then
         displayRuntime.dragStoreScroll(down, mapY)
         return

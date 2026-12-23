@@ -105,6 +105,11 @@ Menus, battles and map changes cancel the walk. The map stays expanded
 when you enter a building. Tap item and trainer markers to inspect them
 as usual.
 
+For precise control, start a drag on your character and hold in the direction
+you want to move. Lift to stop. This also works for walking across map edges.
+To talk or inspect something in front of you, hold your character still and
+lift. A short tap still scans when you have the Itemfinder.
+
 Walking is local to the current map and follows normal encounters.
 Special terrain, moving obstacles and scripted sequences may interrupt a
 route. In dark caves, only visible tiles can be used to plan a path.

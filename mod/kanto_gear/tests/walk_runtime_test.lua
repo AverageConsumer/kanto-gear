@@ -143,6 +143,33 @@ local function test(run, display, game)
     now=now+1
     touch(("tap,%d,%d"):format(x,y),240,216)
     T.check(not display.walk.node and not game.input:isDown("right"),"tap again to stop")
+    now = now+1
+    display.drawContents()
+    l = display.explorer.renderModel.walkLayout
+    local px,py = l.left+2.5*l.tileSize,l.top+3.5*l.tileSize
+    local function pointer(action,dx,dy)
+      touch(("%s,%d,%d"):format(action,px+dx,py+dy),240,216)
+    end
+    pointer("down",0,0); pointer("move",18,0); tick()
+    T.check(display.walk.stick and game.input:isDown("right"),"dragging player steers")
+    pointer("move",0,-18); tick()
+    T.check(game.input:isDown("up") and not game.input:isDown("right"),"change direction")
+    pointer("move",0,0); tick()
+    T.check(not game.input:isDown("up"),"return to rest")
+    pointer("up",0,0); tick()
+    T.check(not display.walk.stick and not game.input:wasPressed("a"),"drag never interacts")
+    pointer("down",0,0); pointer("move",0,16); tick()
+    pointer("cancel",0,16); tick()
+    T.check(not display.walk.stick and not game.input:isDown("down"),"cancel releases direction")
+    pointer("down",0,0); now=now+1; p.cellX=3; pointer("up",0,0)
+    game.input:step()
+    T.check(not game.input:wasPressed("a"),"do not interact after player moved")
+    p.cellX=2
+    pointer("down",0,0); now=now+1; pointer("up",0,0)
+    game.input:step()
+    T.check(game.input:wasPressed("a") and not game.input:isDown("a"),"hold and lift interacts once")
+    game.input:step()
+    T.check(not game.input:wasPressed("a"),"no second confirm")
     run.loader.events:emit("map.entered",{game=game,mapId=id})
     T.check(display.explorer.mapFull and display.explorer.mapZoom==3,"map changes preserve walking view")
   end
