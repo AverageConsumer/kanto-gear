@@ -20,7 +20,8 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   local R=require("src.mods.Runtime")
   local rt=require("src.core.game3.runtime")
   local seen={}
-  R.wants=function(k) return k=="map.entered" or k=="script.started" or k=="screen.pushed" end
+  R.wants=function(k) return k=="map.entered" or k=="script.started" or k=="screen.pushed"
+    or k=="battle.started" or k=="battle.ended" end
   R.emit=function(k,d)
     if k=="map.entered" then seen[#seen+1]=d.mapId end
     if R.wants(k) then run.loader.events:emit(k,d) end
@@ -298,13 +299,33 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
     display.walkTo(model,45,105)
     T.check(display.walk.node and not display.walk.trip and not display.walk.message,
       "Explorer starts with no Travel controls or stale Surf warning")
+    local interrupted=false
     for i=1,2000 do
       now=now+1/60
       display.stepWalk(game)
       game.input:step()
       updateField()
-      if not display.walk.node then break end
+      if not interrupted and session.mapId=="EM_ROUTE124" and p.cellX==74 and not p.moving then
+        interrupted=true
+        F.lock("test-wipe")
+        display.stepWalk(game)
+        T.check(display.walk.paused and not game.input:isDown("left"),"wild wipe precedes battle.started")
+        local bridge=require("src.core.game3.battle_bridge")
+        T.check(bridge.startWild(rt._mod,game,{species=129,level=5},{fade=false}),"start a native wild encounter")
+        game.input:sourcePress("up","battle")
+        display.stepWalk(game)
+        game.input:sourceRelease("up","battle")
+        T.check(display.walk.paused and display.walk.paused.phase=="battle",
+          "battle input before the first snapshot leaves the route intact")
+        bridge.finishPending("run")
+        for frame=1,8 do display.stepWalk(game) end
+        T.check(display.walk.paused and display.walk.paused.phase=="return"
+          and not display.walk.node and not game.input:isDown("left"),"wait for the field to unlock")
+        F.unlock("test-wipe")
+      end
+      if not display.walk.node and not display.walk.paused then break end
     end
+    T.check(interrupted,"crossing includes an encounter after the map boundary")
     T.check(not display.walk.node and not game.input:isDown("left"),"Explorer stops after the crossing")
     T.check(session.mapId=="EM_ROUTE124" and p.surfing and p.cellX==64 and p.cellY==66,
       "exact offshore target uses both neighbor offsets")

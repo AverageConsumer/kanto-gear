@@ -147,13 +147,17 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     t.scope,t.used,t.bikeAttempt=nil,nil,nil
   end)
   mod.events:on("battle.started",function()
+    field.pauseForBattle(true)
     local t=walk.trip
     if t then reset(t); t.idle,t.scope,t.expected=0,nil,nil end
   end)
   mod.events:on("battle.ended",function(payload)
     local result=payload and payload.result
-    if walk.trip and (result=="lose" or result=="loss" or result=="blackout" or result=="whiteout") then
-      display.endJourney()
+    local lost=result=="lose" or result=="loss" or result=="blackout" or result=="whiteout"
+    if walk.trip and lost then display.endJourney() end
+    if walk.paused then
+      if lost then display.stopWalk()
+      else walk.paused.phase,walk.paused.idle="return",0 end
     end
   end)
 
@@ -294,9 +298,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
       return
     end
     t.readAt=nil
-    for _,dir in ipairs({"left","right","up","down"}) do
-      if game.input:isDown(dir) then return display.endJourney() end
-    end
+    if field.steering(game) then return display.endJourney() end
     if t.menu then return end
     local world,p=field.available(game,true)
     if p and p.moving then
@@ -311,7 +313,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
       t.idle=0
       return
     end
-    if t.idle<3 then t.idle=t.idle+1; return end
+    if not field.settled(t) then return end
     t.scope=nil
     if t.target.id==session.mapId and not t.target.gym and not t.target.point then return display.endJourney("ARRIVED") end
     if transport.fly(t,atlas) then return end

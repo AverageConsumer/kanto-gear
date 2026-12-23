@@ -476,6 +476,74 @@ local function test(run, display, game, maps)
   tick()
   T.check(not game.input:isDown("b") and not display.walk.node,"battle releases B before input")
   session.battle = nil
+  do
+    local function emit(name,payload) run.loader.events:emit(name,payload or {}) end
+    local function finish(result)
+      emit("battle.ended",{result=result})
+      session.battle=nil
+      if gen==1 and result~="lose" then
+        emit("screen.pushed",{state=require("src.render.Transition").battleReturn(game)})
+      end
+      for i=1,7 do input(function() end,game,1/60); game.input:step() end
+    end
+    local function encounter()
+      if gen==1 then
+        emit("screen.pushed",{state=setmetatable({},require("src.render.BattleTransition"))})
+      elseif gen==2 then
+        emit("screen.pushed",{state={screenId="Gen2BattleTransition"}})
+      end
+      emit("battle.started")
+      session.battle={}
+      emit("screen.pushed",{state={screenId="bag"}})
+      game.input:sourcePress("left","test")
+      tick()
+      game.input:sourceRelease("left","test")
+      T.check(display.walk.paused and not display.walk.node and not game.input:isDown("b")
+        and not game.input:isDown("right"),"battle menus own the controls")
+    end
+    finish("win")
+    T.check(display.walk.tx==6 and game.input:isDown("right") and game.input:isDown("b"),
+      "the input hook resumes running after a win")
+    emit("script.started")
+    emit("screen.pushed",{state={isTextBox=true}})
+    encounter()
+    if gen==2 then emit("battle.started") end
+    blocker={x=3,y=3}
+    finish("run")
+    T.check(display.walk.tx==6 and display.walk.node and not game.input:isDown("right")
+      and (game.input:isDown("up") or game.input:isDown("down")),
+      "escape replans around a newly occupied step without losing the destination")
+    blocker=nil
+    encounter()
+    finish("caught")
+    T.check(display.walk.tx==6 and game.input:isDown("right"),"catching also resumes")
+    encounter()
+    finish("lose")
+    T.check(not display.walk.paused and not display.walk.node and not game.input:isDown("b"),
+      "a loss discards the destination")
+    begin(); encounter()
+    game.input:sourcePress("up","test")
+    finish("win")
+    T.check(not display.walk.paused and not display.walk.node and game.input:isDown("up"),
+      "manual steering on return cancels the destination")
+    game.input:sourceRelease("up","test")
+    begin(); encounter()
+    emit("player.warped")
+    finish("win")
+    T.check(not display.walk.paused and not display.walk.node,"no restart at an unrelated landing")
+    begin(); encounter()
+    emit("battle.ended",{result="win"})
+    session.battle=nil
+    display.walkTo(model,86,104)
+    for i=1,7 do tick() end
+    T.check(not display.walk.paused and display.walk.tx==3 and display.walk.ty==1,
+      "a new tap replaces the suspended destination")
+    display.stopWalk()
+    begin()
+    emit("script.started")
+    tick()
+    T.check(not display.walk.paused and not display.walk.node,"a script without a battle still stops walking")
+  end
   begin(); tick()
   game.input:sourcePress("left","test")
   tick()

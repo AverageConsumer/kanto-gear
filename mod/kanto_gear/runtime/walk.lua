@@ -27,6 +27,7 @@ return function(assist, compat, display, mod, screenState, session)
 
   function display.stopWalk()
     release()
+    state.paused = nil
     state.title, state.preview, state.finish = nil, nil, nil
     state.search, state.used, state.actionWait = nil, nil, nil
     state.request, state.replans = nil, nil
@@ -154,6 +155,16 @@ return function(assist, compat, display, mod, screenState, session)
 
   field.available, field.idle = available, idle
 
+  function field.steering(game)
+    local input=game.input
+    return input:isDown("left") or input:isDown("right") or input:isDown("up") or input:isDown("down")
+  end
+
+  function field.settled(route)
+    if route.idle>=3 then return true end
+    route.idle=route.idle+1
+  end
+
   -- Small paths resolve during the tap. Longer ones retain only the current
   -- search and yield on the same budget as Travel. Dropping it cancels it.
   local function resume(route)
@@ -221,7 +232,20 @@ return function(assist, compat, display, mod, screenState, session)
     return node
   end
 
+  local function startRoute(world,p,route,finish,run,title)
+    local touch=route.touch
+    if state.untilTime then display.endJourney() end
+    state.paused,state.focus,state.preview,state.landing=nil,nil,nil,nil
+    state.finish,state.edge,state.run,state.title=finish,touch.edge,run,title
+    state.tx,state.ty=touch.x,touch.y
+    state.node,state.game,state.world,state.player={x=touch.sx,y=touch.sy},display.sourceGame,world,p
+    state.mapId,state.enter,state.wait,state.replans=session.mapId,nil,0,0
+    accept(route)
+    session.dirty=true
+  end
+
   function display.walkTo(model, x, y, run, planning, person)
+    if state.paused and not planning then display.stopWalk() end
     local old, actor, oldWorld, oldGame = state.node, state.player, state.world, state.game
     local oldX, oldY = state.tx, state.ty
     if old and not planning then display.stopWalk() end
@@ -274,16 +298,8 @@ return function(assist, compat, display, mod, screenState, session)
       nearby=nearby,edge=edge,visible=visible,person=person})
     if planning then return route end
     if not person and not run and route.x==oldX and route.y==oldY then return end
-    if state.untilTime then display.endJourney() end
-    state.finish,state.edge,state.landing=finish,edge,nil
-    state.focus,state.preview,state.run=nil,nil,run
-    state.tx,state.ty,state.title=tx,ty,site and site.label
-    state.node,state.game,state.world,state.player={x=sx,y=sy},game,world,p
-    state.mapId,state.enter,state.wait=session.mapId,nil,0
-    state.replans=0
-    accept(route)
+    startRoute(world,p,route,finish,run,site and site.label)
     if state.node and p.moving then state.node = {x=old.x,y=old.y,next=state.node} end
-    session.dirty=true
   end
 
   -- Lock the gesture before panning starts. Keep the camera from touch-down
@@ -361,7 +377,56 @@ return function(assist, compat, display, mod, screenState, session)
   end
 
 
+  -- The field can lock for a trainer approach or a wild encounter wipe
+  -- before battle.started. Only battle.ended can authorize a fresh path.
+  function field.pauseForBattle(started)
+    if state.paused then
+      if started then state.paused.phase="battle" end
+      return
+    end
+    local request=state.search and state.search.touch or state.request
+    if not state.node or not request or state.stick or session.touchDown and session.touchDown.redirect then
+      return display.stopWalk()
+    end
+    local landing=state.landing
+    local saved={game=state.game,mapId=state.mapId,run=state.run,title=state.title,
+      phase=started and "battle" or "pending",finish=state.finish,
+      touch={x=state.tx,y=state.ty,edge=state.edge,visible=request.visible,
+        overview=landing and {width=landing.w,height=landing.h} or request.overview,
+        goals=request.goals,person=request.person}}
+    display.stopWalk()
+    state.paused=saved
+  end
+
+  local function afterBattle(game,saved)
+    if game~=saved.game or game~=display.sourceGame or not session.active or session.mapId~=saved.mapId
+        or game.arena or game.linkSession or display.overlayHidden or not assist("area_map")
+        or not session.displayReady then return display.stopWalk() end
+    -- Input can precede the first rendered battle snapshot.
+    if saved.phase=="battle" or session.battle or game.battle or display.gen3 and game.phase~="field" then return end
+    if session.page~="LOCAL" or not display.explorer.mapFull then return display.stopWalk() end
+    local mode=screenState()
+    if mode=="title" then return display.stopWalk() end
+    if mode~="active" or display.gen3 and display.gen3.Choice.active then saved.idle=0; return end
+    if field.steering(game) then return display.stopWalk() end
+    local world,p=available(game,true)
+    if p and p.moving then return display.stopWalk() end
+    if not p or not idle(world) or session.touchDown then saved.idle=0; return end
+    if saved.phase=="pending" then return display.stopWalk() end
+    if saved.phase~="return" or not field.settled(saved) then return end
+    local touch,finish=saved.touch,saved.finish
+    if finish and finish.person then
+      local person=Targets.current(world,finish.person)
+      if not person then return display.stopWalk() end
+      finish.person,finish.wait,finish.corrections=person,nil,0
+      touch.person,touch.x,touch.y=person,person.x,person.y
+      touch.goals=Targets.talkCells(world,touch.overview,person)
+    end
+    startRoute(world,p,search(world,p,touch),finish,saved.run,saved.title)
+  end
+
   function display.stepWalk(game)
+    if state.paused then return afterBattle(game,state.paused) end
     if state.preview and state.preview.job then resume(state.preview) end
     if not state.node and not state.stick then return end
     if state.crossing then
@@ -372,6 +437,7 @@ return function(assist, compat, display, mod, screenState, session)
     end
     -- Drop only our own button before looking for overlapping physical input.
     release()
+    if session.battle or game.battle then return field.pauseForBattle(true) end
     if state.player and state.player.ledgeHop and state.node and state.node.next
         and game==state.game and session.active and not session.battle then return end
     if state.actionWait and game==state.game and session.active and not session.battle
@@ -392,6 +458,10 @@ return function(assist, compat, display, mod, screenState, session)
       if dir and not p.moving then state.token = mod.input:press(game, dir) end
       return
     end
+    if not p and game==state.game and state.world and (state.world.engaging or state.player.inputLocked
+        or display.gen3 and game.phase~="field" or not state.player.moving and not idle(state.world)) then
+      return field.pauseForBattle(false)
+    end
     if game ~= state.game or world ~= state.world or p ~= state.player or session.mapId ~= state.mapId then
       return display.stopWalk()
     end
@@ -400,7 +470,7 @@ return function(assist, compat, display, mod, screenState, session)
       if not node.next or p.targetX ~= node.next.x or p.targetY ~= node.next.y then display.stopWalk() end
       return
     end
-    if not idle(world) then return display.stopWalk() end
+    if not idle(world) then return field.pauseForBattle(false) end
     if session.touchDown and session.touchDown.redirect then
       runButton(game, false)
       return
@@ -507,14 +577,28 @@ return function(assist, compat, display, mod, screenState, session)
   -- Gen 3 runs synchronous map setup scripts inside a seamless load.
   -- Revalidate the live field before issuing any more movement.
   mod.events:on("script.started",function()
-    if not state.actionWait and not (display.gen3 and state.crossing) then display.stopWalk() end
+    if not state.actionWait and not (display.gen3 and state.crossing) then field.pauseForBattle(false) end
   end)
 
   -- The native field move owns its message and Gen 1 Surf flash. Wait for
   -- those screens to close manually. Opening any other screen cancels.
-  local flash
+  local flash,battleReturn
   mod.events:on("screen.pushed",function(payload)
     local top=payload and payload.state
+    if state.paused and state.paused.phase=="battle" then return end
+    if top and (state.node or state.paused) then
+      if compat.isBattleScreen(top) then return field.pauseForBattle(true) end
+      -- Gen 1 emits battle.ended before pushing its return fade.
+      if state.paused and state.paused.phase=="return" and not display.gen3 and not compat.isGen2() then
+        battleReturn=battleReturn or getmetatable(require("src.render.Transition").battleReturn(state.paused.game))
+        if getmetatable(top)==battleReturn then return end
+      end
+      if top.screenId=="Gen2BattleTransition"
+          or not display.gen3 and not compat.isGen2() and getmetatable(top)==require("src.render.BattleTransition") then
+        return field.pauseForBattle(false)
+      end
+      if top.isTextBox and not state.actionWait then return field.pauseForBattle(false) end
+    end
     if state.actionWait and top then
       if top.isTextBox then return end
       if not display.gen3 and not compat.isGen2() and top.isOpaque and top.onDone then
@@ -526,7 +610,7 @@ return function(assist, compat, display, mod, screenState, session)
   end)
 
   for _, event in ipairs({"map.reloaded", "player.warped", "save.loading",
-      "battle.started", "session.ending", "checkpoint.restored"}) do
+      "session.ending", "checkpoint.restored"}) do
     mod.events:on(event, display.stopWalk)
   end
 end

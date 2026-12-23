@@ -162,6 +162,13 @@ return function(
     return true
   end
 
+  local function takeOverRoute(mode)
+    if mode~="active" or session.battle then return end
+    local walk=displayRuntime.walk
+    if walk.trip then displayRuntime.endJourney() end
+    if walk.paused and walk.paused.phase=="return" then displayRuntime.stopWalk() end
+  end
+
   local function touchEvent(value, sourceWidth, sourceHeight)
     if displayRuntime.gearModules.anyShown()
         and not displayRuntime.noticeShadeOwnsTouch()
@@ -220,9 +227,7 @@ return function(
         return
       end
       local mode, top = screenState()
-      if mode == "active" and not session.battle and displayRuntime.walk.trip then
-        displayRuntime.endJourney()
-      end
+      takeOverRoute(mode)
       if displayRuntime.walk.node and mode == "active" then
         session.touchDown = redirect(mapX, mapY, guard)
         if session.touchDown then return end
@@ -330,9 +335,7 @@ return function(
       -- Some hosts report down/tap/up for one gesture. Only its up may commit.
       if session.touchDown or not guard:allow(love.timer.getTime()) then return end
       local mode, top = screenState()
-      if mode == "active" and not session.battle and displayRuntime.walk.trip then
-        displayRuntime.endJourney()
-      end
+      takeOverRoute(mode)
       if displayRuntime.walk.node and mode == "active" then
         local down = redirect(mapX, mapY, guard)
         if down and down.redirect then displayRuntime.walkTo(down.redirect, mapX, mapY, false, false, down.person) end
