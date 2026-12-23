@@ -369,6 +369,11 @@ return function(
         x, y = drag.x / THEME.hgssScale, drag.y / THEME.hgssScale
       end
       local action, slot = THEME.hgss:explorerHit(x, y, model)
+      if drag and drag.person then
+        -- Do not retarget A to whoever replaced the original person while held.
+        displayRuntime.walkTo(drag.target, drag.x, drag.y, false, false, drag.person)
+        return
+      elseif drag and action=="person" then return end
       if displayRuntime.walk.node then
         displayRuntime.stopWalk()
         return
@@ -405,6 +410,9 @@ return function(
         displayRuntime.explorer.scanFrame = 0
         displayRuntime.explorer.scanStarted = love.timer.getTime()
         displayRuntime.explorer.scanHintSeen = true
+      elseif action == "person" and model.mapFull then
+        displayRuntime.walkTo(model, x*THEME.hgssScale, y*THEME.hgssScale,
+          false, false, model.markers[slot])
       elseif action == "marker" and model.markers[slot]
           and model.markers[slot].source then
         displayRuntime.stopWalk()

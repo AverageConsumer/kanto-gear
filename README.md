@@ -122,6 +122,10 @@ you want to move. Drag farther to run, ease back to walk and lift to stop.
 This also works for walking across map edges.
 To talk or inspect something in front of you, hold your character still and
 lift. A short tap still scans when you have the Itemfinder.
+Tap a local NPC on the walking map to approach and talk, including across
+a counter. If the person moves away the interaction is cancelled. Trainer
+and item markers still open their guide entries. Tap a door to enter or
+the exit mat to leave, even when you're already standing on it.
 
 Walking is local to the current map and follows normal encounters.
 Special terrain, moving obstacles and scripted sequences may interrupt a

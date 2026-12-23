@@ -314,6 +314,12 @@ return function(H, ui, K)
   local function markerPoint(l,p)
     return floor(l.left+(p.x+.5)*l.tileSize+.5), floor(l.top+(p.y+.5)*l.tileSize+.5)
   end
+  local exitArrows = {
+    down={"#######","#ooooo#",".#ooo#.","..#o#..","...#..."},
+    up={"...#...","..#o#..",".#ooo#.","#ooooo#","#######"},
+    left={"....#","...##","..#o#",".#oo#","#ooo#",".#oo#","..#o#","...##","....#"},
+    right={"#....","##...","#o#..","#oo#.","#ooo#","#oo#.","#o#..","##...","#...."},
+  }
 
   local function pin(self, x, y, site)
     local c = self.colors
@@ -463,9 +469,20 @@ return function(H, ui, K)
     local px,py
     if model.player then px,py=markerPoint(layout,model.player) end
     if model.mapFull and not model.overview.cave then
+      for _,m in ipairs(model.markers or {}) do
+        local arrow = exitArrows[m.exit]
+        if arrow then
+          local ax,ay=markerPoint(layout,m)
+          if not px or math.abs(px-ax)>=7 or math.abs(py-ay)>=7 then
+            ART(arrow,ax-floor(#arrow[1]/2),ay-floor(#arrow/2),{["#"]=colors.outline,o=WHITE})
+          end
+        end
+      end
       for _,site in ipairs(model.sites or {}) do
         local sx,sy=markerPoint(layout,site)
-        if not px or math.abs(px-sx)>19 or math.abs(py-sy+11)>20 then pin(self,sx,sy-11,site.kind) end
+        if site.kind~="door" and (not px or math.abs(px-sx)>19 or math.abs(py-sy+11)>20) then
+          pin(self,sx,sy-11,site.kind)
+        end
       end
     end
     if px and model.canScan and focus==model.player then
@@ -793,12 +810,17 @@ return function(H, ui, K)
       if model.overview.disabled then return nil end
       local focus=focusOf(model)
       local layout=model.walkLayout or layoutOf(model)
+      local marker=self:mapMarkerAt(x,y,model.overview,{x=mx,y=my,w=mw,h=mh},{
+        player=model.player,focus=focus,markers=model.markers,full=true,cellSize=cellSize(model)})
+      if model.mapFull and marker then
+        local m=model.markers[marker]
+        if m.kind=="person" then return "person",marker end
+        if m.kind=="warp" then return nil end
+      end
       if layout and model.player and model.canScan and focus==model.player then
         local px,py=markerPoint(layout,model.player)
         if (x-px)^2+(y-py)^2<=12^2 then return "player_scan" end
       end
-      local marker=self:mapMarkerAt(x,y,model.overview,{x=mx,y=my,w=mw,h=mh},{
-        player=model.player,focus=focus,markers=model.markers,full=true,cellSize=cellSize(model)})
       if marker and model.markers[marker].kind~="warp" then return "marker",marker end
       if not model.mapFull then return "map_toggle" end
       return nil

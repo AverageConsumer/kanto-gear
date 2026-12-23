@@ -327,7 +327,7 @@ return function(H, ui, draw)
           tileFrame(mx, my, marker.kind == "trainer" and colors.blueLight
             or colors.amberLight)
         end
-        if marker.kind == "trainer" or marker.gift then
+        if marker.kind == "trainer" or marker.kind == "person" or marker.gift then
           if opts.drawTrainer then
             opts.drawTrainer(marker, anchorX, my + tileSize, tileSize)
           end
@@ -391,7 +391,7 @@ return function(H, ui, draw)
             box("fill", ballX + 3 * unit, ballY + 3 * unit, unit, unit,
               shine)
           end
-        elseif marker.kind == "warp" then
+        elseif marker.kind == "warp" and not marker.exit then
           box("fill", mx, my, tileSize, tileSize, colors.outline)
           local inset = math.max(1, math.floor(tileSize / 4))
           local inner = math.max(1, tileSize - inset * 2)

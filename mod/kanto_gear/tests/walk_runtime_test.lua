@@ -9,7 +9,82 @@ local function hook(run,name)
   end
 end
 
-local function test(run, display, game)
+local function emeraldField(display,game,maps,session,world,p)
+  local C,O = display.gen3Field.Collision,display.gen3Field.Objects
+  local original, current = game.session.map,game.currentMap
+  local model
+  local function loadField(id,x,y)
+    local def = maps[id]
+    session.mapId,world.map.id,game.session.map,game.currentMap = id,id,id,id
+    C.bindMap(game,id,def)
+    O.loadMap(game,id,def)
+    p.cellX,p.cellY,p.moving,p.facing = x,y,false,"down"
+    model = {mapFull=true, mapSnapshot={}, markers={},
+      overview={mapId=id,width=def.width,height=def.height},
+      walkLayout={left=0,top=0,innerX=0,innerY=0,innerW=512,innerH=512,tileSize=8}}
+    display.refreshPeople(model,100)
+  end
+  local function target(x,y,person)
+    display.walkTo(model,x*8+4,y*8+4,false,false,person)
+    T.check(display.walk.node,"native Emerald route exists")
+  end
+  local function tick()
+    display.stepWalk(game)
+    game.input:step()
+  end
+  local function reset()
+    display.stopWalk()
+    game.input:step()
+  end
+  loadField("EM_OLDALE_TOWN",9,14)
+  for _,w in ipairs(maps[session.mapId].warps) do
+    target(w.x,w.y)
+    T.check(display.walk.finish and display.walk.finish.door and display.walk.tx==w.x and display.walk.ty==w.y+1,
+      "approach each Oldale house, shop and Center from below")
+    reset()
+  end
+  p.cellX,p.cellY = 6,17
+  target(6,16); tick()
+  T.check(game.input:isDown("up"),"native upward press enters Center from doorstep")
+  reset()
+  loadField("EM_OLDALE_TOWN_POKEMON_CENTER_1F",7,8)
+  target(7,8); tick()
+  T.check(game.input:isDown("down"),"press down when already standing on exit mat")
+  reset()
+  target(6,8)
+  T.check(display.walk.finish and display.walk.finish.dir=="down","both Center exit cells lead out")
+  reset()
+  local nurse
+  for _,marker in ipairs(model.markers) do
+    if marker.x==7 and marker.y==2 then nurse=marker end
+  end
+  T.check(nurse and nurse.kind=="person" and nurse.actor.graphicsId==58,"live Emerald nurse appears on the map")
+  target(7,2,nurse)
+  T.check(display.walk.tx==7 and display.walk.ty==4 and display.walk.finish.dir=="up","reach across real Center counter")
+  reset()
+  p.cellX,p.cellY = 7,4
+  target(7,2,nurse); tick()
+  T.check(game.input:isDown("up") and not game.input:wasPressed("a"),"turn before talking")
+  p.facing,p.turnTimer = "up",2
+  tick()
+  T.check(not game.input:wasPressed("a"),"wait for turn animation")
+  p.turnTimer = 0
+  tick()
+  T.check(game.input:wasPressed("a") and not display.walk.node,"interact once after facing the nurse")
+  tick()
+  T.check(not game.input:wasPressed("a"),"do not click through the dialogue")
+  target(7,2,nurse)
+  nurse.npc.invisible=true
+  tick()
+  T.check(not display.walk.node and not game.input:wasPressed("a"),"disappearing NPC cancels the interaction")
+  display.refreshPeople(model,101)
+  for _,marker in ipairs(model.markers) do T.check(marker.npc~=nurse.npc,"invisible object removed") end
+  nurse.npc.invisible=false
+  session.mapId,world.map.id,game.session.map,game.currentMap = original,original,original,current
+  display.touchGuard.pending = false
+end
+
+local function test(run, display, game, maps)
   local compose, input = hook(run,"render.compose"), hook(run,"input.step")
   local touch = up(compose, "touchEvent")
   local session = up(display.walkTo, "session")
@@ -38,10 +113,11 @@ local function test(run, display, game)
   if gen == 3 then
     session.battle = nil -- Emerald's shared fixture ends on a synthetic battle.
     display.gen3Field.busy = function() return false end
+    session.game.stack.states = { world }
+    if os.getenv("POKEPORT_VERSION")=="emerald" then emeraldField(display,game,maps,session,world,p) end
     display.gen3Field.Collision = {
       canEnter = function(_,x,y) return free(x,y) end, behavior = function() return 0 end,
       warpAt = function(x,y) return map:warpAtCell(x,y) end }
-    session.game.stack.states = { world }
   end
   p.cellX,p.cellY,p.moving,p.px,p.py = 2,3,false,32,48
   local model = { mapFull=true, overview={ mapId=id,width=10,height=8 },
@@ -56,6 +132,22 @@ local function test(run, display, game)
   end
   T.eq(Walk.cell(model.walkLayout,190,136,model.overview),nil,"panel edge is inert")
   T.eq(Walk.cell(model.walkLayout,134,136,model.overview),6,"tile center")
+  if gen ~= 3 then
+    local warpAt, coll, tiles = map.warpAtCell, map.cellCollision, map.isWarpTileCell
+    local oldHeight = map.heightCells
+    map.heightCells = 8
+    map.isWarpTileCell = function() return false end
+    map.warpAtCell = function(_,x,y) return x==2 and y==7 end
+    map.cellCollision = function() return 0x70 end
+    T.eq(display.exitDirection(id,2,7),"down","exit mat points towards the outside")
+    p.cellX,p.cellY = 2,7
+    display.walkTo(model,70,200)
+    tick()
+    T.check(game.input:isDown("down"),"press out from an occupied carpet")
+    display.stopWalk(); tick()
+    p.cellY = 3
+    map.heightCells,map.warpAtCell,map.cellCollision,map.isWarpTileCell = oldHeight,warpAt,coll,tiles
+  end
   display.walkTo(model,102,136)
   T.eq(display.walk.node,nil,"unreachable wall is inert")
   model.snap = true
@@ -239,6 +331,19 @@ local function test(run, display, game)
       touch(("%s,%d,%d"):format(action,px+dx,py+dy),240,216)
     end
     local edge = math.ceil(l.tileSize*2.5)
+    local npc={id="local",cellX=2,cellY=2,def={sprite="SPRITE_YOUNGSTER"}}
+    world.npcs={npc}
+    world.npcAtCell=function(_,x,y) if x==npc.cellX and y==npc.cellY then return npc end end
+    display.refreshPeople(display.explorer.renderModel,now+1)
+    p.facing="up"
+    pointer("down",0,-l.tileSize); pointer("up",0,-l.tileSize); tick()
+    T.check(game.input:wasPressed("a"),"touch an adjacent local NPC to talk")
+    tick()
+    T.check(not game.input:wasPressed("a"),"one NPC touch never advances dialogue")
+    display.touchGuard.pending=false
+    world.npcs={}
+    display.refreshPeople(display.explorer.renderModel,now+2)
+    p.facing="down"
     pointer("down",3*l.tileSize,0); now=now+.31
     display.updateWalkAim(now)
     T.check(display.walk.aim and display.walk.aim.x==5 and not display.walk.node,"hold previews without moving")

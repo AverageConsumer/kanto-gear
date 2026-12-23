@@ -4,9 +4,11 @@ local directions = { {1,0,"right"}, {-1,0,"left"}, {0,1,"down"}, {0,-1,"up"} }
 
 -- Breadth first, bounded even on very large imported maps. No movement or
 -- collision hooks run speculatively: canEnter must be a read-only query.
-function Walk.plan(sx, sy, tx, ty, width, height, canEnter, nearby)
-  if sx == tx and sy == ty or tx < 0 or ty < 0 or tx >= width or ty >= height then return end
+function Walk.plan(sx, sy, tx, ty, width, height, canEnter, nearby, goals)
+  if tx < 0 or ty < 0 or tx >= width or ty >= height then return end
   local root = { x = sx, y = sy }
+  if goals and goals[sy*width+sx] then return root,sx,sy end
+  if sx == tx and sy == ty then return end
   local queue, seen = { root }, { [sy * width + sx] = true }
   local head, best, score = 1, nil, 1.51
   while head <= #queue and head <= 2048 do
@@ -18,7 +20,7 @@ function Walk.plan(sx, sy, tx, ty, width, height, canEnter, nearby)
       if x >= 0 and y >= 0 and x < width and y < height and not seen[key]
           and canEnter(prev.x, prev.y, x, y, d[3]) then
         local node = { x = x, y = y, dir = d[3], prev = prev }
-        if x == tx and y == ty then
+        if goals and goals[key] or not goals and x == tx and y == ty then
           best = node
           break
         end
@@ -30,7 +32,7 @@ function Walk.plan(sx, sy, tx, ty, width, height, canEnter, nearby)
         queue[#queue + 1] = node
       end
     end
-    if best and (best.x==tx and best.y==ty or nearby and nearby.adjacent and score==1) then break end
+    if best and (goals or best.x==tx and best.y==ty or nearby and nearby.adjacent and score==1) then break end
   end
   if not best then return end
   local node = best
@@ -44,7 +46,7 @@ end
 
 -- Only fixed public destinations, never elevators, return warps or
 -- guessed coordinates. Imported editions spell these names differently.
-function Walk.sites(def, name)
+function Walk.sites(def, name, building)
   local sites = {}
   for _,w in ipairs(def.warps or {}) do
     local id = type(w.destMap)=="string" and w.destMap or ""
@@ -53,8 +55,9 @@ function Walk.sites(def, name)
     local kind = (key:match("POKECENTER1F$") or key:match("POKEMONCENTER1F$")
         or key:match("POKECENTER$")) and "center"
       or (key:match("MART$") or store) and "shop"
+      or building and building(id,w) and "door"
     if kind and type(w.x)=="number" and type(w.y)=="number" and w.destWarp~=255 and w.destWarp~=-1 then
-      sites[#sites+1]={ x=w.x,y=w.y,kind=kind,label=name(id),wide=not not store }
+      sites[#sites+1]={ x=w.x,y=w.y,kind=kind,label=kind~="door" and name(id) or nil,wide=not not store }
     end
   end
   return sites
@@ -69,7 +72,8 @@ function Walk.destination(model,x,y)
   for _,s in ipairs(model.sites or {}) do
     local dx,dy=fx-s.x,fy-s.y
     local d=dx*dx+dy*dy
-    if dx>=-1.5 and dx<(s.wide and 4.5 or 2.5) and dy>=(s.wide and -5.5 or -3.5)
+    if dx>=-1.5 and dx<(s.wide and 4.5 or s.kind=="door" and 1.5 or 2.5)
+        and dy>=(s.wide and -5.5 or s.kind=="door" and -2.5 or -3.5)
         and dy<.5 and (not dist or d<dist) then nearest,dist=s,d end
   end
   if nearest then return nearest.x,nearest.y,nearest end

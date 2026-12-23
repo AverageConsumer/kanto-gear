@@ -212,11 +212,13 @@ return function(
     local mask = caveMask()
     local lightingChanged = model.overview.cave ~= mask
     model.overview.cave = mask
+    local peopleChanged = not home and displayRuntime.refreshPeople(model,now)
     local key = home and THEME.hgss:homeMotionKey(model, pos)
       or not home and THEME.hgss:explorerMotionKey(model, pos)
     local terrain = model.overview.drawTerrain and displayRuntime.nativeMap
     local revision = terrain and terrain:revision() or ""
-    if not key or (not lightingChanged and key == state.key and revision == (state.terrainRevision or "")) then return false end
+    if not key or (not lightingChanged and not peopleChanged and key == state.key
+        and revision == (state.terrainRevision or "")) then return false end
     session.dirty = true
     return true
   end
@@ -493,7 +495,11 @@ return function(
 
     local markers, selectedMarker = {}, nil
     for _, marker in ipairs(overview.markers or {}) do
-      if marker.kind == "warp" then markers[#markers + 1] = marker end
+      if marker.kind == "warp" then
+        local exit = not mapOnly and explorer.mapFull and not overview.cave
+          and displayRuntime.exitDirection(id,marker.x,marker.y)
+        markers[#markers + 1] = exit and {kind="warp",x=marker.x,y=marker.y,exit=exit} or marker
+      end
     end
     for _, row in ipairs(cached.fruits) do
       row.picked = displayRuntime.fruitTrees.picked(session.game.save, row.tree)
@@ -555,7 +561,7 @@ return function(
         tostring(explorer.mapZoom), tostring(selectedMarker and selectedMarker.source.key) }
       for _, marker in ipairs(markers) do
         mapCacheKeys[#mapCacheKeys + 1] = table.concat({ marker.kind, tostring(marker.x),
-          tostring(marker.y), tostring(marker.state), tostring(marker.found),
+          tostring(marker.y), tostring(marker.state), tostring(marker.found), tostring(marker.exit),
           tostring(marker.scanned), tostring(marker.picked) }, ":")
       end
     end
@@ -564,7 +570,10 @@ return function(
       local def = definitions and definitions[id]
       if def and displayRuntime.LocationPreview.outdoor(def,
           displayRuntime.gen3 and 3 or compat.isGen2() and 2 or 1) then
-        sites = displayRuntime.walkSites(def,displayRuntime.sectionName)
+        local gen = displayRuntime.gen3 and 3 or compat.isGen2() and 2 or 1
+        sites = displayRuntime.walkSites(def, displayRuntime.sectionName, function(dest)
+          return definitions[dest] and not displayRuntime.LocationPreview.outdoor(definitions[dest],gen)
+        end)
       end
     end
     local model = {
@@ -608,6 +617,11 @@ return function(
         compat.drawMapMarker(x, y, tileSize / 16, true, player.facing)
       end,
       drawTrainer = function(marker, x, y, tileSize)
+        if displayRuntime.gen3 and marker.kind=="person" then
+          -- Tall GBA frames must leave their head inside the touch target.
+          return displayRuntime.gen3:drawActor(render.G,marker.actor,x,y-tileSize/2,
+            tileSize/16,false,nil,tileSize+4)
+        end
         return compat.drawMapActor(marker.actor, x, y, tileSize / 16, true,
           marker.state ~= "open" and { 0.45, 0.45, 0.45, 1 } or nil)
       end,
@@ -623,6 +637,7 @@ return function(
           uncaught and { 0.52, 0.52, 0.52, 1 } or nil)
       end,
     }
+    if not mapOnly then displayRuntime.refreshPeople(model,love.timer.getTime()) end
     explorer.renderModel, explorer.renderData = model, cached
     explorer.renderOverview, explorer.renderKey = overview, renderKey
     return model

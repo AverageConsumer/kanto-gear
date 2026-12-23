@@ -1,5 +1,6 @@
 return function(assist, compat, display, mod, screenState, session)
   local Walk = assert(load(mod:read("features/walk.lua"), "@kanto_gear/features/walk.lua"))()
+  local Targets = assert(load(mod:read("runtime/field_targets.lua"), "@kanto_gear/runtime/field_targets.lua"))()(compat,display,session)
   local state = {}
   local buttons = {"up","down","left","right","a","b","start","select"}
   display.walk = state
@@ -22,7 +23,7 @@ return function(assist, compat, display, mod, screenState, session)
 
   function display.stopWalk()
     release()
-    state.title, state.preview = nil, nil
+    state.title, state.preview, state.finish = nil, nil, nil
     if state.aim then
       if session.touchDown then session.touchDown.blockedUntilRelease = true end
       state.aim, session.dirty = nil, true
@@ -204,13 +205,14 @@ return function(assist, compat, display, mod, screenState, session)
     if node then state.preview = preview(node, x, y) end
   end
 
-  function display.walkTo(model, x, y, run, planning)
+  function display.walkTo(model, x, y, run, planning, person)
     local old, actor, oldWorld, oldGame = state.node, state.player, state.world, state.game
     local oldX, oldY = state.tx, state.ty
     if old and not planning then display.stopWalk() end
     local overview, game = model.overview, display.sourceGame
     if not model.mapFull or overview.mapId ~= session.mapId then return end
     local tx, ty, site, nearby = Walk.destination(model, x, y)
+    if person then tx,ty,site,nearby = person.x,person.y,nil,nil end
     if not tx or (not planning and not run and tx == oldX and ty == oldY) then return end
     local world, p = available(game, true)
     if not p or p.biking or (old and (actor ~= p or oldWorld ~= world or oldGame ~= game)) then return end
@@ -221,6 +223,20 @@ return function(assist, compat, display, mod, screenState, session)
       if not old or not old.next or p.targetX ~= old.next.x or p.targetY ~= old.next.y then return end
       sx, sy = p.targetX, p.targetY
     elseif not idle(world) then return end
+    local finish, goals
+    if person then
+      if not Targets.present(world, person) then return end
+      goals = Targets.talkCells(world, overview, person)
+      finish = {person=person, overview=overview}
+    else
+      local dir, door = Targets.transition(world,tx,ty)
+      if dir then
+        finish = {dir=dir, x=tx, y=ty, door=door}
+        if door then ty = ty+1 end
+        goals = { [ty*overview.width+tx]=dir }
+        nearby = nil
+      end
+    end
     local enter = terrain(world, p, tx, ty)
     if overview.cave then
       local cave, layout, player = overview.cave, model.walkLayout, { x = p.cellX, y = p.cellY }
@@ -231,10 +247,12 @@ return function(assist, compat, display, mod, screenState, session)
           layout.top + (cy + 0.5) * layout.tileSize) and check(fx, fy, cx, cy, dir)
       end
     end
-    local node, endX, endY = Walk.plan(sx, sy, tx, ty, overview.width, overview.height, enter, nearby)
+    local node, endX, endY = Walk.plan(sx, sy, tx, ty, overview.width, overview.height, enter, nearby, goals)
     if planning then return preview(node, endX or tx, endY or ty) end
     if not node or (not run and endX==oldX and endY==oldY) then return end
     if p.moving then node = { x = old.x, y = old.y, next = node } end
+    if finish then finish.dir = goals[endY*overview.width+endX] end
+    state.finish = finish
     state.focus, state.preview = nil, nil
     state.run = run
     state.tx, state.ty, state.title = endX, endY, site and site.label
@@ -316,7 +334,30 @@ return function(assist, compat, display, mod, screenState, session)
       state.node, state.wait = node, 0
     end
     local dest = node.next
-    if not dest or not dest.dir or p.cellX ~= node.x or p.cellY ~= node.y or state.wait >= 18
+    if p.cellX ~= node.x or p.cellY ~= node.y or state.wait >= 18 then return display.stopWalk() end
+    local finish = state.finish
+    if not dest and finish then
+      runButton(game,false)
+      if session.touchDown or game.input:isDown("b") then return display.stopWalk() end
+      if finish.person then
+        if not Targets.present(world, finish.person) or Targets.talkCells(world,finish.overview,
+            finish.person)[node.y*finish.overview.width+node.x] ~= finish.dir then return display.stopWalk() end
+        if p.facing == finish.dir then
+          if (p.turnTimer or 0)>0 then return end
+          display.stopWalk()
+          display.touchGuard.pending = true
+          mod.input:tap(game,"a")
+          return
+        end
+      else
+        local dir,door = Targets.transition(world,finish.x,finish.y)
+        if dir ~= finish.dir or door ~= finish.door then return display.stopWalk() end
+      end
+      state.wait = state.wait + 1
+      state.token = mod.input:press(game,finish.dir)
+      return
+    end
+    if not dest or not dest.dir
         or not state.enter(node.x, node.y, dest.x, dest.y, dest.dir) then return display.stopWalk() end
     state.wait = state.wait + 1
     runButton(game, state.run)
@@ -327,7 +368,7 @@ return function(assist, compat, display, mod, screenState, session)
   -- Revalidate on release so a dialog opening under the thumb never gets A.
   function display.releasePlayer(down)
     local drag = down.localMap
-    if not drag or not drag.onPlayer or drag.moved
+    if not drag or not drag.onPlayer or drag.moved or drag.person
         or not display.Home.longPress(love.timer.getTime() - down.at, 0, 0) then return false end
     local world, p = available(display.sourceGame)
     if p and not p.moving and idle(world) and session.localMap == drag.overview
