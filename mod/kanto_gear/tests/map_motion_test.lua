@@ -521,11 +521,30 @@ do
   theme.hgss:mapOverview(map, 7, 53, 226, 84, opts)
   T.eq(draws, 3, "intentional zoom change redraws the map once")
   T.eq(snapshot.canvas, canvas, "zoom reuses the same viewport allocation")
+  -- The game already supplies night palettes. The Explorer tint must only
+  -- touch terrain, even when the map and actors share a cached snapshot.
+  local terrainTarget, actorTarget, actorShader, markerDraws = nil, nil, nil, 0
+  map.drawTerrain = function() terrainTarget = love.graphics.getCanvas() end
+  opts.mapInk = {}
+  opts.markers = { {kind="trainer", x=25, y=19, state="open"} }
+  opts.drawTrainer = function()
+    actorTarget, actorShader = love.graphics.getCanvas(), love.graphics.getShader()
+    markerDraws = markerDraws+1
+  end
+  theme.hgss:mapOverview(map, 7, 53, 226, 84, opts)
+  local terrain = snapshot.terrain
+  T.check(terrain and terrain ~= canvas and terrainTarget == terrain, "tint uses the terrain surface only")
+  T.check(actorTarget == canvas and not actorShader, "trainer keeps its native palette")
+  theme.hgss:mapOverview(map, 7, 53, 226, 84, opts)
+  T.eq(markerDraws, 1, "unchanged actors stay cached with the finished map")
+  T.eq(love.graphics.getCanvas(), target, "terrain pass restores the original canvas")
   theme.hgss:mapOverview(map, 7, 53, 226, 138, opts)
+  T.check(terrain.released, "resizing releases the previous terrain surface")
   T.check(canvas.released, "resizing the viewport releases its old allocation")
   display.explorer.mapSnapshot = snapshot
   display.clearExplorerSnapshot()
   T.check(snapshot.canvas.released, "closing/reopening releases the viewport cache")
+  T.check(snapshot.terrain.released, "closing releases the terrain surface")
   love.graphics.setCanvas()
 end
 -- The corner portrait clips in physical pixels and preserves its parent clip.

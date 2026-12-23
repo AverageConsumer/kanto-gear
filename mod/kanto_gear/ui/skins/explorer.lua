@@ -377,7 +377,10 @@ return function(H, ui, K)
           else if (c.g>.64 && c.r>.66 && c.b<.4) v=vec3(.87,.49,.25);
           else v=mix(vec3(.13,.28,.31),c,.76);
           #ifdef NIGHT
-          v=mix(vec3(.025,.065,.17),vec3(.45,.60,.77),v*v);
+          // Gen 2 has already applied its night palette. Preserve midtones.
+          float luma=dot(v,vec3(.25,.55,.20));
+          v=mix(v,vec3(luma),.28);
+          v=mix(vec3(.065,.10,.17),vec3(.63,.74,.85),v);
           #endif
           return vec4(v*src.a,src.a)*tint;
         }
@@ -407,8 +410,6 @@ return function(H, ui, K)
       G.setScissor(x+3,y-73,72,72)
       G.setBlendMode("alpha","premultiplied")
       G.setColor(1,1,1,1)
-      local ink = mapInk(self,model)
-      if ink then G.setShader(ink) end
       G.draw(canvas,floor(x+39-ox+.5),floor(y-37-oy+.5),0,scale,scale)
       G.pop()
       for _,dx in ipairs({-1,1}) do
@@ -440,13 +441,20 @@ return function(H, ui, K)
       walk=model.walk, cellSize=cellSize(model), borderless=true, mapInk=mapInk(self,model),
       retainFrame=retained,snapshot=model.mapSnapshot,cacheKey=model.mapCacheKey,
       image=model.image,player=model.player,markers=model.markers,focus=focus,
-      selected=model.selectedMarker,drawTrainer=model.drawTrainer,
+      selected=model.selectedMarker,
+      drawTrainer=model.drawTrainer and function(marker,cx,feet,size)
+        local side=max(12,size)
+        model.drawTrainer(marker,cx,floor(feet+(side-size)/2+.5),side)
+      end,
       drawPlayer=model.drawPlayer and function(player,cx,feet,size)
         local cy=floor(feet-size/2+.5)
-        CIRC(cx-12,cy-12,25,colors.outline)
-        CIRC(cx-11,cy-11,23,WHITE)
-        CIRC(cx-9,cy-9,19,hex("78dac6"))
-        model.drawPlayer(player,cx,cy+8,16)
+        local side=min(16,max(14,size))
+        local top=cy-floor(side/2)
+        model.drawPlayer(player,cx,top+side,side)
+        -- A small direction-independent locator leaves adjacent tiles visible.
+        local gold=hex("ffc54b")
+        for i=0,3 do R(cx-4+i,top-5+i,8-2*i,1,colors.outline) end
+        for i=0,2 do R(cx-3+i,top-5+i,6-2*i,1,gold) end
       end,
     })
     model.walkLayout=layout

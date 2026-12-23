@@ -12,6 +12,7 @@ return function(
     local snapshot = displayRuntime.explorer.mapSnapshot
     if not snapshot then return end
     if snapshot.canvas then snapshot.canvas:release() end
+    if snapshot.terrain then snapshot.terrain:release() end
     displayRuntime.explorer.mapSnapshot = nil
     displayRuntime.explorer.renderModel = nil
   end

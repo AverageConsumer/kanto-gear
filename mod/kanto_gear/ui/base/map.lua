@@ -199,12 +199,13 @@ return function(H, ui, draw)
     if snapshot then
       local layout = mapLayout(overview, x, y, w, h, opts)
       if not layout then return nil end
-      local key = table.concat({ tostring(opts.cacheKey), x, y, w, h,
+      local key = table.concat({ tostring(opts.cacheKey), tostring(opts.mapInk), x, y, w, h,
         layout.left, layout.top, layout.tileSize }, ":")
       if not snapshot.canvas or snapshot.canvasKey ~= key then
         if not snapshot.canvas or snapshot.canvas:getWidth() ~= w + 1
             or snapshot.canvas:getHeight() ~= h + 1 then
           if snapshot.canvas then snapshot.canvas:release() end
+          if snapshot.terrain then snapshot.terrain:release(); snapshot.terrain = nil end
           -- Keep the panel's one-pixel shadow inside the cached viewport.
           snapshot.canvas = G.newCanvas(w + 1, h + 1)
           snapshot.canvas:setFilter("nearest", "nearest")
@@ -216,6 +217,15 @@ return function(H, ui, draw)
         G.setBlendMode("alpha"); G.clear(0, 0, 0, 0)
         local live = {}
         for k, v in pairs(opts) do if k ~= "snapshot" then live[k] = v end end
+        -- Native maps can apply their own palette shader. Grade the resolved
+        -- terrain once, before the actors and items enter the cached view.
+        if opts.mapInk then
+          if not snapshot.terrain then
+            snapshot.terrain = G.newCanvas(w, h)
+            snapshot.terrain:setFilter("nearest", "nearest")
+          end
+          live.terrain = snapshot.terrain
+        end
         -- Player motion must not rebake a stationary camera's terrain/NPC layer.
         live.drawPlayer = nil
         live.baking = true
@@ -232,9 +242,7 @@ return function(H, ui, draw)
       end
       G.setBlendMode("alpha", "premultiplied")
       color({ 1, 1, 1, 1 })
-      if opts.mapInk then G.setShader(opts.mapInk) end
       G.draw(snapshot.canvas, x, y)
-      if opts.mapInk then G.setShader() end
       local player = opts.player
       if opts.drawPlayer and player and player.x ~= nil and player.y ~= nil then
         G.setBlendMode("alpha")
@@ -264,6 +272,11 @@ return function(H, ui, draw)
     local focus = opts.player or {}
 
     G.setScissor(innerX, innerY, innerW, innerH)
+    if opts.terrain then
+      G.push("all")
+      G.setCanvas(opts.terrain)
+      G.clear(0, 0, 0, 0)
+    end
     box("fill", innerX, innerY, innerW, innerH,
       self:mapColor(overview, 1, 1, density, 1))
     if overview.drawTerrain then
@@ -281,6 +294,16 @@ return function(H, ui, draw)
               row:sub(column, column)))
         end
       end
+    end
+
+    if opts.terrain then
+      G.pop()
+      G.push("all")
+      G.setShader(opts.mapInk)
+      G.setBlendMode("alpha", "premultiplied")
+      G.setColor(1, 1, 1, 1)
+      G.draw(opts.terrain)
+      G.pop()
     end
 
     local tileSize = layout.tileSize
