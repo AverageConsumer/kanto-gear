@@ -182,3 +182,4 @@ tests/unified_handoff_test.lua
 tests/unified_naming_test.lua
 tests/unified_summary_test.lua
 tests/v4_stamp_test.lua
+tests/walk_runtime_test.lua
