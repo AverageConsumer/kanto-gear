@@ -187,6 +187,15 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   session.discoveryPolicy.trainers,session.discoveryPolicy.items=false,false
   T.check(count("EM_ROUTE104","item")==0 and count("EM_ROUTE104","trainer")==0,"respect custom marker settings")
   session.discoveryPolicy.trainers,session.discoveryPolicy.items=true,true
+  local cave="EM_GRANITE_CAVE_B1F"
+  local policy=session.discoveryPolicy
+  policy.unvisited_maps,policy.stamp_totals,policy.hidden_items=true,true,true
+  T.check(targets.allowed("EM_OLDALE_TOWN_HOUSE1") and not targets.allowed(cave),
+    "custom item and completion options never lift cave darkness")
+  opts.info_level="spoiler"
+  T.check(targets.allowed(cave),"full spoilers allow the cave")
+  opts.info_level="enhanced"
+  T.check(not targets.allowed(cave),"enhanced keeps remote caves dark")
   local theme=up(display.drawContents,"THEME").hgss
   local guard={allow=function()return true end,epoch=1}
   local function pointer(event,x,y) display.travelPointer(event,x,y,guard) end

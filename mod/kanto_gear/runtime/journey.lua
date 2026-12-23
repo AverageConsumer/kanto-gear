@@ -7,7 +7,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
   local walk,field=display.walk,display.walkField
   local atlas
   display.travelTargets=assert(load(mod:read("runtime/travel_targets.lua"),
-    "@kanto_gear/runtime/travel_targets.lua"))()(display,compat,session,assist,mod)
+    "@kanto_gear/runtime/travel_targets.lua"))()(display,compat,session,assist)
   function display.travelAtlas() return atlas end
   local function translate(key) return THEME:translate(key) end
   local reasons={MISSING="TARGET UNAVAILABLE",CUT="NEED CUT",SURF="NEED SURF",ROCK_SMASH="NEED ROCK SMASH",

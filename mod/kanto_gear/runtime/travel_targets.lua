@@ -1,6 +1,6 @@
 -- A preview never spawns objects. Only transfer stable map-local identity
 -- from the atlas to the live field, never an old screen position or sprite.
-return function(display,compat,session,assist,mod)
+return function(display,compat,session,assist)
   local Targets=display.walkField.targets
   local T={}
   local function world() return session.game.overworld or session.game.world end
@@ -8,7 +8,8 @@ return function(display,compat,session,assist,mod)
   function T.allowed(id)
     if not assist("area_map") then return false end
     if id==session.mapId then return not display.caveMask() end
-    if display.discoveryMode()~="spoiler" then
+    -- Match Cave.active. Individual checklist permissions never lift darkness.
+    if session.discoveryPolicy.mode~="spoiler" then
       if display.gen3 then
         local def=display.travelAtlas().maps[id]
         if def and (tonumber(def.cave) or 0)~=0 then return false end
@@ -19,11 +20,7 @@ return function(display,compat,session,assist,mod)
         for _,name in ipairs(dark and dark.maps or {}) do if name==id then return false end end
       end
     end
-    if assist("unvisited_maps") then return true end
-    local visits=mod.save:get("achievement_visits",{})
-    local save=session.game.save
-    return type(visits)=="table" and visits[id]==true
-      or save and save.visited and save.visited[id]==true or false
+    return display.knownMap(id)
   end
 
   local function events(id,def)
