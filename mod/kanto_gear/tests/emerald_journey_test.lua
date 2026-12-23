@@ -234,6 +234,30 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   a.Flags.setFlag(store,nil,112,true) -- Team Aqua has escaped in the submarine.
   a.Flags.setFlag(store,nil,852,true) -- The grunts have left Lilycove.
   seen={}
+  do
+    local o={mapId=session.mapId,width=80,height=40,drawTerrain=true}
+    display.connections.refresh(o)
+    local west
+    for _,edge in ipairs(o.neighbors) do if edge.id=="EM_ROUTE124" then west=edge end end
+    local model={mapFull=true,snap=true,overview=o,walkLayout={
+      left=100,top=-160,tileSize=10,innerX=0,innerY=0,innerW=240,innerH=216}}
+    display.walkTo(model,95,105)
+    T.check(not display.walk.trip,"unpainted water is not a target")
+    west.painted=true
+    a.session.party[1].moves={}
+    display.walkTo(model,105,115)
+    T.eq(display.walk.message,"NEED SURF","water at the player's feet does not snap back to land")
+    a.session.party[1].moves={"SURF"}
+    model.walkLayout.left=200
+    local aim=display.walkTo(model,45,105,true,true)
+    T.check(aim and aim.node and not display.walk.trip,"aiming offshore cannot start Surf")
+    display.walkTo(model,45,105)
+    T.check(display.walk.trip and display.walk.trip.mode=="walk","an Explorer tap never starts a saved flight")
+    T.eq(walk(2000),"ARRIVED","Explorer boards at the shore and crosses the connection")
+    T.check(session.mapId=="EM_ROUTE124" and p.surfing and p.cellX==64 and p.cellY==66,
+      "exact offshore target uses both neighbor offsets")
+    T.eq(display.journeyDefaults().textSpeed,"fast","Explorer preserves the navigator preference")
+  end
   local house="EM_LILYCOVE_CITY_HOUSE3"
   display.beginJourney({id=house,name="House",point={kind="cell",x=3,y=5}},false,
     {mode="walk",textSpeed="fast"})

@@ -215,6 +215,17 @@ return function(assist, compat, display, mod, screenState, session)
     if node then state.preview = preview(node, x, y) end
   end
 
+  local function waterTarget(world,edge,x,y)
+    if edge then x,y=x-edge.x,y-edge.y end
+    if display.gen3 then
+      local C=display.gen3Field.Collision
+      if edge then return edge.def and C.isWaterOn and C.isWaterOn(edge.def,x,y) end
+      return C.isWater and C.isWater(x,y)
+    end
+    local map=edge and edge.view and edge.view.map or world.map
+    return map.isWaterCell and map:isWaterCell(x,y)
+  end
+
   function display.walkTo(model, x, y, run, planning, person)
     local old, actor, oldWorld, oldGame = state.node, state.player, state.world, state.game
     local oldX, oldY = state.tx, state.ty
@@ -225,7 +236,7 @@ return function(assist, compat, display, mod, screenState, session)
     if person then tx,ty,site,nearby = person.x,person.y,nil,nil end
     if not tx or (not person and not planning and not run and tx == oldX and ty == oldY) then return end
     local world, p = available(game, true)
-    if not p or p.biking or (old and (actor ~= p or oldWorld ~= world or oldGame ~= game)) then return end
+    if not p or (old and (actor ~= p or oldWorld ~= world or oldGame ~= game)) then return end
     local sx, sy = p.cellX, p.cellY
     if p.moving then
       -- Only redirect a step we actually requested. Native movement owns
@@ -234,6 +245,16 @@ return function(assist, compat, display, mod, screenState, session)
       sx, sy = p.targetX, p.targetY
     elseif not idle(world) then return end
     local edge = not person and Walk.neighbor(overview,tx,ty)
+    -- Check the pointed tile before land snapping. The ordinary walker
+    -- cannot board Surf and may substitute the adjacent shore instead.
+    if not person and not site and not overview.cave and not p.underwater
+        and (tx~=sx or ty~=sy) and waterTarget(world,edge,tx,ty) then
+      local canSurf=p.surfing or display.canSurf()
+      if planning then return {x=tx,y=ty,node=canSurf and {x=tx,y=ty} or nil} end
+      if not canSurf then return display.endJourney("NEED SURF") end
+      return display.surfTo(edge,tx,ty,p.biking)
+    end
+    if p.biking then return end
     local finish, goals
     if person then
       person = Targets.current(world,person)

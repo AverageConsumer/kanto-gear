@@ -70,6 +70,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
   -- Like Home, store UI preferences per playthrough without requiring a
   -- game save. Never persist destinations, actors, routes or input state.
   local function remember(t)
+    if t.explorer then return end
     local values={mode=t.mode,textSpeed=t.textSpeed}
     mod.save:set("journey_preferences",values)
     if session.game and mod.storage and mod.storage.write then
@@ -125,13 +126,33 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     display.explorer.locationPreview,display.explorer.view=nil,nil
     display.explorer.mapFull,session.page=true,"LOCAL"
     walk.trip={target={id=dest.id,gym=gym and dest.gym,point=dest.point},name=gym and translate("GYM").." "..dest.name or dest.name,
-      controls=controls,mode=selection.mode,textSpeed=selection.textSpeed,
+      controls=controls,mode=selection.mode,textSpeed=selection.textSpeed,explorer=dest.explorer,
       visits={},skip={},idle=0,wait=0,failures=0,hops=0}
     local last=selection.previousChoices
     if not last or last.mode~=selection.mode or last.textSpeed~=selection.textSpeed then
       remember(walk.trip)
     end
     session.dirty=true
+  end
+
+  function display.canSurf()
+    if display.gen3 then return display.gen3:toolUnlocked({move="SURF"}) end
+    return THEME.fieldTools.unlocked({move="SURF"},session.game.save,compat.isGen2())
+  end
+
+  -- An Explorer tap authorizes the visible connection only. Do not fetch
+  -- the regional atlas, route through other towns or inherit automatic Fly.
+  function display.surfTo(edge,x,y,riding)
+    local id=session.mapId
+    local direct={incoming={},exits={}}
+    if edge then
+      local link={from=id,to=edge.id,dir=edge.dir,key=edge.dir}
+      direct.incoming[edge.id],direct.exits[id]={link},{link}
+      id,x,y=edge.id,x-edge.x,y-edge.y
+    end
+    display.beginJourney({id=id,name=translate("SURF"),explorer=direct,
+      point={kind="cell",x=x,y=y}},false,{mode="walk",textSpeed="manual"})
+    if walk.trip then walk.trip.dismount=riding end
   end
 
   mod.events:on("save.loaded",function() atlas=nil; display.endJourney() end)
@@ -166,7 +187,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
         count,start=0,love.timer.getTime()
       end
     end
-    return coroutine.create(function() return plan(atlas,t,world,p,budget) end)
+    return coroutine.create(function() return plan(t.explorer or atlas,t,world,p,budget) end)
   end
 
   local function retry(t,reason)
