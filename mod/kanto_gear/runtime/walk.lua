@@ -71,7 +71,7 @@ return function(assist, compat, display, mod, screenState, session)
     return true
   end
 
-  local function available(game)
+  local function available(game, movingInput)
     if not session.active or not session.displayReady or session.page ~= "LOCAL"
         or not display.explorer.mapFull or display.explorer.locationPreview
         or display.overlayHidden or display.nativeHandoff or display.noticeShadeActive()
@@ -81,9 +81,16 @@ return function(assist, compat, display, mod, screenState, session)
         or game.linkSession or game.battle or game.transitioning or screenState() ~= "active" then return end
     local input = game.input
     if not input.isDown or not mod.input or not mod.input.press then return end
-    if input.pressQueue and #input.pressQueue > 0 then return end
+    -- Pass through a held B for native Running Shoes and movement.speed
+    -- mods. Never inject B, consume an edge or combine it with an A action.
+    local heldB = movingInput and input:isDown("b")
+    if input.pressQueue then
+      for _, key in ipairs(input.pressQueue) do
+        if key ~= "b" or not heldB then return end
+      end
+    end
     for _, key in ipairs(buttons) do
-      if input:isDown(key) then return end
+      if input:isDown(key) and not (key == "b" and heldB) then return end
     end
     local world = session.game.overworld or session.game.world
     if not world or not world.map or world.map.id ~= session.mapId then return end
@@ -154,7 +161,7 @@ return function(assist, compat, display, mod, screenState, session)
     if not model.mapFull or overview.mapId ~= session.mapId then return end
     local tx, ty = Walk.cell(model.walkLayout, x, y, overview)
     if not tx or (tx == oldX and ty == oldY) then return end
-    local world, p = available(game)
+    local world, p = available(game, true)
     if not p or p.biking or (old and (actor ~= p or oldWorld ~= world or oldGame ~= game)) then return end
     local sx, sy = p.cellX, p.cellY
     if p.moving then
@@ -191,7 +198,7 @@ return function(assist, compat, display, mod, screenState, session)
     if not state.node and not state.stick then return end
     -- Drop only our own button before looking for overlapping physical input.
     release()
-    local world, p = available(game)
+    local world, p = available(game, true)
     if state.stick then
       local down = state.stick
       if not p or session.touchDown ~= down or down.blockedUntilRelease

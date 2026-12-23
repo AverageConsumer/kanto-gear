@@ -102,6 +102,8 @@ Expand the local map in Explorer and tap an open tile to walk there.
 Drag the zoomed map to look around. The dots show the remaining path.
 Tap another open tile to change destination mid-step. Tap your character
 or the same destination to stop after this step, or take over with the D-pad.
+You can hold B while walking or steering to run where the game or a mod
+supports it. The game still decides when Running Shoes are available.
 Menus, battles and map changes cancel the walk. The map stays expanded
 when you enter a building. Tap item and trainer markers to inspect them
 as usual.
