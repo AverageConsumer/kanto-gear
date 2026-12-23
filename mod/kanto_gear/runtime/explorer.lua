@@ -463,7 +463,12 @@ return function(
     for i = #gifts, 1, -1 do
       if gifts[i].available then table.insert(wild, 1, gifts[i]) else wild[#wild + 1] = gifts[i] end
     end
-    local mapItems = Discovery.filter(allItems, function(row) return not row.outsideMap and (not row.remote or row.entrance) end)
+    -- An indoor reward belongs in the guide. Never put its ball or its
+    -- detail hit target on an outdoor door in the walking view.
+    local showEntrances = not mapOnly and not explorer.mapFull and explorer.view=="items"
+    local mapItems = Discovery.filter(allItems, function(row)
+      return not row.outsideMap and (not row.remote or showEntrances and row.entrance)
+    end)
     for _, row in ipairs(wild) do
       local def = session.game.data.pokemon and session.game.data.pokemon[row.species] or {}
       local types = (assist("dex_types") or row.caught) and (row.types or def.types or {}) or {}
@@ -493,12 +498,18 @@ return function(
     end
     if not mapOnly and explorer.selected and not selected then explorer.selected = nil end
 
-    local markers, selectedMarker = {}, nil
+    local markers, selectedMarker, escalators = {}, nil, {}
     for _, marker in ipairs(overview.markers or {}) do
       if marker.kind == "warp" then
-        local exit = not mapOnly and explorer.mapFull and not overview.cave
-          and displayRuntime.exitDirection(id,marker.x,marker.y)
-        markers[#markers + 1] = exit and {kind="warp",x=marker.x,y=marker.y,exit=exit} or marker
+        local exit, _, escalator
+        if not mapOnly and explorer.mapFull and not overview.cave then
+          exit, _, escalator = displayRuntime.exitDirection(id,marker.x,marker.y)
+        end
+        if escalator then
+          escalators[#escalators+1] = {kind="escalator",x=marker.x,y=marker.y}
+        end
+        markers[#markers + 1] = (exit or escalator) and {kind="warp",x=marker.x,y=marker.y,
+          exit=exit,escalator=escalator} or marker
       end
     end
     for _, row in ipairs(cached.fruits) do
@@ -562,7 +573,7 @@ return function(
       for _, marker in ipairs(markers) do
         mapCacheKeys[#mapCacheKeys + 1] = table.concat({ marker.kind, tostring(marker.x),
           tostring(marker.y), tostring(marker.state), tostring(marker.found), tostring(marker.exit),
-          tostring(marker.scanned), tostring(marker.picked) }, ":")
+          tostring(marker.scanned), tostring(marker.picked), tostring(marker.escalator) }, ":")
       end
     end
     local sites
@@ -575,6 +586,10 @@ return function(
           return definitions[dest] and not displayRuntime.LocationPreview.outdoor(definitions[dest],gen)
         end)
       end
+    end
+    if #escalators>0 then
+      sites=sites or {}
+      for _,s in ipairs(escalators) do sites[#sites+1]=s end
     end
     local model = {
       view = view, selected = selected, rows = rows, sites = sites, snap = true,
@@ -620,7 +635,7 @@ return function(
         if displayRuntime.gen3 and marker.kind=="person" then
           -- Tall GBA frames must leave their head inside the touch target.
           return displayRuntime.gen3:drawActor(render.G,marker.actor,x,y-tileSize/2,
-            tileSize/16,false,nil,tileSize+4)
+            tileSize/16,false,marker.state~="open" and {0.45,0.45,0.45,1} or nil,tileSize+4)
         end
         return compat.drawMapActor(marker.actor, x, y, tileSize / 16, true,
           marker.state ~= "open" and { 0.45, 0.45, 0.45, 1 } or nil)

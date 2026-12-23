@@ -327,7 +327,14 @@ return function(H, ui, draw)
           tileFrame(mx, my, marker.kind == "trainer" and colors.blueLight
             or colors.amberLight)
         end
-        if marker.kind == "trainer" or marker.kind == "person" or marker.gift then
+        if marker.entrance or marker.kind=="warp" and opts.borderless and not marker.exit and not marker.escalator then
+          -- Small door frame, distinct from a pickup even at eight pixels.
+          local x,y=anchorX-4,anchorY-4
+          box("fill",x,y,8,8,colors.outline)
+          box("fill",x+1,y+1,6,6,colors.white)
+          box("fill",x+2,y+2,4,5,colors.outline)
+          box("fill",x+4,y+4,1,1,colors.white)
+        elseif marker.kind == "trainer" or marker.kind == "person" or marker.gift then
           if opts.drawTrainer then
             opts.drawTrainer(marker, anchorX, my + tileSize, tileSize)
           end
@@ -391,6 +398,11 @@ return function(H, ui, draw)
             box("fill", ballX + 3 * unit, ballY + 3 * unit, unit, unit,
               shine)
           end
+        elseif marker.escalator then
+          box("fill", anchorX-4, anchorY-4, 8, 8, colors.outline)
+          for j=0,2 do
+            box("fill", anchorX-3+j*2, anchorY+1-j*2, 2, 2+j*2, colors.white)
+          end
         elseif marker.kind == "warp" and not marker.exit then
           box("fill", mx, my, tileSize, tileSize, colors.outline)
           local inset = math.max(1, math.floor(tileSize / 4))
@@ -423,6 +435,12 @@ return function(H, ui, draw)
     end
     local cave = overview.cave
     if cave and not cave.visible(layout, opts and opts.player, x, y) then return nil end
+    local playerDistance
+    if opts.walking and opts.player and opts.player.x and opts.player.y then
+      local px=layout.left+(opts.player.x+.5)*layout.tileSize
+      local py=layout.top+(opts.player.y+.5)*layout.tileSize
+      playerDistance=(x-px)^2+(y-py)^2
+    end
     local best, distance
     for index, marker in ipairs((opts and opts.markers)
         or overview.markers or {}) do
@@ -431,7 +449,12 @@ return function(H, ui, draw)
         local my = layout.top + (marker.y + 0.5) * layout.tileSize
         local d = (x - mx) ^ 2 + (y - my) ^ 2
         local radius = opts and opts.full and math.max(5, layout.tileSize * 0.6) or math.max(12, layout.tileSize)
-        if d <= radius ^ 2 and (not distance or d < distance)
+        local person = opts and opts.walking and marker.kind=="person"
+        if person then radius = math.max(11, layout.tileSize*.8) end
+        if d <= radius ^ 2 and (not distance or d < distance or d==distance and marker.entrance)
+            and (not person or not playerDistance or d < playerDistance)
+            and mx>=layout.innerX and mx<layout.innerX+layout.innerW
+            and my>=layout.innerY and my<layout.innerY+layout.innerH
             and (not cave or cave.visible(layout, opts and opts.player, mx, my)) then
           best, distance = index, d
         end

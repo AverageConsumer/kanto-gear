@@ -80,6 +80,47 @@ local function emeraldField(display,game,maps,session,world,p)
   display.refreshPeople(model,101)
   for _,marker in ipairs(model.markers) do T.check(marker.npc~=nurse.npc,"invisible object removed") end
   nurse.npc.invisible=false
+  local guideTrainer={kind="trainer", x=4, y=4, actor={index=2}, state="open"}
+  local guideGift={kind="item", gift=true, x=10, y=6, actor={index=3}, state="open"}
+  model.baseMarkers,model.peopleKey,model.markers=nil,nil,{guideTrainer,guideGift}
+  display.refreshPeople(model,102)
+  T.eq(#model.markers,4,"walking view never duplicates live people with guide portraits")
+  local localPerson
+  for _,marker in ipairs(model.markers) do
+    T.check(marker.kind=="person","the walking map gives live interactions priority")
+    if marker.x==4 and marker.y==4 then localPerson=marker end
+  end
+  T.check(localPerson and localPerson.npc==O.find(2),"a guide entry stays attached to the live actor")
+  p.cellX,p.cellY,p.facing=4,5,"up"
+  target(4,4,localPerson); tick()
+  T.check(game.input:wasPressed("a"),"A works on a person away from the service counter")
+  reset()
+  local elevation = p.currentElevation
+  for _,floor in ipairs({"1F","2F"}) do
+    loadField("EM_OLDALE_TOWN_POKEMON_CENTER_"..floor,7,6)
+    p.currentElevation = C.elevationAt(p.cellX,p.cellY)
+    local _,_,escalator=display.exitDirection(session.mapId,1,6)
+    T.check(escalator,"native escalator has an enlarged touch target")
+    model.sites={{x=1,y=6,kind="escalator"}}
+    target(1,5)
+    T.check(display.walk.tx==1 and display.walk.ty==6,"upper part of escalator selects its entrance")
+    local step = display.walk.node
+    while step.next do
+      local d = step.next
+      tick()
+      T.check(game.input:isDown(d.dir),"replay the planned direction at the real elevation")
+      T.check(C.canEnter(game,d.x,d.y,{fromX=p.cellX,fromY=p.cellY,elevation=p.currentElevation,dir=d.dir}),
+        "each escalator step is legal at its own elevation")
+      if not d.next then
+        T.check(p.currentElevation==0 and d.dir=="left" and C.isEscalatorWarp(game,d.x,d.y,d.dir),
+          "approach the native escalator through the height change")
+      end
+      p.currentElevation=C.nextElevation(C._mapDef,p.currentElevation,d.x,d.y,p.cellX,p.cellY)
+      p.cellX,p.cellY,step=d.x,d.y,d
+    end
+    reset()
+  end
+  p.currentElevation=elevation
   session.mapId,world.map.id,game.session.map,game.currentMap = original,original,original,current
   display.touchGuard.pending = false
 end
@@ -336,10 +377,22 @@ local function test(run, display, game, maps)
     world.npcAtCell=function(_,x,y) if x==npc.cellX and y==npc.cellY then return npc end end
     display.refreshPeople(display.explorer.renderModel,now+1)
     p.facing="up"
-    pointer("down",0,-l.tileSize); pointer("up",0,-l.tileSize); tick()
+    pointer("down",10,-l.tileSize); pointer("up",2,-l.tileSize); tick()
     T.check(game.input:wasPressed("a"),"touch an adjacent local NPC to talk")
     tick()
     T.check(not game.input:wasPressed("a"),"one NPC touch never advances dialogue")
+    local actor = {kind="person",npc=npc,x=2,y=2}
+    npc.moving,npc.targetX,npc.targetY=true,3,2
+    display.walkTo(model,70,120,false,false,actor)
+    T.check(display.walk.finish and display.walk.finish.person.x==3,"aim for a walking NPC's landing")
+    npc.cellX,npc.moving=3,false
+    npc.cellY=3
+    tick()
+    T.check(display.walk.finish and display.walk.finish.dir=="right","same person can move during approach")
+    p.facing="right"
+    tick()
+    T.check(game.input:wasPressed("a") and not display.walk.node,"confirm once after following the person")
+    tick()
     display.touchGuard.pending=false
     world.npcs={}
     display.refreshPeople(display.explorer.renderModel,now+2)

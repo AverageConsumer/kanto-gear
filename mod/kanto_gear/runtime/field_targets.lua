@@ -21,26 +21,34 @@ return function(compat, display, session)
     model.peopleAt = now + .15
     if not model.baseMarkers then
       model.baseMarkers, model.baseKey = model.markers, model.mapCacheKey
-      model.taken, model.known = {}, {}
-      for _, m in ipairs(model.markers) do
-        if m.kind ~= "warp" then
-          model.taken[m.y*model.overview.width+m.x] = true
+      model.taken, model.known, model.peopleAtCell = {}, {}, {}
+      for i, m in ipairs(model.markers) do
+        local cell = m.y*model.overview.width+m.x
+        if m.kind == "trainer" or m.gift then
+          model.peopleAtCell[cell] = i
           local a = m.actor
-          if a and a.index then model.known[a.index] = true end
-          if a and a.id then model.known[a.id] = true end
+          if a and a.index then model.known[a.index] = i end
+          if a and a.id then model.known[a.id] = i end
+        elseif m.kind ~= "warp" then
+          model.taken[cell] = true
         end
       end
     end
-    local people, keys = {}, {}
+    local people, keys, replaced = {}, {}, {}
     local function collect(npc, id)
-      if not visible(npc) or model.known[id] then return end
+      if not visible(npc) then return end
       local x,y = npc.cellX,npc.cellY
       local def = npc.def or {}
       local sprite = npc.spriteId or npc.spriteDef and npc.spriteDef.id or def.sprite
       if not x or not y or x < 0 or y < 0 or x >= model.overview.width or y >= model.overview.height
           or model.taken[y*model.overview.width+x] or (not sprite and not npc.graphicsId) then return end
-      local actor = {spriteId=sprite, palette=def.palette, graphicsId=npc.graphicsId, facing=npc.facing}
-      people[#people+1] = {kind="person", state="open", actor=actor, npc=npc, x=x, y=y}
+      -- A live person owns the tap on the walking map, even when the guide
+      -- also lists them as a trainer or gift. The guide keeps its snapshot.
+      local index = model.known[id] or model.known[def.index] or model.peopleAtCell[y*model.overview.width+x]
+      local entry = model.baseMarkers[index]
+      if entry then replaced[index] = true end
+      local actor = {id=id, spriteId=sprite, palette=def.palette, graphicsId=npc.graphicsId, facing=npc.facing}
+      people[#people+1] = {kind="person", state=entry and entry.state or "open", actor=actor, npc=npc, x=x, y=y}
       keys[#keys+1] = table.concat({tostring(id),tostring(npc),x,y,tostring(npc.facing),tostring(npc.graphicsId or sprite)},":")
     end
     if adapter then
@@ -54,7 +62,7 @@ return function(compat, display, session)
     local key = table.concat(keys,"/")
     if key == model.peopleKey then return false end
     local markers = {}
-    for _,m in ipairs(model.baseMarkers) do markers[#markers+1] = m end
+    for i,m in ipairs(model.baseMarkers) do if not replaced[i] then markers[#markers+1] = m end end
     for _,m in ipairs(people) do markers[#markers+1] = m end
     model.markers, model.peopleKey = markers, key
     model.mapCacheKey = (model.baseKey or "") .. "|" .. key
@@ -72,14 +80,23 @@ return function(compat, display, session)
     return world.map.isCounterCell and world.map:isCounterCell(x,y)
   end
 
-  function Targets.present(world, person)
+  -- Track the original object, never whichever actor occupies its old cell.
+  -- A moving object reserves its landing before the sprite reaches it.
+  function Targets.current(world, person)
     local npc = person.npc
-    if not visible(npc) or npc.moving or npc.cellX ~= person.x or npc.cellY ~= person.y then return false end
+    if not visible(npc) then return end
+    local x,y = npc.cellX,npc.cellY
+    if npc.moving and npc.targetX and npc.targetY then x,y=npc.targetX,npc.targetY end
     if display.gen3Field then
       local objects = display.gen3Field.Objects
-      return objects._mapId == session.mapId and objects.at(person.x,person.y) == npc
-    end
-    return world:npcAtCell(person.x,person.y) == npc
+      if objects._mapId ~= session.mapId or objects.at(x,y) ~= npc then return end
+    elseif world:npcAtCell(npc.cellX,npc.cellY) ~= npc then return end
+    if x==person.x and y==person.y then return person end
+    return {npc=npc,x=x,y=y}
+  end
+
+  function Targets.present(world,person)
+    return not person.npc.moving and Targets.current(world,person)==person
   end
 
   -- Breadth-first search stops at the closest cell from which A will
@@ -102,8 +119,12 @@ return function(compat, display, session)
     if display.gen3Field then
       local C = display.gen3Field.Collision
       if not C.warpAt(x,y) then return end
-      local dir = C.arrowWarpDir and C.arrowWarpDir(C.behavior(x,y))
+      local behavior = C.behavior(x,y)
+      local dir = C.arrowWarpDir and C.arrowWarpDir(behavior)
+        or C.stairWarpDir and C.stairWarpDir(behavior)
       if dir then return dir end
+      -- Escalators trigger by stepping onto them, not from a mat.
+      if C.isEscalator and C.isEscalator(behavior) then return nil,nil,true end
       if preview then return end
       if C.isDoorWarp and C.isDoorWarp(display.sourceGame,x,y) then return "up",true end
       if C.isExitWarp and C.isExitWarp(display.sourceGame,x,y) then return "down" end

@@ -17,9 +17,12 @@ function Walk.plan(sx, sy, tx, ty, width, height, canEnter, nearby, goals)
     for _, d in ipairs(directions) do
       local x, y = prev.x + d[1], prev.y + d[2]
       local key = y * width + x
-      if x >= 0 and y >= 0 and x < width and y < height and not seen[key]
-          and canEnter(prev.x, prev.y, x, y, d[3]) then
-        local node = { x = x, y = y, dir = d[3], prev = prev }
+      local allowed, elevation
+      if x >= 0 and y >= 0 and x < width and y < height and not seen[key] then
+        allowed, elevation = canEnter(prev.x, prev.y, x, y, d[3], prev.elevation)
+      end
+      if allowed then
+        local node = { x = x, y = y, dir = d[3], prev = prev, elevation = elevation }
         if goals and goals[key] or not goals and x == tx and y == ty then
           best = node
           break
@@ -72,9 +75,14 @@ function Walk.destination(model,x,y)
   for _,s in ipairs(model.sites or {}) do
     local dx,dy=fx-s.x,fy-s.y
     local d=dx*dx+dy*dy
-    if dx>=-1.5 and dx<(s.wide and 4.5 or s.kind=="door" and 1.5 or 2.5)
-        and dy>=(s.wide and -5.5 or s.kind=="door" and -2.5 or -3.5)
-        and dy<.5 and (not dist or d<dist) then nearest,dist=s,d end
+    local hit
+    if s.kind=="escalator" then
+      hit=math.abs(dx)<.9 and dy>=-1.5 and dy<.6
+    else
+      hit=dx>=-1.5 and dx<(s.wide and 4.5 or s.kind=="door" and 1.5 or 2.5)
+        and dy>=(s.wide and -5.5 or s.kind=="door" and -2.5 or -3.5) and dy<.5
+    end
+    if hit and (not dist or d<dist) then nearest,dist=s,d end
   end
   if nearest then return nearest.x,nearest.y,nearest end
   return cx,cy,nil,model.snap and {x=fx,y=fy} or nil

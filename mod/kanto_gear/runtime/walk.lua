@@ -64,7 +64,7 @@ return function(assist, compat, display, mod, screenState, session)
     local drag = down.localMap
     if not drag then return false end
     local dx, dy = x - drag.x, y - drag.y
-    if not drag.moved and dx*dx + dy*dy < 36 then return false end
+    if not drag.moved and dx*dx + dy*dy < (drag.person and 100 or 36) then return false end
     drag.moved = true
     state.preview = nil
     if drag.onPlayer then
@@ -143,11 +143,16 @@ return function(assist, compat, display, mod, screenState, session)
     if display.gen3 then
       local C = display.gen3Field.Collision
       local Forced = require("src.core.game3.forced_movement")
-      return function(fx, fy, x, y, dir)
+      return function(fx, fy, x, y, dir, elevation)
         if (x ~= tx or y ~= ty) and (C.warpAt(x,y)
             or Forced.isForcedMovementTile(C.behavior(x,y))) then return false end
-        return C.canEnter(display.sourceGame, x, y, { fromX = fx, fromY = fy,
-          elevation = p.currentElevation, surfing = p.surfing == true, dir = dir })
+        -- Each planned step starts at the preceding cell's elevation. Live
+        -- checks still start at the actual player's height, even on bridges.
+        local level = elevation or p.currentElevation
+        if not C.canEnter(display.sourceGame, x, y, { fromX = fx, fromY = fy,
+            elevation = level, surfing = p.surfing == true, dir = dir }) then return false end
+        if C.nextElevation then level = C.nextElevation(C._mapDef, level, x, y, fx, fy) end
+        return true, level
       end
     end
     local gen2 = compat.isGen2()
@@ -199,8 +204,9 @@ return function(assist, compat, display, mod, screenState, session)
     end
     local enter = terrain(world, p)
     local node, x, y = Walk.plan(p.cellX, p.cellY, pin.x, pin.y, o.width, o.height,
-      function(fx, fy, cx, cy, dir)
-        return (cx ~= pin.x or cy ~= pin.y) and enter(fx, fy, cx, cy, dir)
+      function(fx, fy, cx, cy, dir, elevation)
+        if cx == pin.x and cy == pin.y then return false end
+        return enter(fx, fy, cx, cy, dir, elevation)
       end, {x=pin.x, y=pin.y, adjacent=true})
     if node then state.preview = preview(node, x, y) end
   end
@@ -213,7 +219,7 @@ return function(assist, compat, display, mod, screenState, session)
     if not model.mapFull or overview.mapId ~= session.mapId then return end
     local tx, ty, site, nearby = Walk.destination(model, x, y)
     if person then tx,ty,site,nearby = person.x,person.y,nil,nil end
-    if not tx or (not planning and not run and tx == oldX and ty == oldY) then return end
+    if not tx or (not person and not planning and not run and tx == oldX and ty == oldY) then return end
     local world, p = available(game, true)
     if not p or p.biking or (old and (actor ~= p or oldWorld ~= world or oldGame ~= game)) then return end
     local sx, sy = p.cellX, p.cellY
@@ -225,9 +231,11 @@ return function(assist, compat, display, mod, screenState, session)
     elseif not idle(world) then return end
     local finish, goals
     if person then
-      if not Targets.present(world, person) then return end
+      person = Targets.current(world,person)
+      if not person then return end
+      tx,ty = person.x,person.y
       goals = Targets.talkCells(world, overview, person)
-      finish = {person=person, overview=overview}
+      finish = {person=person, overview=overview, corrections=0}
     else
       local dir, door = Targets.transition(world,tx,ty)
       if dir then
@@ -237,19 +245,20 @@ return function(assist, compat, display, mod, screenState, session)
         nearby = nil
       end
     end
-    local enter = terrain(world, p, tx, ty)
+    local enter = terrain(world, p, not person and tx, not person and ty)
     if overview.cave then
       local cave, layout, player = overview.cave, model.walkLayout, { x = p.cellX, y = p.cellY }
       if not cave.visible(layout, player, x, y) then return end
       local check = enter
-      enter = function(fx, fy, cx, cy, dir)
-        return cave.visible(layout, player, layout.left + (cx + 0.5) * layout.tileSize,
-          layout.top + (cy + 0.5) * layout.tileSize) and check(fx, fy, cx, cy, dir)
+      enter = function(fx, fy, cx, cy, dir, elevation)
+        if not cave.visible(layout, player, layout.left + (cx + 0.5) * layout.tileSize,
+            layout.top + (cy + 0.5) * layout.tileSize) then return false end
+        return check(fx, fy, cx, cy, dir, elevation)
       end
     end
     local node, endX, endY = Walk.plan(sx, sy, tx, ty, overview.width, overview.height, enter, nearby, goals)
     if planning then return preview(node, endX or tx, endY or ty) end
-    if not node or (not run and endX==oldX and endY==oldY) then return end
+    if not node or (not person and not run and endX==oldX and endY==oldY) then return end
     if p.moving then node = { x = old.x, y = old.y, next = node } end
     if finish then finish.dir = goals[endY*overview.width+endX] end
     state.finish = finish
@@ -333,9 +342,30 @@ return function(assist, compat, display, mod, screenState, session)
       node = node.next
       state.node, state.wait = node, 0
     end
-    local dest = node.next
     if p.cellX ~= node.x or p.cellY ~= node.y or state.wait >= 18 then return display.stopWalk() end
     local finish = state.finish
+    if finish and finish.person then
+      local o = finish.overview
+      local current = Targets.current(world,finish.person)
+      if not current then return display.stopWalk() end
+      if current ~= finish.person then
+        -- Reconsider at cell boundaries only. Never chase off into the
+        -- dark or keep the player walking after a wandering NPC indefinitely.
+        if o.cave or finish.corrections>=3 then return display.stopWalk() end
+        local goals = Targets.talkCells(world,o,current)
+        local nextPath,x,y = Walk.plan(p.cellX,p.cellY,current.x,current.y,o.width,o.height,state.enter,nil,goals)
+        if not nextPath then return display.stopWalk() end
+        finish.corrections,finish.person,finish.dir = finish.corrections+1,current,goals[y*o.width+x]
+        node,state.node,state.tx,state.ty,state.wait = nextPath,nextPath,x,y,0
+        session.dirty = true
+      end
+      if not node.next and current.npc.moving then
+        finish.wait = (finish.wait or 0)+1
+        if finish.wait>60 then display.stopWalk() end
+        return
+      end
+    end
+    local dest = node.next
     if not dest and finish then
       runButton(game,false)
       if session.touchDown or game.input:isDown("b") then return display.stopWalk() end

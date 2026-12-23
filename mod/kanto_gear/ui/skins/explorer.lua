@@ -449,7 +449,7 @@ return function(H, ui, K)
       image=model.image,player=model.player,markers=model.markers,focus=focus,
       selected=model.selectedMarker,
       drawTrainer=model.drawTrainer and function(marker,cx,feet,size)
-        local side=max(12,size)
+        local side=max(marker.kind=="person" and 14 or 12,size)
         model.drawTrainer(marker,cx,floor(feet+(side-size)/2+.5),side)
       end,
       drawPlayer=model.drawPlayer and function(player,cx,feet,size)
@@ -480,7 +480,7 @@ return function(H, ui, K)
       end
       for _,site in ipairs(model.sites or {}) do
         local sx,sy=markerPoint(layout,site)
-        if site.kind~="door" and (not px or math.abs(px-sx)>19 or math.abs(py-sy+11)>20) then
+        if (site.kind=="center" or site.kind=="shop") and (not px or math.abs(px-sx)>19 or math.abs(py-sy+11)>20) then
           pin(self,sx,sy-11,site.kind)
         end
       end
@@ -501,6 +501,14 @@ return function(H, ui, K)
       local sx,sy=markerPoint(layout,model.walk.focus)
       RING(sx-10,sy-10,21,2,colors.outline)
       RING(sx-9,sy-9,19,1,WHITE)
+    end
+    local talk=model.walk and model.walk.finish and model.walk.finish.person
+    if talk and not model.overview.cave then
+      local sx,sy=markerPoint(layout,talk)
+      local top=sy<layout.innerY+24 and sy+10 or sy-22
+      RR(sx-6,top,12,12,4,colors.outline)
+      RR(sx-5,top+1,10,10,3,self.tok.paper)
+      self:withoutShadow(self.partyInfoCentered,self,"A",sx-6,top,12,12,colors.ink,0)
     end
     G.setScissor()
     place(self,model)
@@ -811,7 +819,7 @@ return function(H, ui, K)
       local focus=focusOf(model)
       local layout=model.walkLayout or layoutOf(model)
       local marker=self:mapMarkerAt(x,y,model.overview,{x=mx,y=my,w=mw,h=mh},{
-        player=model.player,focus=focus,markers=model.markers,full=true,cellSize=cellSize(model)})
+        player=model.player,focus=focus,markers=model.markers,full=true,walking=model.mapFull,cellSize=cellSize(model)})
       if model.mapFull and marker then
         local m=model.markers[marker]
         if m.kind=="person" then return "person",marker end

@@ -92,9 +92,10 @@ return function(
     local down = { epoch = guard.epoch, at = love.timer.getTime() }
     displayRuntime.beginMapDrag(down, x, y)
     local drag, model = down.localMap, displayRuntime.explorer.renderModel
-    if drag and not drag.onPlayer then
+    if drag then
       local action, slot = THEME.hgss:explorerHit(x / THEME.hgssScale, y / THEME.hgssScale, model)
-      if not action or action == "person" or action == "marker" and model.markers[slot].kind == "warp" then
+      if action == "person" or not drag.onPlayer and
+          (not action or action == "marker" and model.markers[slot].kind == "warp") then
         down.redirect = drag.target
         if action == "person" then
           down.person, drag.noAim = model.markers[slot], true
@@ -200,7 +201,7 @@ return function(
             displayRuntime.explorer.renderModel)
           if hit == "label" then session.touchDown.blockedUntilRelease = true
           elseif hit == "person" then
-            drag.person, drag.noAim = displayRuntime.explorer.renderModel.markers[slot], true
+            drag.person, drag.noAim, drag.onPlayer = displayRuntime.explorer.renderModel.markers[slot], true, false
           elseif hit == "recenter" then session.touchDown.localMap = nil
           else drag.noAim = hit ~= nil end
         end
@@ -234,7 +235,9 @@ return function(
       if session.touchDown.localMap and displayRuntime.updateWalkAim(love.timer.getTime(), mapX, mapY) then return end
       if session.touchDown.redirect then
         local drag = session.touchDown.localMap
-        if (mapX - drag.x)^2 + (mapY - drag.y)^2 >= 36 then displayRuntime.stopWalk() end
+        if (mapX - drag.x)^2 + (mapY - drag.y)^2 >= (session.touchDown.person and 100 or 36) then
+          displayRuntime.stopWalk()
+        end
         return
       end
       session.touchDown.currentX, session.touchDown.currentY = x, y
@@ -279,7 +282,8 @@ return function(
       if down.redirect then
         session.touchDown = nil
         local drag = down.localMap
-        if guard:allow(love.timer.getTime(), down.epoch) and (mapX - drag.x)^2 + (mapY - drag.y)^2 < 36 then
+        if guard:allow(love.timer.getTime(), down.epoch)
+            and (mapX - drag.x)^2 + (mapY - drag.y)^2 < (down.person and 100 or 36) then
           displayRuntime.walkTo(down.redirect, drag.x, drag.y,
             displayRuntime.Home.longPress(love.timer.getTime() - down.at, 0, 0), false, down.person)
         else
