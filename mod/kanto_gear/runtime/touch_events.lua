@@ -45,7 +45,9 @@ return function(
       tostring(session.partyActionSlot), tostring(displayRuntime.localSummary),
       tostring(displayRuntime.localSummary and displayRuntime.localSummary.page),
       tostring(displayRuntime.nativeSummary and displayRuntime.nativeSummary.page), tostring(session.page), tostring(mode),
-      tostring(session.page == "MAP" and displayRuntime.regionCursor.fly), tostring(session.page == "MAP" and session.mapId),
+      tostring(session.page == "MAP" and displayRuntime.regionCursor.fly),
+      tostring((session.page == "MAP" or session.page == "LOCAL") and session.mapId),
+      tostring(session.page == "LOCAL" and displayRuntime.explorer.mapFull),
       tostring(displayRuntime.touchChoice and displayRuntime.touchChoice.page),
       tostring(session.page == "PSS" and (displayRuntime.pss.state .. ":"
         .. tostring(displayRuntime.pss.inUse) .. ":" .. tostring(displayRuntime.pss.selected)
@@ -136,6 +138,11 @@ return function(
         return
       end
       local mode, top = screenState()
+      if displayRuntime.walk.node and mode == "active" then
+        displayRuntime.stopWalk()
+        session.touchDown = { blockedUntilRelease = true }
+        return
+      end
       local speed = not (session.battle and currentBattleUIMode() == "info") and textTouch(top) == "speed"
       session.touchDown = { x = x, y = y,
         epoch = guard.epoch,
@@ -162,6 +169,9 @@ return function(
           or (emptyHome and hy >= 30 and "__empty" or nil)
       end
       session.touchDown.homeHelp = displayRuntime.homeHelpActive()
+      if mode == "active" and session.page == "LOCAL" then
+        displayRuntime.beginMapDrag(session.touchDown, mapX, mapY)
+      end
       if mode == "active" and not session.battle and session.page == "STORE" and THEME.style == "hgss"
           and displayRuntime.home.storeView == "apps" and not displayRuntime.home.storeConfirm
           and not displayRuntime.home.storeReceived then
@@ -189,6 +199,9 @@ return function(
       session.dirty = true
     elseif (action == "move" or action == "moved") and x and session.touchDown then
       session.touchDown.currentX, session.touchDown.currentY = x, y
+      if session.touchDown.localMap and guard:allow(love.timer.getTime(), session.touchDown.epoch) then
+        displayRuntime.dragLocalMap(session.touchDown, mapX, mapY)
+      end
       if session.touchDown.storeView and guard:allow(love.timer.getTime(), session.touchDown.epoch) then
         displayRuntime.dragStoreScroll(session.touchDown, mapY)
       end
@@ -223,6 +236,7 @@ return function(
         holdTextSpeed(false)
         return
       end
+      if down.localMap and displayRuntime.dragLocalMap(down, mapX, mapY) then return end
       if down.storeView then
         displayRuntime.dragStoreScroll(down, mapY)
         return

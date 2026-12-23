@@ -223,6 +223,8 @@ return function(H, ui, K)
     return MAP_X, MAP_Y, MAP_W, MAP_H
   end
   local function focusOf(model)
+    if model.walk and model.walk.focus then return model.walk.focus end
+    if model.walk and model.walk.node then return model.player end
     local marker = model.selectedMarker
     return marker and (marker.kind == "trainer" or marker.kind == "fruit" or marker.gift or marker.entrance) and marker or model.player
   end
@@ -585,11 +587,13 @@ return function(H, ui, K)
     local x, y, w, h = mapFrame(model)
     local focus = focusOf(model)
     local layout = self:mapOverview(model.overview, x, y, w, h, {
+      walk = model.walk,
       retainFrame = retained, snapshot = model.mapSnapshot, cacheKey = model.mapCacheKey,
       image = model.image, player = model.player, markers = model.markers, focus = focus,
       selected = model.selectedMarker, drawPlayer = model.drawPlayer,
       drawTrainer = model.drawTrainer, full = model.mapFull, zoom = model.mapZoom,
     })
+    model.walkLayout = layout
     if model.canScan and model.player and focus == model.player and layout then
       local G = ui.graphics
       local px = layout.left + (model.player.x + 0.5) * layout.tileSize
@@ -814,7 +818,7 @@ return function(H, ui, K)
       if layout then
         local px = layout.left + (model.player.x + 0.5) * layout.tileSize
         local py = layout.top + (model.player.y + 0.5) * layout.tileSize
-        local radius = max(12, layout.tileSize)
+        local radius = model.mapFull and max(5, layout.tileSize * 0.6) or max(12, layout.tileSize)
         if (x - px) ^ 2 + (y - py) ^ 2 <= radius ^ 2 then return "player_scan" end
       end
     end

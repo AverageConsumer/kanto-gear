@@ -1305,6 +1305,14 @@ function love.load()
           if uncaught then love.graphics.setShader() end
         end,
       }
+      if explorerMap and os.getenv("KANTO_GEAR_PREVIEW_WALK") == "1" then
+        local node = { x = explorerModel.player.x, y = explorerModel.player.y }
+        explorerModel.walk = { node = node }
+        for i = 1, 9 do
+          node.next = { x = node.x + (i <= 5 and 1 or 0), y = node.y + (i > 5 and 1 or 0) }
+          node = node.next
+        end
+      end
       theme:explorer(explorerModel)
       if explorerTrainerDetail then
         local first, second = theme:splitPartyInfo(selected.label, 75)

@@ -4,6 +4,7 @@ return function(
   moveGridLayout, render, session, usePalette
 )
   function displayRuntime.clearExplorerSnapshot()
+    if displayRuntime.stopWalk then displayRuntime.stopWalk() end
     local preview = displayRuntime.explorer.locationPreview
     if preview and preview.locationImage then preview.locationImage:release() end
     if preview and preview.locationRenderer then preview.locationRenderer:release() end

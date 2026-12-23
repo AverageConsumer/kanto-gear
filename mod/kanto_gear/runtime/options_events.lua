@@ -55,7 +55,11 @@ return function(
     session.mapId, session.pendingFly, session.pendingAction, session.fieldChoice, session.dirty =
       payload.mapId, nil, nil, nil, true
     displayRuntime.lastStepAt = nil
+    local explorer = displayRuntime.explorer
+    local expanded = session.page == "LOCAL" and explorer.mapFull
+    local zoom = explorer.mapZoom
     invalidateLocalMap()
+    if expanded then explorer.mapFull, explorer.mapZoom = true, zoom end
     displayRuntime.pokedex.data = nil
     session.guidePage, displayRuntime.guideDetail, session.areaPage = 1, nil, 1
     session.radarOpen = false

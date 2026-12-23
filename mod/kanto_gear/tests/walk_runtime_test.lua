@@ -1,0 +1,171 @@
+local T = require("tests.modkit")
+local path = assert(os.getenv("KANTO_GEAR_MOD_PATH"))
+local up = dofile(path .. "/tests/support/runtime.lua").get
+local Walk = dofile(path .. "/features/walk.lua")
+local gen = tonumber(os.getenv("KANTO_GEAR_TEST_GEN"))
+local function hook(run,name)
+  for _,entry in ipairs(run.loader.hooks.chains[name] or {}) do
+    if entry.owner == "kanto_gear" then return entry.callback end
+  end
+end
+
+local function test(run, display, game)
+  local compose, input = hook(run,"render.compose"), hook(run,"input.step")
+  local touch = up(compose, "touchEvent")
+  local session = up(display.walkTo, "session")
+  local world = session.game.overworld or session.game.world
+  local p = world.player
+  local now = 100
+  T.love.timer.getTime = function() return now end
+  game.input = setmetatable({}, { __index = require("src.core.Input") })
+  game.input:init()
+  game.input.pollPads = function() end
+  run.loader.modOptions.kanto_gear.info_level = "spoiler"
+  session.active,session.displayReady,session.page = true,true,"LOCAL"
+  local id = gen == 3 and game.session.map or "PALLET_TOWN"
+  session.mapId,world.map.id = id,id
+  display.explorer.mapFull = true
+  local map = world.map
+  local function free(x,y) return x ~= 4 or y ~= 3 end
+  map.warpAtCell = function(_,x,y) return x == 4 and y == 2 end
+  map.isWalkableCell = function(_,x,y) return free(x,y) end
+  map.isWalkable = map.isWalkableCell
+  map.cellCollision = function() return 0 end
+  map.stepPermitted = function() return true end
+  world.acceptsMenuInput = function() return true end
+  world.npcAt = function() end
+  world.entities = {p}
+  if gen == 3 then
+    session.battle = nil -- Emerald's shared fixture ends on a synthetic battle.
+    display.gen3Field.busy = function() return false end
+    display.gen3Field.Collision = {
+      canEnter = function(_,x,y) return free(x,y) end, behavior = function() return 0 end,
+      warpAt = function(x,y) return map:warpAtCell(x,y) end }
+    session.game.stack.states = { world }
+  end
+  p.cellX,p.cellY,p.moving,p.px,p.py = 2,3,false,32,48
+  local model = { mapFull=true, overview={ mapId=id,width=10,height=8 },
+    walkLayout={left=30,top=80,innerX=30,innerY=80,innerW=160,innerH=128,tileSize=16} }
+  local function begin()
+    display.walkTo(model,134,136)
+    T.check(display.walk.node,"map tap plans a route")
+  end
+  local function tick()
+    display.stepWalk(game)
+    game.input:step()
+  end
+  T.eq(Walk.cell(model.walkLayout,190,136,model.overview),nil,"panel edge is inert")
+  T.eq(Walk.cell(model.walkLayout,134,136,model.overview),6,"tile center")
+  display.walkTo(model,102,136)
+  T.eq(display.walk.node,nil,"unreachable wall is inert")
+  model.overview.cave = dofile(path .. "/core/cave.lua")
+  display.walkTo(model,134,136)
+  T.eq(display.walk.node,nil,"cannot plan through the dark")
+  display.walkTo(model,86,136)
+  T.check(display.walk.node,"visible cave step")
+  display.stopWalk()
+  model.overview.cave = nil
+  begin()
+  local nx = display.walk.node
+  local count = 0
+  while nx.next do
+    nx = nx.next
+    T.check(free(nx.x,nx.y) and not map:warpAtCell(nx.x,nx.y),"no wall or unrequested warp")
+    tick()
+    T.check(game.input:isDown(nx.dir),"native input starts step")
+    p.moving,p.targetX,p.targetY = true,nx.x,nx.y
+    tick()
+    T.check(not game.input:isDown(nx.dir),"direction released in motion")
+    p.cellX,p.cellY,p.moving = nx.x,nx.y,false
+    count = count+1
+  end
+  tick()
+  T.eq(count,6,"shortest route around wall")
+  T.eq(display.walk.node,nil,"stops at destination")
+  p.cellX,p.cellY = 2,3
+  begin(); tick()
+  game.input:sourcePress("left","test")
+  tick()
+  T.check(not display.walk.node and game.input:isDown("left"),"physical input takes over")
+  game.input:sourceRelease("left","test")
+  begin(); tick()
+  run.loader.events:emit("screen.pushed",{})
+  T.check(not display.walk.node and not game.input:isDown("right"),"menu releases direction")
+  begin()
+  session.displayReady = false
+  tick()
+  T.eq(display.walk.node,nil,"lost display stops movement")
+  session.displayReady = true
+  if gen ~= 3 then
+    -- Exercise the real cell and turn timers without starting the app.
+    setmetatable(p,{__index=require(gen == 2 and "src.world.gen2.Player" or "src.world.Player")})
+    p.turnTimer,p.turnArmed,p.stepFrames,p.facing,p.animClock = 0,true,8,"left",0
+    p.targetX,p.targetY = nil,nil
+    map.inBounds = function(_,x,y) return x>=0 and x<10 and y>=0 and y<8 end
+    begin()
+    for frame=1,160 do
+      tick()
+      for _,dir in ipairs({"up","down","left","right"}) do
+        if game.input:isDown(dir) then p:tryMove(dir,map,world.entities) end
+      end
+      p:update()
+      if not display.walk.node then break end
+    end
+    T.check(not display.walk.node and p.cellX==6 and p.cellY==3,"native turn, detour and landing")
+    p.cellX,p.cellY,p.px,p.py = 2,3,32,48
+    local rows = {}
+    for i=1,8 do rows[i] = string.rep(" ",10) end
+    model.overview.rows,model.overview.markers = rows,{}
+    session.localMap = model.overview
+    display.explorer.data = nil
+    display.explorer.mapZoom = 3
+    display.drawContents()
+    local rendered = display.explorer.renderModel
+    local l = rendered.walkLayout
+    local x,y = l.left+5.5*l.tileSize,l.top+3.5*l.tileSize
+    display.syncTouchGuard(); now=now+1
+    local drag = {}
+    display.beginMapDrag(drag,x,y)
+    display.dragLocalMap(drag,x-14,y+3)
+    T.check(display.walk.focus and not display.walk.node,"pan without moving")
+    display.stopWalk()
+    touch(("down,%d,%d"):format(x,y),240,216)
+    touch(("move,%d,%d"):format(x-14,y),240,216)
+    touch(("up,%d,%d"):format(x,y),240,216)
+    T.eq(display.walk.node,nil,"drag back to origin cannot trigger walking")
+    display.stopWalk()
+    display.drawContents()
+    touch(("tap,%d,%d"):format(x,y),240,216)
+    T.check(display.walk.node,"rendered map accepts an actual Explorer tap")
+    input(function() end,game,1/60)
+    T.check(game.input:isDown("right"),"input hook holds the first direction")
+    game.input:step()
+    now=now+1
+    touch(("tap,%d,%d"):format(x,y),240,216)
+    T.check(not display.walk.node and not game.input:isDown("right"),"tap again to stop")
+    run.loader.events:emit("map.entered",{game=game,mapId=id})
+    T.check(display.explorer.mapFull and display.explorer.mapZoom==3,"map changes preserve walking view")
+  end
+end
+
+if gen == 3 then
+  _G.KANTO_GEAR_RENDER_CAPTURE = test
+  dofile(path .. "/tests/gen3_fixture.lua")
+else
+  local run = T.sdk.loadMod(path,{generation=gen,data=T.fixtures.fresh()})
+  local world = {isOverworld=true,map={id="PALLET_TOWN",def={}},player={facing="down"}}
+  local game = {data=run.data,world=world,overworld=world,generation=gen,
+    save={generation=gen,player={name="RED",id=7,map="PALLET_TOWN"},
+      party={},inventory={},boxes={},pokedex={seen={},caught={}}},
+    stack={states={world},top=function(self) return self.states[#self.states] end}}
+  run.loader.modOptions.kanto_gear={theme_v3="hgss",ui_motion=false,display_mode="combined"}
+  run.loader.events:emit("game.ready",{game=game})
+  local display = up(hook(run,"input.step"),"displayRuntime")
+  local mod = up(display.localMapPosition,"mod")
+  mod.world = require(gen==2 and "src.world.gen2.WorldAPI" or "src.world.WorldAPI").new(game,"kanto_gear")
+  mod.world.availableFieldActions=function() return {} end
+  test(run,display,game)
+  T.eq(#run.errors,0,"no error in walk hooks")
+  run.release()
+  T.finish("Explorer walking")
+end

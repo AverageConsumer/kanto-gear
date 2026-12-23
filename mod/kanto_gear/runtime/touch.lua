@@ -355,13 +355,19 @@ return function(
       end
       local overview = loadLocalMap()
       if not overview then return end
+      local painted = displayRuntime.explorer.renderModel
       local model = displayRuntime.explorerModel(overview)
       local action, slot = THEME.hgss:explorerHit(x, y, model)
+      if displayRuntime.walk.node then
+        displayRuntime.stopWalk()
+        return
+      end
       if action == "wild" or action == "items" or action == "trainers" then
         displayRuntime.explorer.view = action
         displayRuntime.explorer.selected, displayRuntime.explorer.page,
           displayRuntime.explorer.detailPage = nil, 1, 1
       elseif action == "map_toggle" then
+        displayRuntime.stopWalk()
         displayRuntime.explorer.mapFull = not displayRuntime.explorer.mapFull
       elseif action == "zoom_out" or action == "zoom_in" then
         displayRuntime.adjustExplorerZoom(action == "zoom_in" and 1 or -1)
@@ -386,12 +392,17 @@ return function(
         displayRuntime.explorer.scanHintSeen = true
       elseif action == "marker" and model.markers[slot]
           and model.markers[slot].source then
+        displayRuntime.stopWalk()
         displayRuntime.explorer.view = model.markers[slot].kind == "trainer"
           and "trainers" or model.markers[slot].kind == "fruit" and "fruit"
           or model.markers[slot].kind == "pokemon" and "wild" or "items"
         displayRuntime.explorer.selected = model.markers[slot].source.key
         displayRuntime.explorer.detailPage = 1
         displayRuntime.explorer.mapFull = false
+      elseif model.mapFull and (not action or action == "marker" and model.markers[slot].kind == "warp") then
+        if painted and painted.overview == overview and painted.mapZoom == model.mapZoom then
+          displayRuntime.walkTo(painted, x * THEME.hgssScale, y * THEME.hgssScale)
+        end
       elseif action == "locate" and model.selected and model.selected.remote then
         displayRuntime.openExplorerLocation(model.selected)
       elseif action == "row" and model.rows[slot] then

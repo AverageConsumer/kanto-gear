@@ -96,6 +96,19 @@ Installing Pokégear or PokéNav also offers optional widgets that open an
 individual card or main-menu feature directly. Add them from Home's Widgets
 tab; each shortcut respects the game's device and feature unlocks.
 
+### Walking with one hand
+
+Expand the local map in Explorer and tap an open tile to walk there.
+Drag the zoomed map to look around. The dots show the remaining path.
+Tap again to stop after the current step, or take over with the D-pad.
+Menus, battles and map changes cancel the walk. The map stays expanded
+when you enter a building. Tap item and trainer markers to inspect them
+as usual.
+
+Walking is local to the current map and follows normal encounters.
+Special terrain, moving obstacles and scripted sequences may interrupt a
+route. In dark caves, only visible tiles can be used to plan a path.
+
 ### Notifications
 
 Short Gear messages tell you when something happens: a shiny, a new moment,

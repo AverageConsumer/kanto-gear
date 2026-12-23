@@ -571,6 +571,7 @@ return function(
       player = player, mapSnapshot = snapshot, mapCacheKey = mapCacheKeys and table.concat(mapCacheKeys, "/"),
       markers = markers, selectedMarker = selectedMarker,
       mapFull = explorer.mapFull == true,
+      walk = explorer.mapFull and displayRuntime.walk or nil,
       mapZoom = explorer.mapZoom or 1,
       filters = filters,
       detailPage = explorer.detailPage, detailRows = detailRows,

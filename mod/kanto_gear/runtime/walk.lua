@@ -1,0 +1,182 @@
+return function(assist, compat, display, mod, screenState, session)
+  local Walk = assert(load(mod:read("features/walk.lua"), "@kanto_gear/features/walk.lua"))()
+  local state = {}
+  local buttons = {"up","down","left","right","a","b","start","select"}
+  display.walk = state
+
+  local function release()
+    if state.token then mod.input:release(state.token); state.token = nil end
+  end
+
+  function display.stopWalk()
+    release()
+    if state.focus then state.focus, session.dirty = nil, true end
+    if state.node then
+      state.node, state.player, state.world, state.game, state.enter = nil, nil, nil, nil, nil
+      session.dirty = true
+    end
+  end
+
+  function display.beginMapDrag(down, x, y)
+    local model = display.explorer.renderModel
+    if session.page ~= "LOCAL" or not display.explorer.mapFull or not model or not model.mapFull
+        or model.overview.cave
+        or display.explorer.locationPreview or display.nativeHandoff or session.battle
+        or session.radarOpen or session.pendingAction or session.fieldChoice or session.moveInfo
+        or not Walk.cell(model.walkLayout, x, y, model.overview) then return end
+    down.localMap = { x = x, y = y, layout = model.walkLayout, overview = model.overview }
+  end
+
+  function display.dragLocalMap(down, x, y)
+    local drag = down.localMap
+    if not drag then return false end
+    local dx, dy = x - drag.x, y - drag.y
+    if not drag.moved and dx*dx + dy*dy < 36 then return false end
+    drag.moved = true
+    local layout = drag.layout
+    if layout.tileSize * drag.overview.width <= layout.innerW
+        and layout.tileSize * drag.overview.height <= layout.innerH then return true end
+    if drag.overview == session.localMap and not drag.overview.cave and display.explorer.mapFull then
+      state.focus = {
+        x = (layout.innerX + layout.innerW/2 - layout.left - dx)/layout.tileSize - 0.5,
+        y = (layout.innerY + layout.innerH/2 - layout.top - dy)/layout.tileSize - 0.5,
+      }
+      session.dirty = true
+    end
+    return true
+  end
+
+  local function available(game)
+    if not session.active or not session.displayReady or session.page ~= "LOCAL"
+        or not display.explorer.mapFull or display.explorer.locationPreview
+        or display.overlayHidden or display.nativeHandoff or display.noticeShadeActive()
+        or display.gearModules.anyShown() or not assist("area_map")
+        or session.battle or session.radarOpen or session.fieldChoice or session.pendingAction
+        or game ~= display.sourceGame or not game or not game.input or game.arena
+        or game.linkSession or game.battle or game.transitioning or screenState() ~= "active" then return end
+    local input = game.input
+    if not input.isDown or not mod.input or not mod.input.press then return end
+    if input.pressQueue and #input.pressQueue > 0 then return end
+    for _, key in ipairs(buttons) do
+      if input:isDown(key) then return end
+    end
+    local world = session.game.overworld or session.game.world
+    if not world or not world.map or world.map.id ~= session.mapId then return end
+    local p = world.player
+    if not p or p.inputLocked or not p.cellX or not p.cellY then return end
+    if display.gen3 then
+      if not display.gen3Field or game.phase ~= "field" or game.session ~= display.gen3.session
+          or game.session.map ~= session.mapId or p.biking or p.boulderPush then return end
+    elseif world.engaging or world.spinnerSliding or world.transitioning
+        or world.runner and world.runner.isRunning and world.runner:isRunning()
+        or #(world.scriptMoves or {}) > 0 then return end
+    return world, p
+  end
+
+  local function idle(world)
+    if display.gen3 then return not display.gen3Field:busy() end
+    if compat.isGen2() then return world:acceptsMenuInput() end
+    return not (world.emote or world.pikaHop or world.healAnim or world.player.spinning)
+  end
+
+  -- Inspect terrain, never call tryMove or dispatch another mod's collision
+  -- hook during search. The real movement handler gets the final say.
+  local function terrain(world, p, tx, ty)
+    local map = world.map
+    if display.gen3 then
+      local C = display.gen3Field.Collision
+      local Forced = require("src.core.game3.forced_movement")
+      return function(fx, fy, x, y, dir)
+        if (x ~= tx or y ~= ty) and (C.warpAt(x,y)
+            or Forced.isForcedMovementTile(C.behavior(x,y))) then return false end
+        return C.canEnter(display.sourceGame, x, y, { fromX = fx, fromY = fy,
+          elevation = p.currentElevation, surfing = p.surfing == true, dir = dir })
+      end
+    end
+    local gen2 = compat.isGen2()
+    local permissions = gen2 and require("src.world.gen2.Permissions")
+    local collision = not gen2 and require("src.world.Collision")
+    local spinners = session.game.data.field and session.game.data.field.spinners
+    local moves = spinners and spinners[map.id] or {}
+    return function(fx, fy, x, y, dir)
+      local finish = x == tx and y == ty
+      if not finish and map:warpAtCell(x,y) then return false end
+      if gen2 then
+        local tile = map:cellCollision(x,y)
+        if not finish and (permissions.isIce(tile) or permissions.currentDirection(tile)
+            or permissions.doorForcedDirection(tile)) then return false end
+        if not map:stepPermitted(fx,fy,dir) or not map:isWalkable(x,y) then return false end
+        if world:npcAt(x,y) then return false end
+      else
+        if not map:isWalkableCell(x,y) or collision.pairBlocked(map,p,fx,fy,x,y) then return false end
+        for _, spin in ipairs(moves) do
+          if not finish and spin.x == x and spin.y == y then return false end
+        end
+      end
+      for _, npc in ipairs(world.entities or {}) do
+        if npc ~= p and not npc.passable and (npc.cellX == x and npc.cellY == y
+            or npc.moving and npc.targetX == x and npc.targetY == y) then return false end
+      end
+      return true
+    end
+  end
+
+  function display.walkTo(model, x, y)
+    local overview, game = model.overview, display.sourceGame
+    if not model.mapFull or overview.mapId ~= session.mapId then return end
+    local tx, ty = Walk.cell(model.walkLayout, x, y, overview)
+    if not tx then return end
+    local world, p = available(game)
+    if not p or p.moving or not idle(world) then return end
+    local enter = terrain(world, p, tx, ty)
+    if overview.cave then
+      local cave, layout, player = overview.cave, model.walkLayout, { x = p.cellX, y = p.cellY }
+      if not cave.visible(layout, player, x, y) then return end
+      local check = enter
+      enter = function(fx, fy, cx, cy, dir)
+        return cave.visible(layout, player, layout.left + (cx + 0.5) * layout.tileSize,
+          layout.top + (cy + 0.5) * layout.tileSize) and check(fx, fy, cx, cy, dir)
+      end
+    end
+    local node = Walk.plan(p.cellX, p.cellY, tx, ty, overview.width, overview.height, enter)
+    if not node then return end
+    state.focus = nil
+    state.node, state.game, state.world, state.player = node, game, world, p
+    state.mapId, state.enter, state.wait = session.mapId, enter, 0
+    session.dirty = true
+  end
+
+  mod.events:on("world.stepped", function()
+    if state.focus then display.stopWalk() end
+  end)
+
+  function display.stepWalk(game)
+    if not state.node then return end
+    -- Drop only our own button before looking for overlapping physical input.
+    release()
+    local world, p = available(game)
+    if game ~= state.game or world ~= state.world or p ~= state.player or session.mapId ~= state.mapId then
+      return display.stopWalk()
+    end
+    local node = state.node
+    if p.moving then
+      if not node.next or p.targetX ~= node.next.x or p.targetY ~= node.next.y then display.stopWalk() end
+      return
+    end
+    if not idle(world) then return display.stopWalk() end
+    if node.next and p.cellX == node.next.x and p.cellY == node.next.y then
+      node = node.next
+      state.node, state.wait = node, 0
+    end
+    local dest = node.next
+    if not dest or p.cellX ~= node.x or p.cellY ~= node.y or state.wait >= 18
+        or not state.enter(node.x, node.y, dest.x, dest.y, dest.dir) then return display.stopWalk() end
+    state.wait = state.wait + 1
+    state.token = mod.input:press(game, dest.dir)
+  end
+
+  for _, event in ipairs({"map.entered", "map.reloaded", "player.warped", "save.loading", "screen.pushed",
+      "battle.started", "script.started", "session.ending", "checkpoint.restored"}) do
+    mod.events:on(event, display.stopWalk)
+  end
+end

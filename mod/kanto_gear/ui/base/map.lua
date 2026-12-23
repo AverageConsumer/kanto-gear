@@ -79,6 +79,8 @@ return function(H, ui, draw)
   end
 
   local function explorerMapFocus(model)
+    if model.walk and model.walk.focus then return model.walk.focus end
+    if model.walk and model.walk.node then return model.player end
     local marker = model.selectedMarker
     return marker and (marker.kind == "trainer" or marker.kind == "fruit" or marker.gift)
       and marker or model.player
@@ -140,7 +142,7 @@ return function(H, ui, draw)
     local layout = mapLayout(model.overview, 7, model.mapFull and 72 or 53,
       226, model.mapFull and 138
         or model.view == "wild" and model.selected and 42 or 84, {
-        player = player, focus = model.selectedMarker
+        player = player, focus = model.walk and model.walk.focus or model.selectedMarker
           and model.selectedMarker.kind == "trainer" and model.selectedMarker or player,
         full = model.mapFull, zoom = model.mapZoom,
       })
@@ -158,6 +160,29 @@ return function(H, ui, draw)
       end
     end
     return #keys > 0 and "HOME:" .. table.concat(keys, "/") or nil
+  end
+
+  -- The camera can move without rebaking the terrain. Draw the remaining
+  -- steps over that cached layer, below the player and inside its clip.
+  local function trail(layout, walk, colors)
+    if not walk or not walk.node then return end
+    local step = walk.node.next
+    local size = layout.tileSize
+    while step do
+      local w = step.next and (size >= 9 and 4 or 3) or 8
+      local x = math.floor(layout.left + (step.x + 0.5) * size - w/2 + 0.5)
+      local y = math.floor(layout.top + (step.y + 0.5) * size - w/2 + 0.5)
+      if step.next then
+        box("fill", x, y, w, w, colors.outline)
+        box("fill", x+1, y+1, w-2, w-2, colors.white)
+      else
+        box("fill", x+1, y, 6, 8, colors.outline)
+        box("fill", x, y+1, 8, 6, colors.outline)
+        box("fill", x+1, y+1, 6, 6, colors.greenLight)
+        box("fill", x+3, y+3, 2, 2, colors.outline)
+      end
+      step = step.next
+    end
   end
 
   function H:mapOverview(overview, x, y, w, h, opts)
@@ -210,6 +235,7 @@ return function(H, ui, draw)
       if opts.drawPlayer and player and player.x ~= nil and player.y ~= nil then
         G.setBlendMode("alpha")
         G.setScissor(layout.innerX, layout.innerY, layout.innerW, layout.innerH)
+        trail(layout, opts.walk, colors)
         opts.drawPlayer(player,
           math.floor(layout.left + (player.x + 0.5) * layout.tileSize + 0.5),
           math.floor(layout.top + player.y * layout.tileSize + 0.5) + layout.tileSize,
@@ -347,6 +373,7 @@ return function(H, ui, draw)
       end
     end
 
+    if not opts.baking then trail(layout, opts.walk, colors) end
     if focus.x ~= nil and focus.y ~= nil then
       local _, py, anchorX = tile(focus)
       if opts.drawPlayer then
@@ -376,7 +403,7 @@ return function(H, ui, draw)
         local mx = layout.left + (marker.x + 0.5) * layout.tileSize
         local my = layout.top + (marker.y + 0.5) * layout.tileSize
         local d = (x - mx) ^ 2 + (y - my) ^ 2
-        local radius = math.max(12, layout.tileSize)
+        local radius = opts and opts.full and math.max(5, layout.tileSize * 0.6) or math.max(12, layout.tileSize)
         if d <= radius ^ 2 and (not distance or d < distance)
             and (not cave or cave.visible(layout, opts and opts.player, mx, my)) then
           best, distance = index, d
@@ -408,7 +435,8 @@ return function(H, ui, draw)
     local mapY = model.mapFull and 72 or 53
     local mapH = model.mapFull and 138
       or model.view == "wild" and model.selected and 42 or 84
-    self:mapOverview(model.overview, mapX, mapY, mapW, mapH, {
+    model.walkLayout = self:mapOverview(model.overview, mapX, mapY, mapW, mapH, {
+      walk = model.walk,
       retainFrame = retained,
       snapshot = model.mapSnapshot, cacheKey = model.mapCacheKey,
       image = model.image, player = model.player, markers = model.markers,
@@ -777,7 +805,7 @@ return function(H, ui, draw)
       if layout then
         local px = layout.left + (model.player.x + 0.5) * layout.tileSize
         local py = layout.top + (model.player.y + 0.5) * layout.tileSize
-        local radius = math.max(12, layout.tileSize)
+        local radius = model.mapFull and math.max(5, layout.tileSize * 0.6) or math.max(12, layout.tileSize)
         if (x - px) ^ 2 + (y - py) ^ 2 <= radius ^ 2 then
           return "player_scan"
         end

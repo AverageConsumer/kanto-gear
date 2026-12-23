@@ -82,7 +82,9 @@ return function(
         if preview.locationImage then preview.locationImage:release() end
         if preview.locationRenderer then preview.locationRenderer:release() end
         explorer.locationPreview = nil
-      elseif explorer.mapFull then explorer.mapFull = false
+      elseif explorer.mapFull then
+        displayRuntime.stopWalk()
+        explorer.mapFull = false
       elseif explorer.selected then
         explorer.view, explorer.selected, explorer.detailPage = nil, nil, 1
       else explorer.view, explorer.page = nil, 1 end
