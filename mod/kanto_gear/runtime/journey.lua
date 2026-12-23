@@ -1,7 +1,9 @@
-return function(assist,compat,display,mod,screenState,session,THEME,textTouch,locationEntry,dialogueChoice)
+return function(assist,compat,display,mod,screenState,session,THEME,textTouch,locationEntry,dialogueChoice,canFly,flyTargets)
   local Journey=assert(load(mod:read("features/journey.lua"),"@kanto_gear/features/journey.lua"))()
   local plan=assert(load(mod:read("runtime/journey_field.lua"),"@kanto_gear/runtime/journey_field.lua"))()(
     Journey,compat,display,session,THEME)
+  local transport=assert(load(mod:read("runtime/journey_transport.lua"),
+    "@kanto_gear/runtime/journey_transport.lua"))()(Journey,display,session,compat,mod,canFly,flyTargets)
   local walk,field=display.walk,display.walkField
   local atlas
   display.travelTargets=assert(load(mod:read("runtime/travel_targets.lua"),
@@ -68,7 +70,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     display.explorer.locationPreview,display.explorer.view=nil,nil
     display.explorer.mapFull,session.page=true,"LOCAL"
     walk.trip={target={id=dest.id,gym=gym and dest.gym,point=dest.point},name=gym and translate("GYM").." "..dest.name or dest.name,
-      visits={},skip={},idle=0,wait=0,failures=0,hops=0}
+      mode=mod.options:get("travel_mode"),visits={},skip={},idle=0,wait=0,failures=0,hops=0}
     session.dirty=true
   end
 
@@ -82,7 +84,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     t.via,t.nextVia=t.nextVia,nil
     t.visits[e.key]=(t.visits[e.key] or 0)+1
     t.hops,t.expected,t.failures,t.idle=t.hops+1,nil,0,0
-    t.scope,t.used=nil,nil
+    t.scope,t.used,t.bikeAttempt=nil,nil,nil
   end)
   mod.events:on("battle.started",function()
     local t=walk.trip
@@ -216,6 +218,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     if t.idle<3 then t.idle=t.idle+1; return end
     t.scope=nil
     if t.target.id==session.mapId and not t.target.gym and not t.target.point then return display.endJourney("ARRIVED") end
+    if transport.fly(t,atlas) then return end
     if display.caveMask() then
       local api=display.gen3Field or mod.world
       if t.used=="FLASH" or not api or not api.useFieldAction or not api:useFieldAction("flash") then
@@ -250,6 +253,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
       return retry(t)
     end
     local step=n.next
+    if transport.bike(t,world,p,step) then return end
     if not step then
       if not g.edge then
         local point=t.target.point

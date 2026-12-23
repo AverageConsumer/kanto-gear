@@ -98,6 +98,11 @@ return function(
       default = "system", choices = {
         { "SYSTEM", "system" }, { "12 HOUR", "12" }, { "24 HOUR", "24" },
       } },
+    { key = "travel_mode", label = "TRAVEL MODE", type = "choice",
+      default = "walk", choices = {
+        { "ON FOOT", "walk" }, { "USE BIKE", "bike" },
+        { "FLY + WALK", "fly" }, { "FLY + BIKE", "both" },
+      } },
     { key = "travel_text", label = "TRAVEL TEXT", type = "choice",
       default = "manual", choices = {
         { "MANUAL", "manual" }, { "READ ALONG", "read" }, { "FAST", "fast" },

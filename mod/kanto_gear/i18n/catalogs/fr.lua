@@ -1,4 +1,10 @@
 return {
+  ["TRAVEL MODE"] = "DÉPLACEMENT",
+  ["ON FOOT"] = "À PIED",
+  ["USE BIKE"] = "À VÉLO",
+  ["FLY + WALK"] = "VOL + MARCHE",
+  ["FLY + BIKE"] = "VOL + VÉLO",
+  ["Fly to an unlocked stop if it saves map crossings. Use your bike on longer stretches where allowed. Walk the rest."] = "Vole vers un lieu débloqué pour réduire les changements de carte. Utilise ton vélo sur les longs trajets autorisés. Termine à pied.",
   ["DETAIL MAP"] = "PLAN DÉTAILLÉ",
   ["GO TALK"] = "PARLER",
   ["GO PICK UP"] = "RAMASSER",

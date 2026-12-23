@@ -1,4 +1,10 @@
 return {
+  ["TRAVEL MODE"] = "移動方法",
+  ["ON FOOT"] = "徒歩",
+  ["USE BIKE"] = "自転車",
+  ["FLY + WALK"] = "そらをとぶ＋徒歩",
+  ["FLY + BIKE"] = "そらをとぶ＋自転車",
+  ["Fly to an unlocked stop if it saves map crossings. Use your bike on longer stretches where allowed. Walk the rest."] = "マップの切り替えが減る場合は行ける場所まで飛びます。長い道では使える場所で自転車に乗り、残りは歩きます。",
   ["DETAIL MAP"] = "くわしいちず",
   ["GO TALK"] = "はなしかける",
   ["GO PICK UP"] = "ひろう",

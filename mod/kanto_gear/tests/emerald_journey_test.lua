@@ -86,13 +86,71 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   T.check(not game.input:wasPressed("a"),"never confirm a generic dialogue choice")
   stack[2]=nil
   display.endJourney()
+  -- Use the host's map, badges, bag and flight sequence. Only image
+  -- loading and the virtual filesystem need stand-ins in the CLI.
+  place("EM_MAUVILLE_CITY",15,9)
+  Map._def=maps.EM_MAUVILLE_CITY
+  local kit=require("src.ui.game3.rse.scene_kit")
+  kit.loadLua=function(file) return dofile((file:gsub("^data/generated/gba",os.getenv("POKEPORT_GBA_CACHE")))) end
+  kit.image=function() return {getDimensions=function() return 256,160 end} end
+  love.graphics.newQuad=function() return {} end
+  local road=display.journeyDestination({id=maps.EM_ROUTE118.regionMapSectionId,name="Road"})
+  opts.travel_mode="bike"
+  display.beginJourney(road)
+  walk(12)
+  T.check(not p.biking,"never borrow an unowned bike")
+  display.endJourney()
+  game.input:step()
+  place("EM_MAUVILLE_CITY",15,9)
+  display.gen3Field.Bag.add(a.session.bag,"MACH_BIKE",1)
+  display.beginJourney(road)
+  walk(42)
+  T.check(p.biking,"use owned bike on a long stretch")
+  T.eq(walk(850),"ARRIVED","reach next map on bike route")
+  T.check(not p.biking,"dismount before the map seam")
+  place("EM_MAUVILLE_CITY",15,9)
+  Map._def=maps.EM_MAUVILLE_CITY
+  local store=a:flagStore()
+  a.session.party[1].moves={"FLY"}
+  a.Flags.setFlag(store,nil,a.FieldMoves.badgeFlag("FLY"),true)
+  local visited=require("src.core.game3.constants").active(a.session):flag("FLAG_VISITED_OLDALE_TOWN")
+  a.Flags.setFlag(store,nil,visited,true)
+  local route=display.journeyDestination({id=maps.EM_ROUTE101.regionMapSectionId,name="Route 101"})
+  opts.travel_mode="walk"
+  display.beginJourney(route)
+  walk(12)
+  T.check(not F.locked and not p.biking,"owned shortcuts stay off for walkers")
+  display.endJourney()
+  game.input:step()
+  place("EM_MAUVILLE_CITY",15,9)
+  opts.travel_mode="both"
+  local before=#seen
+  display.beginJourney(route)
+  for i=1,1000 do
+    now=now+1/60
+    display.stepJourney(game)
+    if not display.walk.trip then break end
+    game.input:step()
+    rt.drainDeferred()
+    require("src.ui.game3.fade").tick(1/60)
+    require("src.core.game3.task").update(1/60)
+    F.update(1/60)
+    a.Hud.update(game,1/60)
+    a.syncScreens()
+  end
+  T.eq(seen[before+1],"EM_OLDALE_TOWN","fly to the unlocked town near the destination")
+  T.eq(seen[before+2],"EM_ROUTE101","resume walking after landing")
+  T.eq(display.walk.message,"ARRIVED","end on the correct road")
+  opts.travel_mode="walk"
+  seen={}
+  place("EM_MAUVILLE_CITY",35,9)
   -- A late-game party with the bridge open, previous trainers defeated
   -- and random wild encounters stubbed. Keep native Surf, dialogue, scripts and movement.
+  store=a:flagStore()
   a.session.party[1].moves={"SURF"}
   require("src.core.game3.encounters").onStep=function() end
-  local store=a:flagStore()
   a.Flags.setFlag(store,nil,a.FieldMoves.badgeFlag("SURF"),true)
-  for i=1,1300 do a.Flags.setFlag(store,nil,a.Flags.trainerFlagId(i),true) end
+  for i=1,850 do a.Flags.setFlag(store,nil,a.Flags.trainerFlagId(i),true) end
   a.Flags.setFlag(store,nil,890,true) -- Team Aqua has left Route 119.
   a.Flags.setVar(store,nil,16498,1) -- Rival battle already completed.
   display.gen3Field.Bag.add(a.session.bag,"DEVON_SCOPE",1)

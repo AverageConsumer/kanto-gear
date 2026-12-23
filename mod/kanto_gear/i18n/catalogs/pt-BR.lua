@@ -1,5 +1,11 @@
 -- Brazilian Portuguese translation contributed by Solid One (https://github.com/leomontenegro6).
 return {
+  ["TRAVEL MODE"] = "MODO DE VIAGEM",
+  ["ON FOOT"] = "A PÉ",
+  ["USE BIKE"] = "DE BICI",
+  ["FLY + WALK"] = "VOO + A PÉ",
+  ["FLY + BIKE"] = "VOO + BICI",
+  ["Fly to an unlocked stop if it saves map crossings. Use your bike on longer stretches where allowed. Walk the rest."] = "Voe para um local liberado se isso reduzir as trocas de mapa. Use a bicicleta em trechos longos onde for permitido. Vá a pé no restante.",
   ["DETAIL MAP"] = "VER MAPA",
   ["GO TALK"] = "CONVERSAR",
   ["GO PICK UP"] = "PEGAR",
