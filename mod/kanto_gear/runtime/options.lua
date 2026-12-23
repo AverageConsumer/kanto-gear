@@ -98,6 +98,10 @@ return function(
       default = "system", choices = {
         { "SYSTEM", "system" }, { "12 HOUR", "12" }, { "24 HOUR", "24" },
       } },
+    { key = "travel_text", label = "TRAVEL TEXT", type = "choice",
+      default = "manual", choices = {
+        { "MANUAL", "manual" }, { "READ ALONG", "read" }, { "FAST", "fast" },
+      } },
     { key = "ui_motion", label = "TRANSITIONS",
       type = "toggle", default = true, visible_if = {
         key = "theme_v3", one_of = { "hgss", "hgss_dark", "hgss_auto", "cgear", "cgear_dark", "cgear_auto" },

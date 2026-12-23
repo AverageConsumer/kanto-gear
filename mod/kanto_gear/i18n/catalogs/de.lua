@@ -1,4 +1,16 @@
 return {
+  ["WALK THERE"] = "HINLAUFEN",
+  ["GYM"] = "ARENA",
+  ["NEED FLASH"] = "BLITZ FEHLT",
+  ["NEED CUT"] = "ZERSCHNEIDER FEHLT",
+  ["ARRIVED"] = "ZIEL ERREICHT",
+  ["PATH BLOCKED"] = "WEG BLOCKIERT",
+  ["DEVON SCOPE / ROUTE 120"] = "DEVON-SCOPE / ROUTE 120",
+  ["TRAVEL TEXT"] = "REISEDIALOGE",
+  ["MANUAL"] = "MANUELL",
+  ["READ ALONG"] = "MITLESEN",
+  ["FAST"] = "SCHNELL",
+  ["Advance dialogue during a walk from the region map. Read Along waits two seconds per page. Battles and choices stay manual."] = "Bei Fernnavigation blättert Mitlesen nach zwei Sekunden um. Kämpfe und Entscheidungen bleiben bei dir.",
   -- Type badges use the same type IDs in every game.
   ["TYPE|NORMAL"] = "NORMAL", ["TYPE SHORT|NORMAL"] = "NOR",
   ["TYPE|FIGHTING"] = "KAMPF", ["TYPE SHORT|FIGHTING"] = "KAM",

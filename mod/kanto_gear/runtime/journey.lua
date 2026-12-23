@@ -1,0 +1,260 @@
+return function(assist,compat,display,mod,screenState,session,THEME,textTouch,locationEntry,dialogueChoice)
+  local Journey=assert(load(mod:read("features/journey.lua"),"@kanto_gear/features/journey.lua"))()
+  local plan=assert(load(mod:read("runtime/journey_field.lua"),"@kanto_gear/runtime/journey_field.lua"))()(
+    Journey,compat,display,session,THEME)
+  local walk,field=display.walk,display.walkField
+  local atlas
+  local function translate(key) return THEME:translate(key) end
+  local reasons={CUT="NEED CUT",SURF="NEED SURF",ROCK_SMASH="NEED ROCK SMASH",
+    DEVON_SCOPE="DEVON SCOPE / ROUTE 120"}
+
+  -- Gen 1 shares a Town Map point between the road and its interiors.
+  -- Resolve the outdoor member even if cursor tie-breaking picked a cave.
+  local function sectionKey(id,def)
+    if display.gen3 then return def and def.regionMapSectionId end
+    local entry=locationEntry(id)
+    if compat.isGen2() then return entry end
+    if not entry then return id end
+    local c=entry.coords or entry
+    local x,y=c.x or c.col,c.y or c.row
+    local name=entry.name or entry.label
+    if x and y and name then return name.."/"..x.."/"..y end
+    return id
+  end
+
+  function display.journeyDestination(point)
+    local data=session.game and session.game.data
+    if not point or not data or not assist("area_map") then return end
+    local second=compat.isGen2()
+    local maps=second and data.gen2Maps or data.maps
+    if not maps or not maps[session.mapId] then return end
+    if not atlas or atlas.maps~=maps then
+      atlas=Journey.index(maps,sectionKey)
+    end
+    local key=point.walkId or point.id
+    if second then key=data.gen2Landmarks.landmarks[point.landmark or key]
+    elseif not display.gen3 then key=sectionKey(key) end
+    local section=atlas.sections[key]
+    if not section then return end
+    local id=section.id
+    if id==session.mapId and not atlas.gyms[id] then return end
+    return {id=id,name=point.name,gym=atlas.gyms[id],here=id==session.mapId}
+  end
+
+  local function release(t)
+    if t.token then mod.input:release(t.token); t.token=nil end
+  end
+  local function reset(t)
+    release(t)
+    t.node,t.goal,t.job,t.enter,t.wait=nil,nil,nil,nil,0
+    session.dirty=true
+  end
+  function display.endJourney(reason)
+    if walk.trip then reset(walk.trip) end
+    walk.trip=nil
+    walk.message=reason and translate(reason)
+    walk.untilTime=reason and love.timer.getTime()+4
+    session.dirty=true
+  end
+  function display.beginJourney(dest,gym)
+    if not dest or gym and not dest.gym or not gym and dest.here then return end
+    display.endJourney()
+    display.stopWalk()
+    display.regionCursor.selected=false
+    display.explorer.locationPreview,display.explorer.view=nil,nil
+    display.explorer.mapFull,session.page=true,"LOCAL"
+    walk.trip={target={id=dest.id,gym=gym and dest.gym},name=gym and translate("GYM").." "..dest.name or dest.name,
+      visits={},skip={},idle=0,wait=0,failures=0,hops=0}
+    session.dirty=true
+  end
+
+  mod.events:on("save.loaded",function() atlas=nil; display.endJourney() end)
+  mod.events:on("map.entered",function(payload)
+    local t=walk.trip
+    if not t then return end
+    local e=t.expected
+    if not e or e.to~=payload.mapId or t.hops>=96 then return display.endJourney() end
+    reset(t)
+    t.via,t.nextVia=t.nextVia,nil
+    t.visits[e.key]=(t.visits[e.key] or 0)+1
+    t.hops,t.expected,t.failures,t.idle=t.hops+1,nil,0,0
+    t.scope,t.used=nil,nil
+  end)
+  mod.events:on("battle.started",function()
+    local t=walk.trip
+    if t then reset(t); t.idle,t.scope,t.expected=0,nil,nil end
+  end)
+  mod.events:on("battle.ended",function(payload)
+    local result=payload and payload.result
+    if walk.trip and (result=="lose" or result=="loss" or result=="blackout" or result=="whiteout") then
+      display.endJourney()
+    end
+  end)
+
+  local function job(t,world,p)
+    local count,start=0,love.timer.getTime()
+    local function budget()
+      count=count+16
+      if count>=128 or love.timer.getTime()-start>=0.001 then
+        coroutine.yield()
+        count,start=0,love.timer.getTime()
+      end
+    end
+    return coroutine.create(function() return plan(atlas,t,world,p,budget) end)
+  end
+
+  local function retry(t,reason)
+    reset(t)
+    t.expected,t.nextVia=nil,nil
+    t.idle=-8
+    t.failures=t.failures+1
+    if t.failures<3 then return end
+    if t.via then
+      t.skip[t.via.edge.key]=true
+      t.via,t.failures=nil,0
+      return
+    end
+    display.endJourney(reasons[reason] or "PATH BLOCKED")
+  end
+
+  local function interact(t,game,p,step,action,script)
+    if p.facing~=step.dir then
+      t.token=mod.input:press(game,step.dir)
+      return
+    end
+    if (p.turnTimer or 0)>0 then return end
+    local key=session.mapId.."/"..step.x..","..step.y..action
+    if t.used==key then return display.endJourney("PATH BLOCKED") end
+    reset(t)
+    t.idle,t.used=-10,key
+    if action=="DEVON_SCOPE" and script then
+      t.scope=script
+      t.scope.generation=display.gen3.Choice.generation
+      mod.input:tap(game,"a")
+      return
+    end
+    local api=display.gen3Field or mod.world
+    if display.gen3Field and action=="CUT" then
+      local result=api:result(action)
+      if not result or result.action~="cut_tree" then return display.endJourney("PATH BLOCKED") end
+    end
+    if not api or not api.useFieldAction or not api:useFieldAction(action:lower()) then
+      display.endJourney("PATH BLOCKED")
+    end
+  end
+
+  local function dialogue(t,game,top)
+    local a=display.gen3
+    local choice=a and a.Choice
+    local scope,vm=t.scope,a and a.Space.vm
+    if scope and (not vm or vm._scriptKey~=scope.root) then t.scope,scope=nil,nil end
+    if game.input:isDown("a") or game.input:isDown("b") or #(game.input.pressQueue or {})>0 then return end
+    if choice and choice.active then
+      local ctx=vm and vm.ctx
+      local caller=ctx and ctx.stack[#ctx.stack]
+      if scope and not scope.answered and choice.kind=="yesno" and choice.style~="battle" and choice.cursor==1
+          and choice.generation==scope.generation+1 and ctx.pc and ctx.pc.listKey=="std:5"
+          and caller and caller.listKey==scope.prompt then
+        scope.answered=true
+        mod.input:tap(game,"a")
+      end
+      return
+    end
+    local speed=mod.options:get("travel_text")
+    if speed~="read" and speed~="fast" and not t.scope then return end
+    if not top or not top.isTextBox or top.choice or dialogueChoice() or textTouch(top)~="advance" then
+      t.readAt=nil
+      return
+    end
+    local now=love.timer.getTime()
+    t.readAt=t.readAt or now
+    if now-t.readAt>=(speed=="read" and 2 or 0) then
+      mod.input:tap(game,"a")
+      t.readAt=now+0.15
+    end
+  end
+
+  function display.stepJourney(game)
+    if not game or game~=display.sourceGame then return end
+    if walk.untilTime and love.timer.getTime()>=walk.untilTime then display.endJourney() end
+    local t=walk.trip
+    if not t then return end
+    release(t)
+    if not session.active or game.arena or game.linkSession or not assist("area_map")
+        or display.overlayHidden then return display.endJourney() end
+    if session.battle or game.battle or display.gen3 and game.phase~="field" then return end
+    if session.page~="LOCAL" or not display.explorer.mapFull then return display.endJourney() end
+    if display.gen3 then
+      local world=session.game.world
+      if not world or not world.map or world.map.id~=session.mapId then display.gen3.syncScreens() end
+    end
+    local mode,top=screenState()
+    if mode=="title" then return display.endJourney() end
+    if session.touchDown or display.noticeShadeActive() or display.nativeHandoff then return end
+    if mode~="active" or display.gen3 and display.gen3.Choice.active then
+      if t.node or t.job then reset(t) end
+      t.idle=0
+      if mode=="textbox" or t.scope then dialogue(t,game,top) end
+      return
+    end
+    t.readAt=nil
+    for _,dir in ipairs({"left","right","up","down"}) do
+      if game.input:isDown(dir) then return display.endJourney() end
+    end
+    local world,p=field.available(game,true)
+    if p and p.moving then return end
+    if not p or not field.idle(world) then
+      if t.job or t.node then reset(t) end
+      t.idle=0
+      return
+    end
+    if t.idle<3 then t.idle=t.idle+1; return end
+    t.scope=nil
+    if t.target.id==session.mapId and not t.target.gym then return display.endJourney("ARRIVED") end
+    if display.caveMask() then
+      local api=display.gen3Field or mod.world
+      if t.used=="FLASH" or not api or not api.useFieldAction or not api:useFieldAction("flash") then
+        return display.endJourney("NEED FLASH")
+      end
+      reset(t)
+      t.used,t.idle="FLASH",-10
+      return
+    end
+    if not t.node then
+      t.job=t.job or job(t,world,p)
+      local ok,node,goal,reason,enter=coroutine.resume(t.job)
+      if not ok then
+        mod.log:warn("journey search failed: %s",tostring(node))
+        return display.endJourney("PATH BLOCKED")
+      end
+      if coroutine.status(t.job)~="dead" then return end
+      if not node then return retry(t,reason) end
+      t.node,t.goal,t.enter,t.job=node,goal,enter,nil
+      session.dirty=true
+    end
+    local n,g=t.node,t.goal
+    if n.next and p.cellX==n.next.x and p.cellY==n.next.y then
+      n=n.next
+      t.node,t.wait,t.used=n,0,nil
+      session.dirty=true
+    end
+    if p.cellX~=n.x or p.cellY~=n.y then return retry(t) end
+    t.wait=t.wait+1
+    if t.wait>48 then
+      if g.edge then t.skip[g.edge.key]=true end
+      return retry(t)
+    end
+    local step=n.next
+    if not step then
+      if not g.edge then return display.endJourney("ARRIVED") end
+      t.expected,t.nextVia=g.edge,g.via
+      if g.dir then t.token=mod.input:press(game,g.dir) end
+      return
+    end
+    local ok,_,action,script=t.enter(n.x,n.y,step.x,step.y,step.dir,p.currentElevation,not step.next and g)
+    if not ok or action~=step.action then return retry(t) end
+    if action then return interact(t,game,p,step,action,script) end
+    if not step.next and g.edge and g.edge.warp then t.expected,t.nextVia=g.edge,g.via end
+    t.token=mod.input:press(game,step.dir)
+  end
+end

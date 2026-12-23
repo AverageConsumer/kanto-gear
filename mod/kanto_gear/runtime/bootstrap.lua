@@ -534,7 +534,7 @@ return function(
     { id = "research", label = "DISCOVERY", detail = "CHOOSE WHAT GEAR REVEALS",
       accent = "amber", keys = { "info_level", "discovery_section" } },
     { id = "controls", label = "CONTROLS", detail = "OPTIONAL SHORTCUTS",
-      accent = "blue", keys = { "ui_haptics", "keyboard_layout" } },
+      accent = "blue", keys = { "ui_haptics", "keyboard_layout", "travel_text" } },
     { id = "system", label = "SYSTEM", detail = "HELP AND RESET",
       accent = "green", actions = { "home_help", "reset_home", "reset_options" } },
   }

@@ -1,4 +1,16 @@
 return {
+  ["WALK THERE"] = "あるいていく",
+  ["GYM"] = "ジム",
+  ["NEED FLASH"] = "フラッシュが ひつよう",
+  ["NEED CUT"] = "いあいぎりが ひつよう",
+  ["ARRIVED"] = "とうちゃく",
+  ["PATH BLOCKED"] = "とおれません",
+  ["DEVON SCOPE / ROUTE 120"] = "デボンスコープ / 120ばんどうろ",
+  ["TRAVEL TEXT"] = "いどうちゅうの かいわ",
+  ["MANUAL"] = "しゅどう",
+  ["READ ALONG"] = "ゆっくり",
+  ["FAST"] = "はやい",
+  ["Advance dialogue during a walk from the region map. Read Along waits two seconds per page. Battles and choices stay manual."] = "ちずで もくてきちを えらぶと かいわを じどうで すすめます。ゆっくりは 1ページごとに 2びょう まちます。せんとうと せんたくは しゅどうです。",
   -- Type badges use the same type IDs in every game.
   ["TYPE|NORMAL"] = "ノーマル", ["TYPE SHORT|NORMAL"] = "む",
   ["TYPE|FIGHTING"] = "かくとう", ["TYPE SHORT|FIGHTING"] = "とう",

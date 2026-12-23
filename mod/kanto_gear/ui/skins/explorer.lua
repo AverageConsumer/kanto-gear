@@ -340,7 +340,8 @@ return function(H, ui, K)
   local function place(self,model)
     local c,paper = self.colors,self.tok.paper
     local walk=model.walk
-    local label = self:fitPartyInfo(walk and walk.title or model.route or translate("UNKNOWN AREA"),146)
+    local destination = walk and (walk.trip and walk.trip.name or walk.message or walk.title)
+    local label = self:fitPartyInfo(destination or model.route or translate("UNKNOWN AREA"),146)
     local w = self:partyInfoWidth(label)+29
     RR(5,29,w,18,4,c.outline); RR(6,30,w-2,15,3,paper)
     local tone = hex("de514b")
@@ -348,7 +349,7 @@ return function(H, ui, K)
     CIRC(11,32,9,tone); CIRC(14,35,3,paper)
     self:withoutShadow(self.partyInfoCentered,self,label,23,29,w-24,17,c.ink,0)
     model.placeRight = w+5
-    if model.period and not (walk and walk.title) then
+    if model.period and not destination then
       model.placeRight = w+26
       RR(w+8,29,18,18,4,c.outline); RR(w+9,30,16,15,3,paper)
       self:v4PeriodIcon(model.period,w+13,34)

@@ -354,6 +354,8 @@ return function(assist, compat, display, mod, screenState, session)
     return true
   end
 
+  display.walkField = {available=available, idle=idle, terrain=terrain, transition=Targets.transition}
+
   function display.stepWalk(game)
     if not state.node and not state.stick then return end
     if state.crossing then

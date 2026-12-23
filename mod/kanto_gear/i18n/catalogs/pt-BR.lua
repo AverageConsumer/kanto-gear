@@ -1,5 +1,17 @@
 -- Brazilian Portuguese translation contributed by Solid One (https://github.com/leomontenegro6).
 return {
+  ["WALK THERE"] = "IR A PÉ",
+  ["GYM"] = "GINÁSIO",
+  ["NEED FLASH"] = "PRECISA DE FLASH",
+  ["NEED CUT"] = "PRECISA DE CORTE",
+  ["ARRIVED"] = "VOCÊ CHEGOU",
+  ["PATH BLOCKED"] = "CAMINHO BLOQUEADO",
+  ["DEVON SCOPE / ROUTE 120"] = "DEVON SCOPE / ROTA 120",
+  ["TRAVEL TEXT"] = "TEXTO NA ROTA",
+  ["MANUAL"] = "MANUAL",
+  ["READ ALONG"] = "LEITURA",
+  ["FAST"] = "RÁPIDO",
+  ["Advance dialogue during a walk from the region map. Read Along waits two seconds per page. Battles and choices stay manual."] = "Avança os diálogos ao caminhar pelo mapa regional. Leitura espera dois segundos por página. Você controla as batalhas e as escolhas.",
   -- Type badges use the same type IDs in every game.
   ["TYPE|NORMAL"] = "NORMAL", ["TYPE SHORT|NORMAL"] = "NOR",
   ["TYPE|FIGHTING"] = "LUTADOR", ["TYPE SHORT|FIGHTING"] = "LUT",

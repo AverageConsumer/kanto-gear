@@ -77,6 +77,8 @@ return function(mod)
     hasItemfinder, hgssRuntime, localMapGrid, mod, render, screenState,
     session)
   install("runtime/walk", assist, compat, displayRuntime, mod, screenState, session)
+  install("runtime/journey", assist, compat, displayRuntime, mod, screenState, session,
+    THEME, textTouch, locationEntry, dialogueChoice)
   install("runtime/social",
     THEME, areaName, color, compat, displayRuntime, header,
     mod, render, screenState, session)

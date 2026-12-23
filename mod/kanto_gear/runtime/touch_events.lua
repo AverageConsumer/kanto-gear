@@ -177,6 +177,9 @@ return function(
         return
       end
       local mode, top = screenState()
+      if mode == "active" and not session.battle and displayRuntime.walk.trip then
+        displayRuntime.endJourney()
+      end
       if displayRuntime.walk.node and mode == "active" then
         session.touchDown = redirect(mapX, mapY, guard)
         if session.touchDown then return end
@@ -281,6 +284,9 @@ return function(
       -- Some hosts report down/tap/up for one gesture. Only its up may commit.
       if session.touchDown or not guard:allow(love.timer.getTime()) then return end
       local mode, top = screenState()
+      if mode == "active" and not session.battle and displayRuntime.walk.trip then
+        displayRuntime.endJourney()
+      end
       if displayRuntime.walk.node and mode == "active" then
         local down = redirect(mapX, mapY, guard)
         if down and down.redirect then displayRuntime.walkTo(down.redirect, mapX, mapY, false, false, down.person) end

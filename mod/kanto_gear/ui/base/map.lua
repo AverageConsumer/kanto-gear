@@ -181,7 +181,7 @@ return function(H, ui, draw)
   -- The camera can move without rebaking the terrain. Draw the remaining
   -- steps over that cached layer, below the player and inside its clip.
   local function trail(layout, walk, colors)
-    local route = walk and (walk.aim or walk.preview or walk)
+    local route = walk and (walk.aim or walk.preview or walk.trip or walk)
     if not route or not route.node then return end
     local step = route.node.next
     local size = layout.tileSize

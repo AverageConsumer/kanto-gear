@@ -61,6 +61,16 @@ local function interaction(run, display)
   up(tap,"page","MAP",true); settle(); display.regionCursor.fly=false
   settle(); input("tap",70,70); input("tap",120,170)
   T.eq(calls,1,"browse taps cannot fly")
+  local resolve,begin=display.journeyDestination,display.beginJourney
+  local walks={}
+  display.journeyDestination=function() return {id="TOWN",gym={x=4,y=5}} end
+  display.beginJourney=function(dest,gym) walks[#walks+1]=gym and "gym" or "town" end
+  settle(); input("down",120,170); input("up",120,170)
+  T.eq(#walks,0,"gap between actions stays inert")
+  settle(); input("down",57,170); input("up",57,170)
+  settle(); input("down",179,170); input("up",179,170)
+  T.eq(table.concat(walks,","),"town,gym","separate walking targets in browse mode")
+  display.journeyDestination,display.beginJourney=resolve,begin
   display.regionCursor.fly=true; settle(); input("tap",70,70)
   target.flyable=false; input("tap",120,170)
   T.eq(calls,1,"a revoked visit disables the button before dispatch")

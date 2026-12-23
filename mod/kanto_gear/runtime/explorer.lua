@@ -10,6 +10,8 @@ return function(
     return Cave.active(session.discoveryPolicy, session.game, displayRuntime.gen3) and Cave or nil
   end
 
+  displayRuntime.caveMask = caveMask
+
   local function liveMap()
     if not session.localMap then return nil end
     session.localMap.cave = caveMask()

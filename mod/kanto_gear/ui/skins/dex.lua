@@ -631,17 +631,23 @@ return function(H, ui, K)
       G.setScissor()
     end
     -- area / fly plate (12..228 × 157..186)
-    local pressed = self:beginPress(12, 157, 216, 29, model.canFly == true)
-    if model.canFly then
-      self:v4Button(12, 157, 216, 29, K.rampOf(cg(self) and hex("1ea5d8") or hex("3878d0")), { radius = 5, lip = 3, chamfer = 5 })
-    else
-      self:v4Window(12, 157, 216, 29)
+    local function plate(x,w,action)
+      local enabled = action ~= nil or model.canFly == true
+      local pressed = self:beginPress(x,157,w,29,enabled)
+      if enabled then
+        self:v4Button(x,157,w,29,K.rampOf(cg(self) and hex("1ea5d8") or hex("3878d0")),
+          { radius = 5, lip = 3, chamfer = 5 })
+      else self:v4Window(x,157,w,29) end
+      self:partyInfoCentered(self:fitPartyInfo(model.area or "",w-14),x+5,158,w-10,13,enabled and WHITE or colors.ink)
+      self:partyInfoCentered(self:fitPartyInfo(translate(action or model.status or ""),w-14),
+        x+5,170,w-10,13,enabled and WHITE or colors.green)
+      self:endPress(pressed)
     end
-    local ink = model.canFly and WHITE or colors.ink
-    self:partyInfoCentered(self:fitPartyInfo(model.area or "", 196), 18, 158, 204, 13, ink)
-    self:partyInfoCentered(self:fitPartyInfo(translate(model.status or ""), 196), 18, 170, 204, 13,
-      model.canFly and WHITE or colors.green)
-    self:endPress(pressed)
+    local dest = model.walkTarget
+    if dest and dest.gym and not dest.here then
+      plate(12,106,"WALK THERE")
+      plate(122,106,"GYM")
+    else plate(12,216,dest and (dest.gym and "GYM" or "WALK THERE")) end
     -- MAP | FLY
     local mapP = self:beginPress(12, 190, 104, 18, model.fly == true)
     self:endPress(mapP)

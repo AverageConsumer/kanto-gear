@@ -3,6 +3,22 @@ local path = assert(os.getenv("KANTO_GEAR_MOD_PATH"))
 local up = dofile(path .. "/tests/support/runtime.lua").get
 local Walk = dofile(path .. "/features/walk.lua")
 local gen = tonumber(os.getenv("KANTO_GEAR_TEST_GEN"))
+if gen==1 then
+  local Journey=dofile(path.."/features/journey.lua")
+  local maps={
+    ROAD={tileset="OVERWORLD",connections={north={map="CITY"}},warps={
+      {x=3,y=2,destMap="NORTH_GATE"},{x=3,y=9,destMap="SOUTH_GATE"},{x=5,y=9,destMap="HOUSE"}}},
+    SOUTH_GATE={warps={{x=1,y=0,destMap="FOREST"},{x=1,y=7,destMap="LAST_MAP",destWarp=2}}},
+    FOREST={warps={{x=1,y=0,destMap="NORTH_GATE"},{x=1,y=7,destMap="SOUTH_GATE"}}},
+    NORTH_GATE={warps={{x=1,y=0,destMap="LAST_MAP",destWarp=1},{x=1,y=7,destMap="FOREST"}}},
+    HOUSE={warps={{x=1,y=7,destMap="LAST_MAP",destWarp=3}}},CITY={}}
+  local atlas=Journey.index(maps,function(id) return id end)
+  local function warp(w) return w.x,w.y end
+  local goals=Journey.goals(atlas,"ROAD",{id="CITY"},10,14,{},{},function() return true end,warp)
+  local gate=goals[93]
+  T.check(gate and gate.via and gate.via.edge.to=="FOREST" and gate.via.next.edge.to=="NORTH_GATE"
+    and gate.via.next.next.edge.to=="ROAD" and not goals[95],"rejoin a split road without entering a dead-end house")
+end
 local function hook(run,name)
   for _,entry in ipairs(run.loader.hooks.chains[name] or {}) do
     if entry.owner == "kanto_gear" then return entry.callback end
@@ -680,6 +696,38 @@ local function test(run, display, game, maps)
       end
     end
     T.eq(count,1,"only the walker remains")
+    -- Region points can name a different flight spawn. Use their
+    -- landmark for walking and keep normal directional input in charge.
+    local data=session.game.data
+    local oldMaps,oldG2,oldLandmarks=data.maps,data.gen2Maps,data.gen2Landmarks
+    local oldTownMap=data.field and data.field.townMap
+    local fields={
+      [id]={connections={north={map="ROAD",mapId="ROAD"}}},
+      ROAD={landmark=2,connections={south={map=id,mapId=id}},warps={{x=6,y=4,destMap="ROAD_GYM"}}},
+      ROAD_GYM={}}
+    if gen==2 then
+      data.gen2Maps=fields
+      data.gen2Landmarks={landmarks={PLACE={index=2}},order={[3]="PLACE"}}
+    else
+      data.maps=fields
+      data.field.townMap={locations={ROAD={name="Road",x=2,y=6},CAVE={name="Road",x=2,y=6}}}
+      T.eq(display.journeyDestination({id="CAVE",name="Road"}).id,"ROAD","shared marker selects the outdoor route")
+    end
+    map.widthCells,map.heightCells=o.width,o.height
+    local point={id=gen==2 and "SPAWN" or "ROAD",landmark="PLACE",name="Road"}
+    local target=display.journeyDestination(point)
+    T.check(target and target.id=="ROAD" and target.gym.x==6,"resolve walking destination and gym")
+    display.beginJourney(target,false)
+    for i=1,5 do display.stepJourney(game);game.input:step() end
+    T.check(game.input:isDown("up") and display.walk.trip.expected.to=="ROAD","travel follows native exit")
+    game.input:sourcePress("left","physical")
+    display.stepJourney(game)
+    T.check(not display.walk.trip and not game.input:isDown("up") and game.input:isDown("left"),
+      "manual steering cancels the destination and releases only our button")
+    game.input:sourceRelease("left","physical")
+    game.input:step()
+    data.maps,data.gen2Maps,data.gen2Landmarks=oldMaps,oldG2,oldLandmarks
+    if data.field then data.field.townMap=oldTownMap end
     local function leave()
       display.walkTo(model,100,78)
       tick()

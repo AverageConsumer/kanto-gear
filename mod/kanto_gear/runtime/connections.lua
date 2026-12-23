@@ -116,7 +116,7 @@ return function(compat, display, session)
     local function localCell(x,y)
       return x>=0 and y>=0 and x<o.width and y<o.height
     end
-    return function(fx,fy,x,y,dir,level)
+    return function(fx,fy,x,y,dir,level,afloat)
       local crossing = localCell(fx,fy)
       if localCell(x,y) then
         if not crossing then return false end
@@ -132,7 +132,8 @@ return function(compat, display, session)
         local behavior = C.behaviorOn(def,x,y)
         if P.isLedge(tile) or Forced.isForcedMovementTile(behavior) then return false end
         local water = C.isWaterOn(def,x,y,tile)
-        if water and not p.surfing or not P.isWalkable(tile) and not (water and P.isWater(tile)) then return false end
+        if afloat==nil then afloat=p.surfing end
+        if water and not afloat or not P.isWalkable(tile) and not (water and P.isWater(tile)) then return false end
         if crossing then
           if blocked[dir](C.behavior(fx,fy)) then return false end
           fx,fy = nil,nil
@@ -146,14 +147,14 @@ return function(compat, display, session)
       if gen2 then
         local tile = map:cellCollision(x,y)
         if P.isIce(tile) or P.currentDirection(tile) or P.doorForcedDirection(tile)
-            or not map:isWalkable(x,y) then return false end
+            or not (map:isWalkable(x,y) or afloat and map:isWaterCell(x,y)) then return false end
         if crossing then
           local wall = P.sideBlocks(world.map:cellCollision(fx,fy))
           return not (wall and wall[dir]) and P.neighborBlocks(dir,tile)~=dir
         end
         return map:stepPermitted(fx,fy,dir)
       end
-      return map:isWalkableCell(x,y) and (crossing or not collision.pairBlocked(map,p,fx,fy,x,y))
+      return (map:isWalkableCell(x,y) or afloat and map:isWaterCell(x,y)) and (crossing or not collision.pairBlocked(map,p,fx,fy,x,y))
     end
   end
   return edges

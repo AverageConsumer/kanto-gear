@@ -1,0 +1,209 @@
+-- The atlas contains only IDs, connection metadata and warp coordinates.
+-- In particular, touching a distant Gen 3 midLayout would decode it for good.
+local Journey = {}
+local dirs = {{1,0,"right"},{-1,0,"left"},{0,1,"down"},{0,-1,"up"}}
+local compass = {east="right",west="left",north="up",south="down"}
+local function validWarp(w,maps)
+  return w.x and w.y and maps[w.destMap] and w.destWarp~=-1 and w.destWarp~=255
+end
+
+function Journey.index(maps, section)
+  local atlas = {maps=maps, exits={}, incoming={}, sections={}, gyms={}}
+  -- Gen 1 remembers the last outdoor map. Resolve a return only if
+  -- exactly one outdoor warp at that index points back to this interior.
+  local returns={}
+  for id,def in pairs(maps) do
+    if def.tileset=="OVERWORLD" then
+      for i,w in ipairs(def.warps or {}) do
+        if w.destMap then
+          local key=w.destMap.."/"..i
+          if returns[key] then returns[key]=false
+          elseif returns[key]==nil then returns[key]=id end
+        end
+      end
+    end
+  end
+  atlas.outdoor={}
+  for id,def in pairs(maps) do
+    local links = {}
+    local function add(dest,dir,w)
+      if not dest or not maps[dest] or dest==id then return end
+      local e = {to=dest, from=id, dir=dir, warp=w, key=id.."/"..dest.."/"..(dir or w.x..","..w.y)}
+      links[#links+1] = e
+      local r = atlas.incoming[dest] or {}
+      atlas.incoming[dest],r[#r+1] = r,e
+    end
+    for key,c in pairs(def.connections or {}) do
+      local dir = type(c)=="table" and (c.dir or c.direction) or key
+      dir = compass[dir] or compass[key]
+      if dir then add(type(c)=="table" and (c.mapId or c.map) or c,dir) end
+    end
+    local outdoor = #links>0 or def.environment=="TOWN" or def.environment=="ROUTE"
+      or def.tileset=="OVERWORLD" or def.mapType==1 or def.mapType==2 or def.mapType==3
+    atlas.outdoor[id]=outdoor
+    for _,w in ipairs(def.warps or {}) do
+      if w.destMap=="LAST_MAP" and w.destWarp and w.x and w.y then
+        add(returns[id.."/"..w.destWarp],nil,w)
+      elseif validWarp(w,maps) then
+        local name = tostring(w.destMap):gsub("_","")
+        if name:match("GYM$") or name:match("GYM1F$") then atlas.gyms[id]=atlas.gyms[id] or w end
+        add(w.destMap,nil,w)
+      end
+    end
+    atlas.exits[id]=links
+    local key=section(id,def)
+    if key~=nil and #links>0 then
+      local prev=atlas.sections[key]
+      local score=(outdoor and 1000 or 0)+(atlas.gyms[id] and 100 or 0)+#links
+      if not prev or score>prev.score or score==prev.score and id<prev.id then
+        atlas.sections[key]={id=id,score=score}
+      end
+    end
+  end
+  return atlas
+end
+
+-- Reverse distances let the current field choose among reachable exits.
+-- A blocked crossing only excludes that crossing, never the whole region.
+function Journey.distances(atlas,goal,skip,start)
+  local q,dist = {goal},{[goal]=0}
+  local i=1
+  while q[i] do
+    local id=q[i]
+    for _,e in ipairs(atlas.incoming[id] or {}) do
+      if id~=start and not skip[e.key] and not dist[e.from] then
+        dist[e.from]=dist[id]+1
+        q[#q+1]=e.from
+      end
+    end
+    i=i+1
+  end
+  return dist
+end
+
+-- Search only the active field. Store one number per queue entry, and
+-- materialize a linked path only for the chosen exit. The caller budgets
+-- work across input ticks and discards a stale search on any interruption.
+function Journey.search(w,h,sx,sy,level,goals,enter,yieldWork)
+  -- A bridge and the path underneath can share coordinates. Remember
+  -- the approach elevation so neither side cuts the other off.
+  local area=w*h
+  local root=sy*w+sx+(level or 0)*area
+  local q,prev,direction,actions={root},{[root]=false},{},{}
+  local head,best,exit=1
+  while q[head] do
+    local key=q[head]
+    local cell=key%area
+    local x,y=cell%w,math.floor(cell/w)
+    local height=level and math.floor(key/area)
+    local g=goals[cell]
+    if g and (not exit or g.cost<exit.cost) then
+      best,exit=key,g
+      if g.cost==goals.minimum then break end
+    end
+    if not (g and g.edge and g.edge.warp and not g.door) then
+      for i,d in ipairs(dirs) do
+        local nx,ny=x+d[1],y+d[2]
+        local k=ny*w+nx
+        if nx>=0 and ny>=0 and nx<w and ny<h and (level or prev[k]==nil) then
+          local ok,z,action=enter(x,y,nx,ny,d[3],height,goals[k])
+          if ok then
+            local dest=k+(z or 0)*area
+            if prev[dest]==nil then
+              prev[dest],direction[dest],actions[dest]=key,i,action
+              q[#q+1]=dest
+            end
+          end
+        end
+      end
+    end
+    if head%16==0 then yieldWork() end
+    head=head+1
+  end
+  if not exit then return end
+  local node
+  while best~=root do
+    local d=dirs[direction[best]]
+    node={x=best%w,y=math.floor((best%area)/w),dir=d[3],action=actions[best],next=node}
+    best=prev[best]
+  end
+  return {x=sx,y=sy,next=node},exit
+end
+
+-- A single route can be split by a gate or forest. Find a passage
+-- returning to a *different* doorway, without loading its terrain.
+local function passage(atlas,first,skip)
+  local origin=first.from
+  if not atlas.outdoor[origin] or atlas.outdoor[first.to] then return end
+  local q,seen={{edge=first}},{[first.to]=true}
+  local i=1
+  while q[i] do
+    local item=q[i]
+    for _,e in ipairs(atlas.exits[item.edge.to] or {}) do
+      if e.warp and not skip[e.key] then
+        if e.to==origin then
+          local def=atlas.maps[origin]
+          local idx=e.warp.destWarp
+          local back=idx and def.warps[idx+(def.mapType and 1 or 0)]
+          if back and back.destMap==e.from and back.x and back.y
+              and math.abs(first.warp.x-back.x)+math.abs(first.warp.y-back.y)>2 then
+            local tail={edge=e}
+            while item.parent do
+              tail={edge=item.edge,next=tail}
+              item=item.parent
+            end
+            return tail
+          end
+        elseif not seen[e.to] and not atlas.outdoor[e.to] then
+          seen[e.to]=true
+          q[#q+1]={edge=e,parent=item}
+        end
+      end
+    end
+    i=i+1
+  end
+end
+
+function Journey.goals(atlas,id,target,w,h,skip,visits,landing,warp,via)
+  local goals={}
+  local function add(x,y,cost,e,dir,door,tail)
+    if x<0 or y<0 or x>=w or y>=h then return end
+    local k=y*w+x
+    if goals[k] and goals[k].cost<=cost then return end
+    goals[k]={x=x,y=y,cost=cost,edge=e,dir=dir,door=door,via=tail}
+    goals.minimum=math.min(cost,goals.minimum or cost)
+  end
+  if target.id==id then
+    if target.gym then add(target.gym.x,target.gym.y+1,0) end
+    return goals
+  end
+  local dist=Journey.distances(atlas,target.id,skip,id)
+  for _,e in ipairs(atlas.exits[id] or {}) do
+    local count=visits[e.key] or 0
+    if not skip[e.key] and count<2 and (not via or via.edge==e) then
+      local cost=dist[e.to] and dist[e.to]+count*1000
+      if e.warp then
+        local tail
+        if via then cost,tail=0,via.next
+        elseif dist[id] and count==0 and (not cost or cost>dist[id]+2) then
+          tail=passage(atlas,e,skip)
+          if tail then cost=dist[id]+2 end
+        end
+        if cost then
+          local x,y,dir,door=warp(e.warp)
+          if x then add(x,y,cost,e,dir,door,tail) end
+        end
+      elseif cost then
+        local vert=e.dir=="up" or e.dir=="down"
+        for i=0,(vert and w or h)-1 do
+          local x=vert and i or e.dir=="left" and 0 or w-1
+          local y=not vert and i or e.dir=="up" and 0 or h-1
+          if landing(e,x,y) then add(x,y,cost,e,e.dir) end
+        end
+      end
+    end
+  end
+  return goals
+end
+
+return Journey

@@ -134,15 +134,17 @@ function Region:pick(region, x, y, fly)
     MAPSEC_ROUTE_10_POKECENTER = "FLAG_WORLD_MAP_ROUTE10_POKEMON_CENTER_1F" }
   local flag = exceptions[symbol] or ("FLAG_WORLD_MAP_" .. symbol:gsub("^MAPSEC_", ""))
   local dest = a.Field.flyDestination(id)
-  local name = self.Extract.SECTION_NAMES[symbol]
+  local name,walkId = self.Extract.SECTION_NAMES[symbol],id
   if not fly then
     local dungeon = sections.SECTIONS[layout.dungeon[cy][cx]]
     if dungeon and dungeon.id ~= "MAPSEC_NONE"
         and (dungeon.id ~= "MAPSEC_CERULEAN_CAVE" or self:flag("FLAG_SYS_CAN_LINK_WITH_RS")) then
-      name = self.Extract.SECTION_NAMES[dungeon.id] or name
+      if self.Extract.SECTION_NAMES[dungeon.id] then
+        name,walkId = self.Extract.SECTION_NAMES[dungeon.id],layout.dungeon[cy][cx]
+      end
     end
   end
-  return { id = id, region = region, x = x, y = y, name = name and require("src.core.Strings")(name) or "",
+  return { id = id, walkId = walkId, region = region, x = x, y = y, name = name and require("src.core.Strings")(name) or "",
     flyPoint = dest ~= nil, flyable = dest ~= nil and self:flag(flag), dest = dest }
 end
 

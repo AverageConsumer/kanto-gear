@@ -30,7 +30,11 @@ return function(
   mod.hooks:wrap("input.step", function(next, stepGame, dt)
     local measured = displayRuntime.perf:start()
     if stepGame == displayRuntime.sourceGame and displayRuntime.phone then displayRuntime.phone:step(dt) end
-    if moduleShown() then displayRuntime.stopWalk(); return next(stepGame, dt) end
+    if moduleShown() then
+      displayRuntime.stopWalk()
+      if displayRuntime.walk.trip then displayRuntime.endJourney() end
+      return next(stepGame, dt)
+    end
     if stepGame == displayRuntime.sourceGame then displayRuntime.syncCompanionDetails() end
     if stepGame == displayRuntime.sourceGame and displayRuntime.levelUp:scan(session.game.save,
         session.game.stack and session.game.stack:top()) then session.dirty = true end
@@ -63,6 +67,7 @@ return function(
       mod.log:info("overlay %s",
         displayRuntime.overlayHidden and "hidden" or "shown")
     end
+    if displayRuntime.walk.trip or displayRuntime.walk.untilTime then displayRuntime.stepJourney(stepGame) end
     if displayRuntime.walk.node or displayRuntime.walk.stick then displayRuntime.stepWalk(stepGame) end
     if closingPanel then hgssRuntime.beginAnimation(closingPanel) end
     if stepGame == displayRuntime.sourceGame then displayRuntime.observeBagInput() end
