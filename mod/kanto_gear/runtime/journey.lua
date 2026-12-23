@@ -70,7 +70,6 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
   -- Like Home, store UI preferences per playthrough without requiring a
   -- game save. Never persist destinations, actors, routes or input state.
   local function remember(t)
-    if t.explorer then return end
     local values={mode=t.mode,textSpeed=t.textSpeed}
     mod.save:set("journey_preferences",values)
     if session.game and mod.storage and mod.storage.write then
@@ -126,33 +125,13 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     display.explorer.locationPreview,display.explorer.view=nil,nil
     display.explorer.mapFull,session.page=true,"LOCAL"
     walk.trip={target={id=dest.id,gym=gym and dest.gym,point=dest.point},name=gym and translate("GYM").." "..dest.name or dest.name,
-      controls=controls,mode=selection.mode,textSpeed=selection.textSpeed,explorer=dest.explorer,
+      controls=controls,mode=selection.mode,textSpeed=selection.textSpeed,
       visits={},skip={},idle=0,wait=0,failures=0,hops=0}
     local last=selection.previousChoices
     if not last or last.mode~=selection.mode or last.textSpeed~=selection.textSpeed then
       remember(walk.trip)
     end
     session.dirty=true
-  end
-
-  function display.canSurf()
-    if display.gen3 then return display.gen3:toolUnlocked({move="SURF"}) end
-    return THEME.fieldTools.unlocked({move="SURF"},session.game.save,compat.isGen2())
-  end
-
-  -- An Explorer tap authorizes the visible connection only. Do not fetch
-  -- the regional atlas, route through other towns or inherit automatic Fly.
-  function display.surfTo(edge,x,y,riding)
-    local id=session.mapId
-    local direct={incoming={},exits={}}
-    if edge then
-      local link={from=id,to=edge.id,dir=edge.dir,key=edge.dir}
-      direct.incoming[edge.id],direct.exits[id]={link},{link}
-      id,x,y=edge.id,x-edge.x,y-edge.y
-    end
-    display.beginJourney({id=id,name=translate("SURF"),explorer=direct,
-      point={kind="cell",x=x,y=y}},false,{mode="walk",textSpeed="manual"})
-    if walk.trip then walk.trip.dismount=riding end
   end
 
   mod.events:on("save.loaded",function() atlas=nil; display.endJourney() end)
@@ -178,7 +157,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     end
   end)
 
-  local function job(t,world,p)
+  function field.routeJob(t,world,p)
     local count,start=0,love.timer.getTime()
     local function budget()
       count=count+16
@@ -187,7 +166,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
         count,start=0,love.timer.getTime()
       end
     end
-    return coroutine.create(function() return plan(t.explorer or atlas,t,world,p,budget) end)
+    return coroutine.create(function() return plan(atlas,t,world,p,budget) end)
   end
 
   local function retry(t,reason)
@@ -201,34 +180,45 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
       t.via,t.failures=nil,0
       return
     end
+    field.blocked(reason)
+  end
+
+  function field.blocked(reason)
     if reason=="DEVON_SCOPE" and not assist("future_tasks") then reason=nil end
     display.endJourney(reasons[reason] or "PATH BLOCKED")
   end
 
-  local function interact(t,game,p,step,action,script)
+  -- Both controllers issue only native inputs. Travel replans after a VM,
+  -- while Explorer keeps its exact touch target and rechecks the next step.
+  function field.interact(t,game,p,step,action,script)
     if p.facing~=step.dir then
       t.token=mod.input:press(game,step.dir)
-      return
+      return true
     end
-    if (p.turnTimer or 0)>0 then return end
+    if (p.turnTimer or 0)>0 then return true end
     local key=session.mapId.."/"..step.x..","..step.y..action
-    if t.used==key then return display.endJourney("PATH BLOCKED") end
-    reset(t)
-    t.idle,t.used=-10,key
+    if t.used==key then return false end
+    if t==walk then
+      t.actionWait=10
+    else
+      reset(t)
+      t.idle=-10
+    end
+    t.used=key
     if action=="DEVON_SCOPE" and script then
-      t.scope=script
-      t.scope.generation=display.gen3.Choice.generation
+      if t~=walk then
+        t.scope=script
+        t.scope.generation=display.gen3.Choice.generation
+      end
       mod.input:tap(game,"a")
-      return
+      return true
     end
     local api=display.gen3Field or mod.world
     if display.gen3Field and action=="CUT" then
       local result=api:result(action)
-      if not result or result.action~="cut_tree" then return display.endJourney("PATH BLOCKED") end
+      if not result or result.action~="cut_tree" then return false end
     end
-    if not api or not api.useFieldAction or not api:useFieldAction(action:lower()) then
-      display.endJourney("PATH BLOCKED")
-    end
+    return api and api.useFieldAction and api:useFieldAction(action:lower())
   end
 
   local function dialogue(t,game,top)
@@ -335,7 +325,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
       return
     end
     if not t.node then
-      t.job=t.job or job(t,world,p)
+      t.job=t.job or field.routeJob(t,world,p)
       local ok,node,goal,reason,enter=coroutine.resume(t.job)
       if not ok then
         mod.log:warn("journey search failed: %s",tostring(node))
@@ -378,7 +368,10 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     end
     local ok,_,action,script=t.enter(n.x,n.y,step.x,step.y,step.dir,p.currentElevation,not step.next and g)
     if not ok or action~=step.action then return retry(t) end
-    if action then return interact(t,game,p,step,action,script) end
+    if action then
+      if not field.interact(t,game,p,step,action,script) then display.endJourney("PATH BLOCKED") end
+      return
+    end
     if not step.next and g.edge and g.edge.warp then t.expected,t.nextVia=g.edge,g.via end
     t.token=mod.input:press(game,step.dir)
   end

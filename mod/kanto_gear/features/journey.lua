@@ -81,20 +81,22 @@ function Journey.distances(atlas,goal,skip,start)
   return dist
 end
 
--- Search only the active field. Store one number per queue entry, and
+-- Shared search for a field or its visible connection. Store one number per queue entry, and
 -- materialize a linked path only for the chosen exit. The caller budgets
 -- work across input ticks and discards a stale search on any interruption.
 function Journey.search(w,h,sx,sy,level,goals,enter,yieldWork,hop)
   -- A bridge and the path underneath can share coordinates. Remember
   -- the approach elevation so neither side cuts the other off.
   local area=w*h
-  local root=sy*w+sx+(level or 0)*area
+  local left,top=goals.left or 0,goals.top or 0
+  local right,bottom=left+w,top+h
+  local root=(sy-top)*w+sx-left+(level or 0)*area
   local q,prev,direction,actions={root},{[root]=false},{},{}
   local head,best,exit=1
   while q[head] do
     local key=q[head]
     local cell=key%area
-    local x,y=cell%w,math.floor(cell/w)
+    local x,y=left+cell%w,top+math.floor(cell/w)
     local height=level and math.floor(key/area)
     local g=goals[cell]
     if g and (not exit or g.cost<exit.cost) then
@@ -105,15 +107,15 @@ function Journey.search(w,h,sx,sy,level,goals,enter,yieldWork,hop)
     if key==root or not (g and g.edge and g.edge.warp and not g.door) then
       for i,d in ipairs(dirs) do
         local nx,ny=x+d[1],y+d[2]
-        local k=ny*w+nx
-        if nx>=0 and ny>=0 and nx<w and ny<h and (level or prev[k]==nil) then
+        local k=(ny-top)*w+nx-left
+        if nx>=left and ny>=top and nx<right and ny<bottom and (level or prev[k]==nil) then
           local ok,z,action=enter(x,y,nx,ny,d[3],height,goals[k])
           -- One direction press can land two cells away. Never enqueue
           -- the lip itself or infer a reverse edge from the landing.
           if not ok and hop then
             local lx,ly,lz=hop(x,y,d[3],height)
-            if lx and lx>=0 and ly>=0 and lx<w and ly<h then
-              ok,k,z,action=true,ly*w+lx,lz,nil
+            if lx and lx>=left and ly>=top and lx<right and ly<bottom then
+              ok,k,z,action=true,(ly-top)*w+lx-left,lz,nil
             end
           end
           if ok then
@@ -133,7 +135,7 @@ function Journey.search(w,h,sx,sy,level,goals,enter,yieldWork,hop)
   local node
   while best~=root do
     local d=dirs[direction[best]]
-    node={x=best%w,y=math.floor((best%area)/w),dir=d[3],action=actions[best],next=node}
+    node={x=left+best%w,y=top+math.floor((best%area)/w),dir=d[3],action=actions[best],next=node}
     best=prev[best]
   end
   return {x=sx,y=sy,next=node},exit

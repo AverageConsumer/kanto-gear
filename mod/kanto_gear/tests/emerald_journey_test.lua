@@ -61,6 +61,49 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
     display.beginJourney(dest,true,selection)
   end
 
+  -- Exercise the same native field actions through a plain Explorer tap.
+  -- No travel options, synthetic movement, bag changes or script confirmations.
+  do
+    local mon=a.session.party[1]
+    local oldMoves=mon.moves
+    local store=a:flagStore()
+    local function route(id,sx,sy,tx,ty,action)
+      place(id,sx,sy)
+      Map._def=maps[id]
+      local model={mapFull=true,snap=true,overview={mapId=id,width=maps[id].width,height=maps[id].height},
+        walkLayout={left=100-tx*10,top=100-ty*10,tileSize=10,innerX=0,innerY=0,innerW=240,innerH=216}}
+      if action then
+        mon.moves={action}
+        a.Flags.setFlag(store,nil,a.FieldMoves.badgeFlag(action),true)
+        local treeOrRock=display.gen3Field.Objects.at(sx+1,sy)
+        local direct=display.walkTo(model,95,105,true,true,{npc=treeOrRock,x=sx+1,y=sy})
+        T.check(direct and direct.node and direct.node.next.action==action and not direct.node.next.next,
+          "the obstacle marker requests a field move instead of a conversation "..id)
+      end
+      local aim=display.walkTo(model,105,105,true,true)
+      T.check(aim.node and aim.node.next.action==action and not display.walk.node,"preview does not act "..id)
+      display.walkTo(model,105,105)
+      T.check(display.walk.node and not display.walk.trip,"direct path without a travel menu "..id)
+      local first=display.walk.node.next
+      if not action then
+        T.check(first.x==tx and not first.next and not display.walk.enter(tx,ty,sx,sy,"right",p.currentElevation),
+          "one native westbound jump, no reverse climb")
+      end
+      for i=1,600 do
+        now=now+1/60
+        display.stepWalk(game)
+        game.input:step()
+        updateField()
+        if not display.walk.node then break end
+      end
+      T.check(p.cellX==tx and p.cellY==ty and not p.moving and not display.walk.node,
+        "reach the tile beyond the obstacle "..id)
+    end
+    route("EM_LILYCOVE_CITY",50,15,48,15)
+    route("EM_ROUTE104",34,22,36,22,"CUT")
+    route("EM_RUSTURF_TUNNEL",23,5,25,5,"ROCK_SMASH")
+    mon.moves=oldMoves
+  end
   place("EM_FORTREE_CITY",1,9)
   start()
   T.eq(walk(100),"DEVON SCOPE / ROUTE 120","a proven obstacle gives a specific hint")
@@ -242,7 +285,7 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
     local model={mapFull=true,snap=true,overview=o,walkLayout={
       left=100,top=-160,tileSize=10,innerX=0,innerY=0,innerW=240,innerH=216}}
     display.walkTo(model,95,105)
-    T.check(not display.walk.trip,"unpainted water is not a target")
+    T.check(not display.walk.node and not display.walk.trip,"unpainted water is not a target")
     west.painted=true
     a.session.party[1].moves={}
     display.walkTo(model,105,115)
@@ -250,10 +293,19 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
     a.session.party[1].moves={"SURF"}
     model.walkLayout.left=200
     local aim=display.walkTo(model,45,105,true,true)
-    T.check(aim and aim.node and not display.walk.trip,"aiming offshore cannot start Surf")
+    T.check(aim and (aim.node or aim.job) and not display.walk.node and not display.walk.trip,
+      "aiming offshore cannot start Surf")
     display.walkTo(model,45,105)
-    T.check(display.walk.trip and display.walk.trip.mode=="walk","an Explorer tap never starts a saved flight")
-    T.eq(walk(2000),"ARRIVED","Explorer boards at the shore and crosses the connection")
+    T.check(display.walk.node and not display.walk.trip and not display.walk.message,
+      "Explorer starts with no Travel controls or stale Surf warning")
+    for i=1,2000 do
+      now=now+1/60
+      display.stepWalk(game)
+      game.input:step()
+      updateField()
+      if not display.walk.node then break end
+    end
+    T.check(not display.walk.node and not game.input:isDown("left"),"Explorer stops after the crossing")
     T.check(session.mapId=="EM_ROUTE124" and p.surfing and p.cellX==64 and p.cellY==66,
       "exact offshore target uses both neighbor offsets")
     T.eq(display.journeyDefaults().textSpeed,"fast","Explorer preserves the navigator preference")

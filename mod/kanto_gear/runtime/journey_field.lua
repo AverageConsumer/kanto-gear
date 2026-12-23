@@ -4,7 +4,7 @@ return function(Journey, compat, display, session, THEME)
   local move = display.walkField
   local dx,dy = {right=1,left=-1},{up=-1,down=1}
   local function tree(map,x,y)
-    if not map.cellTile or not map.blockAt then return end
+    if not map.cellTile or not map.blockAt or not map.def then return end
     local tile,ts = map:cellTile(x,y),map.def.tileset
     if not (ts=="OVERWORLD" and tile==0x3d or ts=="GYM" and tile==0x50) then return false end
     local block = map:blockAt(math.floor(x/2),math.floor(y/2))
@@ -33,16 +33,24 @@ return function(Journey, compat, display, session, THEME)
     end
   end
 
+  function move.obstacle(obj)
+    if not display.gen3 then return end
+    local gfx,G=obj.graphicsId or obj.gfx,display.gen3.FieldMoves.GFX_IDS
+    if gfx and gfx==G.CUT_TREE then return "CUT" end
+    if gfx and gfx==G.ROCK_SMASH_ROCK then return "ROCK_SMASH" end
+  end
+
   local function gen3(world,p,id)
     local a,field=display.gen3,display.gen3Field
-    local C,G=field.Collision,a.FieldMoves.GFX_IDS
+    local C=field.Collision
     local forced=require("src.core.game3.forced_movement")
-    local layout=C._mapDef.midLayout
+    local layout=C._mapDef and C._mapDef.midLayout or {}
+    local water=C.isWater or function() return false end
     local function step(fx,fy,x,y,dir,level,warp)
       if not warp and (C.warpAt(x,y) or forced.isForcedMovementTile(C.behavior(x,y))) then return end
-      local water=C.isWater(x,y)
-      local afloat=C.isWater(fx,fy)
-      local board=water and not afloat
+      local wet=water(x,y)
+      local afloat=water(fx,fy)
+      local board=wet and not afloat
       if board then
         if not C.isSurfable(C.behavior(x,y)) then return end
         level=C.elevationAt(x,y)
@@ -51,19 +59,17 @@ return function(Journey, compat, display, session, THEME)
         surfing=afloat or board,elevation=level})
       local action,script
       if not ok then
-        if why~="entity" or water or not C.isWalkable(x,y) then return end
+        if why~="entity" or wet or not C.isWalkable(x,y) then return end
         local obj=field.Objects.at(x,y)
         if not obj then return end
-        local gfx=obj.graphicsId or obj.gfx
-        if gfx and gfx==G.CUT_TREE then action="CUT"
-        elseif gfx and gfx==G.ROCK_SMASH_ROCK then action="ROCK_SMASH"
-        else
+        action=move.obstacle(obj)
+        if not action then
           script=scopeGate(a,obj,id)
           if not script then return end
           action="DEVON_SCOPE"
         end
       elseif board then action="SURF" end
-      return true,C.nextElevation(C._mapDef,level,x,y,fx,fy),action,script
+      return true,C.nextElevation and C.nextElevation(C._mapDef,level,x,y,fx,fy) or level,action,script
     end
     local function hop(fx,fy,dir,level)
       -- Match Player's native jump direction, then require a safe landing.
@@ -74,41 +80,82 @@ return function(Journey, compat, display, session, THEME)
       if not C.canEnter(display.sourceGame,lx,ly,{surfing=false,elevation=z}) then return end
       return lx,ly,z
     end
-    return layout.trueWidth or layout.width,layout.trueHeight or layout.height,step,C.isWater,C.ledgeLanding and hop
+    return layout.trueWidth or layout.width,layout.trueHeight or layout.height,step,water,C.ledgeLanding and hop
   end
 
   local function legacy(world,p)
     local map=world.map
     local gen2=compat.isGen2()
     local P=gen2 and require("src.world.gen2.Permissions")
-    local normal=move.terrain(world,p)
+    local collision=not gen2 and require("src.world.Collision")
+    local data=session.game.data.field or {}
+    local spinners=data.spinners and data.spinners[map.id] or {}
     local function water(x,y) return map.isWaterCell and map:isWaterCell(x,y) end
+    local function occupied(x,y)
+      if gen2 and world:npcAt(x,y) then return true end
+      for _,a in ipairs(world.entities or {}) do
+        if a~=p and not a.passable and (a.cellX==x and a.cellY==y
+            or a.moving and a.targetX==x and a.targetY==y) then return true end
+      end
+    end
     local function step(fx,fy,x,y,dir,level,warp)
       if not warp and map:warpAtCell(x,y) then return end
       if gen2 and not map:stepPermitted(fx,fy,dir) then return end
+      if occupied(x,y) then return end
       if water(x,y) then
         if gen2 then
           local tile=map:cellCollision(x,y)
-          if world:npcAt(x,y) or P.currentDirection(tile) or P.isWaterfall(tile) or P.isWhirlpool(tile) then return end
-        else
-          for _,a in ipairs(world.entities or {}) do
-            if a~=p and not a.passable and a.cellX==x and a.cellY==y then return end
-          end
+          if P.currentDirection(tile) or P.isWaterfall(tile) or P.isWhirlpool(tile) then return end
         end
         return true,nil,not water(fx,fy) and "SURF" or nil
       end
-      if (warp and move.terrain(world,p,x,y) or normal)(fx,fy,x,y,dir) then return true end
       if gen2 then
-        if P.isCutTree(map:cellCollision(x,y)) then return true,nil,"CUT" end
-      elseif not map:isWalkableCell(x,y) and tree(map,x,y) then return true,nil,"CUT" end
+        local tile=map:cellCollision(x,y)
+        if not warp and (P.isIce(tile) or P.currentDirection(tile) or P.doorForcedDirection(tile)) then return end
+        if P.isCutTree(tile) then return true,nil,"CUT" end
+        return map:isWalkable(x,y)
+      end
+      if not map:isWalkableCell(x,y) then
+        if tree(map,x,y) then return true,nil,"CUT" end
+        return
+      end
+      if collision.pairBlocked(map,p,fx,fy,x,y) then return end
+      for _,spin in ipairs(spinners) do
+        if not warp and spin.x==x and spin.y==y then return end
+      end
+      return true
     end
-    return map.widthCells,map.heightCells,step,water
+
+    -- Gen 2 reads the facing mask under the player. Gen 1 matches the
+    -- pair of standing/front tiles and runs a two-cell scripted hop.
+    local function hop(x,y,dir)
+      local ax,ay=dx[dir] or 0,dy[dir] or 0
+      local lx,ly=x+2*ax,y+2*ay
+      if not map.inBounds or not map:inBounds(lx,ly) or water(x,y) then return end
+      if gen2 then
+        local facings=P.ledgeFacings(map:cellCollision(x,y))
+        if not (facings and facings[dir] and map:isWalkable(lx,ly)) then return end
+      else
+        if not map.cellTile or not map.def or not data.ledges then return end
+        local standing,front=map:cellTile(x,y),map:cellTile(x+ax,y+ay)
+        local found=false
+        for _,l in ipairs(data.ledges) do
+          if (l.tileset or "OVERWORLD")==map.def.tileset and l.facing==dir and l.input==dir
+              and l.standingTile==standing and l.ledgeTile==front then found=true; break end
+        end
+        if not found or not map:isWalkableCell(lx,ly) then return end
+      end
+      if not occupied(lx,ly) and not map:warpAtCell(lx,ly) and not water(lx,ly) then return lx,ly end
+    end
+    return map.widthCells,map.heightCells,step,water,hop
   end
 
-  return function(atlas,t,world,p,yieldWork)
-    local id=session.mapId
-    local w,h,step,water,hop=(display.gen3 and gen3 or legacy)(world,p,id)
+  local function destinations(atlas,t,world,p,id,w,h,water)
     local o={mapId=id,width=w,height=h,drawTerrain=true}
+    if t.target.id==id and t.target.point then
+      local goals,reason=display.travelTargets.goals(t.target.point,o)
+      return goals,o,reason
+    end
     display.connections.refresh(o)
     local landings={}
     for _,n in ipairs(o.neighbors or {}) do
@@ -125,13 +172,53 @@ return function(Journey, compat, display, session, THEME)
       local dir,door=move.transition(world,row.x,row.y)
       return row.x,row.y+(door and 1 or 0),dir,door
     end
-    local goals
-    if t.target.id==id and t.target.point then
-      local reason
-      goals,reason=display.travelTargets.goals(t.target.point,o)
-      if reason then return nil,nil,reason end
+    return Journey.goals(atlas,id,t.target,w,h,t.skip,t.visits,landing,warp,t.via),o
+  end
+
+  return function(atlas,t,world,p,yieldWork)
+    local id=session.mapId
+    local w,h,step,water,hop=(display.gen3 and gen3 or legacy)(world,p,id)
+    local touch=t.touch
+    local goals,o,reason
+    local sx,sy=p.cellX,p.cellY
+    if touch then
+      o,sx,sy=touch.overview,touch.sx,touch.sy
+      local edge=touch.edge
+      if edge then
+        local localWater,localStep=water,step
+        local cross=display.connections.enter(o,edge,world,p,localStep)
+        water=function(x,y)
+          if not move.inside(edge,x,y) then return localWater(x,y) end
+          x,y=x-edge.x,y-edge.y
+          if edge.def then return display.gen3Field.Collision.isWaterOn(edge.def,x,y) end
+          local map=edge.view.map
+          return map.isWaterCell and map:isWaterCell(x,y)
+        end
+        step=function(fx,fy,x,y,dir,level)
+          local inNext=move.inside(edge,x,y)
+          if not inNext and (x<0 or y<0 or x>=o.width or y>=o.height) then return end
+          local fromNext=move.inside(edge,fx,fy)
+          if inNext or fromNext then
+            -- Boarding inside the neighbor is speculative until we land
+            -- and plan again against the live field. Never board on a seam.
+            local afloat=not not water(fx,fy)
+            local board=fromNext and inNext and not afloat and water(x,y)
+            if board and edge.def then
+              local C=display.gen3Field.Collision
+              if not C.isSurfable(C.behaviorOn(edge.def,x-edge.x,y-edge.y)) then return end
+              level=C.elevationOn(edge.def,x-edge.x,y-edge.y)
+            end
+            -- The host also returns a secondary elevation. It is not a field action.
+            local ok,z=cross(fx,fy,x,y,dir,level,afloat or board)
+            return ok,z,ok and board and "SURF" or nil
+          end
+          return localStep(fx,fy,x,y,dir,level)
+        end
+      end
+      goals,w,h=move.goals(touch,water)
     else
-      goals=Journey.goals(atlas,id,t.target,w,h,t.skip,t.visits,landing,warp,t.via)
+      goals,o,reason=destinations(atlas,t,world,p,id,w,h,water)
+      if reason then return nil,nil,reason end
     end
     local unlocked,missing={},{}
     local function allowed(action)
@@ -143,24 +230,39 @@ return function(Journey, compat, display, session, THEME)
       end
       return unlocked[action]
     end
+    if touch and not touch.goals and not touch.visible and not p.surfing and not p.underwater
+        and water(touch.x,touch.y) and not water(sx,sy) and not allowed("SURF") then
+      return nil,nil,"SURF"
+    end
     local diagnose=false
     local function enter(fx,fy,x,y,dir,level,g)
-      local ok,z,action,script=step(fx,fy,x,y,dir,level,g and g.edge and g.edge.warp and not g.door)
+      if touch and touch.visible and not touch.visible(x,y) then return end
+      local ok,z,action,script=step(fx,fy,x,y,dir,level,g and (g.warp or g.edge and g.edge.warp and not g.door))
       if action and not allowed(action) then
         missing[action]=true
         if not diagnose then return end
       end
       return ok,z,action,script
     end
+    if hop and touch then
+      local jump=hop
+      hop=function(x,y,dir,level)
+        if x<0 or y<0 or x>=o.width or y>=o.height then return end
+        if touch.visible and not touch.visible(x+(dx[dir] or 0),y+(dy[dir] or 0)) then return end
+        local lx,ly,z=jump(x,y,dir,level)
+        if lx and lx>=0 and ly>=0 and lx<o.width and ly<o.height
+            and (not touch.visible or touch.visible(lx,ly)) then return lx,ly,z end
+      end
+    end
     local function search()
       if goals.minimum then
-        return Journey.search(w,h,p.cellX,p.cellY,p.currentElevation,goals,enter,yieldWork,hop)
+        return Journey.search(w,h,sx,sy,p.currentElevation,goals,enter,yieldWork,hop)
       end
     end
     local node,goal=search()
     -- Do not send a player around the entire region because a distant
     -- shortcut *might* bypass an unavailable move. Prefer local detours.
-    if next(missing) and (not node or goal.cost>goals.minimum+6) then
+    if next(missing) and (not node or goal.cost>goals.minimum+(touch and 0 or 6)) then
       diagnose=true
       local path,alternative=search()
       while path and (not goal or alternative.cost<goal.cost) do
@@ -168,12 +270,17 @@ return function(Journey, compat, display, session, THEME)
         path=path.next
       end
     end
+    diagnose=false
     if goal then goal.overview=o end
     local function recheck(fx,fy,x,y,dir,level,g)
       if math.abs(x-fx)+math.abs(y-fy)==2 then
         if not hop then return end
         local lx,ly=hop(fx,fy,dir,level)
         return lx==x and ly==y
+      end
+      if touch then
+        g=goals[(y-goals.top)*w+x-goals.left]
+        unlocked={}
       end
       return enter(fx,fy,x,y,dir,level,g)
     end

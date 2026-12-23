@@ -1,57 +1,43 @@
 -- Local walking only. The host still owns every turn, step and encounter.
 local Walk = {}
-local directions = { {1,0,"right"}, {-1,0,"left"}, {0,1,"down"}, {0,-1,"up"} }
-
--- Breadth first, bounded even on very large imported maps. No movement or
--- collision hooks run speculatively: canEnter must be a read-only query.
-function Walk.plan(sx, sy, tx, ty, width, height, canEnter, nearby, goals, edge)
-  local left,top,right,bottom = 0,0,width,height
+-- Explorer coordinates stay relative to the live map, including negative
+-- cells on the north/west side. Journey.search indexes the enclosing rectangle.
+function Walk.goals(request, water)
+  local o,edge=request.overview,request.edge
+  local left,top,right,bottom=0,0,o.width,o.height
   if edge then
-    left,top = math.min(0,edge.x),math.min(0,edge.y)
-    right,bottom = math.max(width,edge.x+edge.w),math.max(height,edge.y+edge.h)
-    width = right-left
+    left,top=math.min(0,edge.x),math.min(0,edge.y)
+    right,bottom=math.max(right,edge.x+edge.w),math.max(bottom,edge.y+edge.h)
   end
-  if tx < left or ty < top or tx >= right or ty >= bottom then return end
-  local root = { x = sx, y = sy }
-  if goals and goals[sy*width+sx] then return root,sx,sy end
-  if sx == tx and sy == ty then return end
-  local queue, seen = { root }, { [sy * width + sx] = true }
-  local head, best, score = 1, nil, 1.51
-  while head <= #queue and head <= 2048 do
-    local prev = queue[head]
-    head = head + 1
-    for _, d in ipairs(directions) do
-      local x, y = prev.x + d[1], prev.y + d[2]
-      local key = y * width + x
-      local allowed, elevation
-      if x >= left and y >= top and x < right and y < bottom and not seen[key] then
-        allowed, elevation = canEnter(prev.x, prev.y, x, y, d[3], prev.elevation)
-      end
-      if allowed then
-        local node = { x = x, y = y, dir = d[3], prev = prev, elevation = elevation }
-        if goals and goals[key] or not goals and x == tx and y == ty then
-          best = node
-          break
+  local w,h=right-left,bottom-top
+  local goals={left=left,top=top}
+  local function add(x,y,cost,dir,warp)
+    if x<left or x>=right or y<top or y>=bottom then return end
+    if edge and not Walk.inside(edge,x,y) then return end
+    local k=(y-top)*w+x-left
+    goals[k]={x=x,y=y,cost=cost,dir=dir,warp=warp}
+    goals.minimum=math.min(cost,goals.minimum or cost)
+  end
+  local tx,ty,near=request.x,request.y,request.nearby
+  if request.goals then
+    for cell,dir in pairs(request.goals) do
+      add(cell%o.width,math.floor(cell/o.width),0,dir,not request.person)
+    end
+  elseif not near or not near.adjacent then
+    add(tx,ty,0,nil,not edge)
+  end
+  -- Snap only as a fallback. Never replace a water target with the bank.
+  if near and (near.adjacent or not water(tx,ty)) then
+    for x=tx-1,tx+1 do
+      for y=ty-1,ty+1 do
+        local d=(near.x-x)^2+(near.y-y)^2
+        if d<1.51 and (x~=tx or y~=ty) and (x~=request.sx or y~=request.sy) then
+          add(x,y,d)
         end
-        if nearby and math.abs(x-tx)<=1 and math.abs(y-ty)<=1
-            and (not edge or Walk.inside(edge,x,y)) then
-          local ds = (nearby.x-x)^2 + (nearby.y-y)^2
-          if ds < score then best, score = node, ds end
-        end
-        seen[key] = true
-        queue[#queue + 1] = node
       end
     end
-    if best and (goals or best.x==tx and best.y==ty or nearby and nearby.adjacent and score==1) then break end
   end
-  if not best then return end
-  local node = best
-  while node.prev do
-    local parent = node.prev
-    node.prev, parent.next = nil, node
-    node = parent
-  end
-  return node,best.x,best.y
+  return goals,w,h
 end
 
 -- Only fixed public destinations, never elevators, return warps or

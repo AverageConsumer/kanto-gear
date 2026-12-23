@@ -3,6 +3,8 @@ return function(assist, compat, display, mod, screenState, session)
   local Targets = assert(load(mod:read("runtime/field_targets.lua"), "@kanto_gear/runtime/field_targets.lua"))()(compat,display,session)
   local Connections = assert(load(mod:read("runtime/connections.lua"), "@kanto_gear/runtime/connections.lua"))()(compat,display,session)
   display.connections = Connections
+  local field = {targets=Targets, transition=Targets.transition, goals=Walk.goals, inside=Walk.inside}
+  display.walkField = field
   local state = {}
   local buttons = {"up","down","left","right","a","b","start","select"}
   display.walk = state
@@ -26,6 +28,8 @@ return function(assist, compat, display, mod, screenState, session)
   function display.stopWalk()
     release()
     state.title, state.preview, state.finish = nil, nil, nil
+    state.search, state.used, state.actionWait = nil, nil, nil
+    state.request, state.replans = nil, nil
     if state.aim then
       if session.touchDown then session.touchDown.blockedUntilRelease = true end
       state.aim, session.dirty = nil, true
@@ -140,59 +144,39 @@ return function(assist, compat, display, mod, screenState, session)
     return not (world.emote or world.pikaHop or world.healAnim or world.player.spinning)
   end
 
-  -- Inspect terrain, never call tryMove or dispatch another mod's collision
-  -- hook during search. The real movement handler gets the final say.
-  local function terrain(world, p, tx, ty)
-    local map = world.map
-    if display.gen3 then
-      local C = display.gen3Field.Collision
-      local Forced = require("src.core.game3.forced_movement")
-      return function(fx, fy, x, y, dir, elevation)
-        if (x ~= tx or y ~= ty) and (C.warpAt(x,y)
-            or Forced.isForcedMovementTile(C.behavior(x,y))) then return false end
-        -- Each planned step starts at the preceding cell's elevation. Live
-        -- checks still start at the actual player's height, even on bridges.
-        local level = elevation or p.currentElevation
-        if not C.canEnter(display.sourceGame, x, y, { fromX = fx, fromY = fy,
-            elevation = level, surfing = p.surfing == true, dir = dir }) then return false end
-        if C.nextElevation then level = C.nextElevation(C._mapDef, level, x, y, fx, fy) end
-        return true, level
-      end
-    end
-    local gen2 = compat.isGen2()
-    local permissions = gen2 and require("src.world.gen2.Permissions")
-    local collision = not gen2 and require("src.world.Collision")
-    local spinners = session.game.data.field and session.game.data.field.spinners
-    local moves = spinners and spinners[map.id] or {}
-    return function(fx, fy, x, y, dir)
-      local finish = x == tx and y == ty
-      if not finish and map:warpAtCell(x,y) then return false end
-      if gen2 then
-        local tile = map:cellCollision(x,y)
-        if not finish and (permissions.isIce(tile) or permissions.currentDirection(tile)
-            or permissions.doorForcedDirection(tile)) then return false end
-        if not map:stepPermitted(fx,fy,dir) or not map:isWalkable(x,y) then return false end
-        if world:npcAt(x,y) then return false end
-      else
-        if not map:isWalkableCell(x,y) or collision.pairBlocked(map,p,fx,fy,x,y) then return false end
-        for _, spin in ipairs(moves) do
-          if not finish and spin.x == x and spin.y == y then return false end
-        end
-      end
-      for _, npc in ipairs(world.entities or {}) do
-        if npc ~= p and not npc.passable and (npc.cellX == x and npc.cellY == y
-            or npc.moving and npc.targetX == x and npc.targetY == y) then return false end
-      end
-      return true
-    end
-  end
-
-  local function preview(node, x, y)
+  local function steps(node)
     local step, count = node, 0
     while step and step.next do
       step, count = step.next, count + 1
     end
-    return {node=node, x=x, y=y, count=node and count}
+    return count
+  end
+
+  field.available, field.idle = available, idle
+
+  -- Small paths resolve during the tap. Longer ones retain only the current
+  -- search and yield on the same budget as Travel. Dropping it cancels it.
+  local function resume(route)
+    local ok,node,goal,reason,enter=coroutine.resume(route.job)
+    if not ok then
+      mod.log:warn("Explorer search failed: %s",tostring(node))
+      route.job=nil
+      return route
+    end
+    if coroutine.status(route.job)=="dead" then
+      route.job,route.reason,route.enter=nil,reason,enter
+      if node then
+        route.node,route.x,route.y,route.dir=node,goal.x,goal.y,goal.dir
+        route.count=steps(node)
+      end
+      session.dirty=true
+    end
+    return route
+  end
+
+  local function search(world,p,touch)
+    touch.sx,touch.sy=touch.sx or p.cellX,touch.sy or p.cellY
+    return resume({x=touch.x,y=touch.y,touch=touch,job=field.routeJob({touch=touch},world,p)})
   end
 
   -- A guide pin is information, never an instruction to start walking.
@@ -203,27 +187,38 @@ return function(assist, compat, display, mod, screenState, session)
     local world, p = available(display.sourceGame, true)
     if not p or p.moving or p.biking or not idle(world) then return end
     if math.abs(p.cellX-pin.x)+math.abs(p.cellY-pin.y)==1 then
-      state.preview = preview({x=p.cellX, y=p.cellY}, p.cellX, p.cellY)
+      state.preview = {node={x=p.cellX,y=p.cellY},x=p.cellX,y=p.cellY,count=0}
       return
     end
-    local enter = terrain(world, p)
-    local node, x, y = Walk.plan(p.cellX, p.cellY, pin.x, pin.y, o.width, o.height,
-      function(fx, fy, cx, cy, dir, elevation)
-        if cx == pin.x and cy == pin.y then return false end
-        return enter(fx, fy, cx, cy, dir, elevation)
-      end, {x=pin.x, y=pin.y, adjacent=true})
-    if node then state.preview = preview(node, x, y) end
+    local route=search(world,p,{overview=o,x=pin.x,y=pin.y,nearby={x=pin.x,y=pin.y,adjacent=true}})
+    if route.node or route.job then state.preview=route end
   end
 
-  local function waterTarget(world,edge,x,y)
-    if edge then x,y=x-edge.x,y-edge.y end
-    if display.gen3 then
-      local C=display.gen3Field.Collision
-      if edge then return edge.def and C.isWaterOn and C.isWaterOn(edge.def,x,y) end
-      return C.isWater and C.isWater(x,y)
+  local function accept(route)
+    local finish=state.finish
+    local person=finish and finish.person
+    local node=route.node
+    if route.job then
+      state.search=route
+      if person and person.npc.moving then finish.blocked=true end
+      return
     end
-    local map=edge and edge.view and edge.view.map or world.map
-    return map.isWaterCell and map:isWaterCell(x,y)
+    state.search=nil
+    if not node then
+      if person and person.npc.moving and not finish.overview.cave then
+        finish.blocked=true
+        return
+      end
+      display.stopWalk()
+      if route.reason then field.blocked(route.reason) end
+      return
+    end
+    if finish then finish.dir,finish.blocked=route.dir,nil end
+    state.request=route.touch
+    state.node,state.enter,state.wait=node,route.enter,0
+    state.tx,state.ty=route.x,route.y
+    session.dirty=true
+    return node
   end
 
   function display.walkTo(model, x, y, run, planning, person)
@@ -245,23 +240,18 @@ return function(assist, compat, display, mod, screenState, session)
       sx, sy = p.targetX, p.targetY
     elseif not idle(world) then return end
     local edge = not person and Walk.neighbor(overview,tx,ty)
-    -- Check the pointed tile before land snapping. The ordinary walker
-    -- cannot board Surf and may substitute the adjacent shore instead.
-    if not person and not site and not overview.cave and not p.underwater
-        and (tx~=sx or ty~=sy) and waterTarget(world,edge,tx,ty) then
-      local canSurf=p.surfing or display.canSurf()
-      if planning then return {x=tx,y=ty,node=canSurf and {x=tx,y=ty} or nil} end
-      if not canSurf then return display.endJourney("NEED SURF") end
-      return display.surfTo(edge,tx,ty,p.biking)
-    end
-    if p.biking then return end
+    if tx==sx and ty==sy and not person and not edge and not Targets.transition(world,tx,ty) then return end
     local finish, goals
     if person then
       person = Targets.current(world,person)
       if not person then return end
       tx,ty = person.x,person.y
-      goals = Targets.talkCells(world, overview, person)
-      finish = {person=person, overview=overview, corrections=0}
+      if field.obstacle(person.npc) then
+        person=nil -- The obstacle itself is the destination. Never talk to its empty cell.
+      else
+        goals = Targets.talkCells(world, overview, person)
+        finish = {person=person, overview=overview, corrections=0}
+      end
     elseif not edge then
       local dir, door = Targets.transition(world,tx,ty)
       if dir then
@@ -271,37 +261,29 @@ return function(assist, compat, display, mod, screenState, session)
         nearby = nil
       end
     end
-    local enter = terrain(world, p, not person and tx, not person and ty)
-    if edge then enter = Connections.enter(overview,edge,world,p,enter) end
+    local visible
     if overview.cave then
       local cave, layout, player = overview.cave, model.walkLayout, { x = p.cellX, y = p.cellY }
       if not cave.visible(layout, player, x, y) then return end
-      local check = enter
-      enter = function(fx, fy, cx, cy, dir, elevation)
-        if not cave.visible(layout, player, layout.left + (cx + 0.5) * layout.tileSize,
-            layout.top + (cy + 0.5) * layout.tileSize) then return false end
-        return check(fx, fy, cx, cy, dir, elevation)
+      visible=function(cx,cy)
+        return cave.visible(layout, player, layout.left + (cx + 0.5) * layout.tileSize,
+          layout.top + (cy + 0.5) * layout.tileSize)
       end
     end
-    local node, endX, endY = Walk.plan(sx, sy, tx, ty, overview.width, overview.height, enter, nearby, goals, edge)
-    if planning then return preview(node, endX or tx, endY or ty) end
-    -- In a narrow passage a walking actor may temporarily block both
-    -- the departure and landing cells. Retry only after that step ends.
-    if not node and person and person.npc.moving and not overview.cave
-        and (person.npc.cellX~=tx or person.npc.cellY~=ty) then
-      node,endX,endY = {x=sx,y=sy},sx,sy
-      finish.blocked = true
-    end
-    if not node or (not person and not run and endX==oldX and endY==oldY) then return end
-    if p.moving then node = { x = old.x, y = old.y, next = node } end
-    if finish then finish.dir = goals[endY*overview.width+endX] end
-    state.finish, state.edge, state.landing = finish, edge, nil
-    state.focus, state.preview = nil, nil
-    state.run = run
-    state.tx, state.ty, state.title = endX, endY, site and site.label
-    state.node, state.game, state.world, state.player = node, game, world, p
-    state.mapId, state.enter, state.wait = session.mapId, enter, 0
-    session.dirty = true
+    local route=search(world,p,{overview=overview,sx=sx,sy=sy,x=tx,y=ty,goals=goals,
+      nearby=nearby,edge=edge,visible=visible,person=person})
+    if planning then return route end
+    if not person and not run and route.x==oldX and route.y==oldY then return end
+    if state.untilTime then display.endJourney() end
+    state.finish,state.edge,state.landing=finish,edge,nil
+    state.focus,state.preview,state.run=nil,nil,run
+    state.tx,state.ty,state.title=tx,ty,site and site.label
+    state.node,state.game,state.world,state.player={x=sx,y=sy},game,world,p
+    state.mapId,state.enter,state.wait=session.mapId,nil,0
+    state.replans=0
+    accept(route)
+    if state.node and p.moving then state.node = {x=old.x,y=old.y,next=state.node} end
+    session.dirty=true
   end
 
   -- Lock the gesture before panning starts. Keep the camera from touch-down
@@ -316,7 +298,10 @@ return function(assist, compat, display, mod, screenState, session)
       return false
     end
     local target = drag.target
-    if not x and state.aim then return true end
+    if not x and state.aim then
+      if state.aim.job then resume(state.aim) end
+      return true
+    end
     if x and (x-drag.x)^2+(y-drag.y)^2 >= 36 then target.precise = true end
     if not target.precise then x, y = drag.x, drag.y end
     local cx, cy = Walk.cell(drag.layout, x, y, drag.overview)
@@ -334,7 +319,7 @@ return function(assist, compat, display, mod, screenState, session)
     display.updateWalkAim(now, x, y)
     local aim = state.aim
     state.aim, session.touchDown, session.dirty = nil, nil, true
-    if aim and aim.node and not down.blockedUntilRelease then
+    if aim and (aim.node or aim.job or aim.reason) and not down.blockedUntilRelease then
       display.walkTo(down.localMap.target, aim.px, aim.py, display.Home.longPress(now-down.at, 0, 0))
     elseif down.redirect then display.stopWalk() end
   end
@@ -375,9 +360,9 @@ return function(assist, compat, display, mod, screenState, session)
     return true
   end
 
-  display.walkField = {targets=Targets, available=available, idle=idle, terrain=terrain, transition=Targets.transition}
 
   function display.stepWalk(game)
+    if state.preview and state.preview.job then resume(state.preview) end
     if not state.node and not state.stick then return end
     if state.crossing then
       state.crossing = nil
@@ -387,6 +372,14 @@ return function(assist, compat, display, mod, screenState, session)
     end
     -- Drop only our own button before looking for overlapping physical input.
     release()
+    if state.player and state.player.ledgeHop and state.node and state.node.next
+        and game==state.game and session.active and not session.battle then return end
+    if state.actionWait and game==state.game and session.active and not session.battle
+        and session.page=="LOCAL" and session.mapId==state.mapId and display.explorer.mapFull then
+      if screenState()~="active" or not idle(state.world) then return end
+      if state.actionWait>0 then state.actionWait=state.actionWait-1; return end
+      state.actionWait=nil
+    end
     local world, p = available(game, true)
     if state.stick then
       local down = state.stick
@@ -414,16 +407,20 @@ return function(assist, compat, display, mod, screenState, session)
     end
     if node.next and p.cellX == node.next.x and p.cellY == node.next.y then
       node = node.next
-      state.node, state.wait = node, 0
+      state.node, state.wait, state.used = node, 0, nil
     end
     if p.cellX ~= node.x or p.cellY ~= node.y or state.wait >= 18 then return display.stopWalk() end
+    if state.search then
+      runButton(game,false)
+      node=accept(resume(state.search))
+      if not node then return end
+    end
     if state.landing then
-      local size = state.landing
-      state.landing = nil
-      state.enter = terrain(world,p,state.tx,state.ty)
-      node = Walk.plan(p.cellX,p.cellY,state.tx,state.ty,size.w,size.h,state.enter)
-      if not node then return display.stopWalk() end
-      state.node,session.dirty = node,true
+      runButton(game,false)
+      local size=state.landing
+      state.landing=nil
+      node=accept(search(world,p,{overview={width=size.w,height=size.h},x=state.tx,y=state.ty}))
+      if not node then return end
     end
     local finish = state.finish
     if finish and finish.person then
@@ -436,16 +433,9 @@ return function(assist, compat, display, mod, screenState, session)
         -- dark or keep the player walking after a wandering NPC indefinitely.
         if o.cave or finish.corrections>=3 then return display.stopWalk() end
         local goals = Targets.talkCells(world,o,current)
-        local nextPath,x,y = Walk.plan(p.cellX,p.cellY,current.x,current.y,o.width,o.height,state.enter,nil,goals)
-        if not nextPath and current.npc.moving then
-          finish.blocked = true
-          return waitForPerson(finish)
-        end
-        if not nextPath then return display.stopWalk() end
-        finish.blocked = nil
-        finish.corrections,finish.person,finish.dir = finish.corrections+1,current,goals[y*o.width+x]
-        node,state.node,state.tx,state.ty,state.wait = nextPath,nextPath,x,y,0
-        session.dirty = true
+        finish.corrections,finish.person=finish.corrections+1,current
+        node=accept(search(world,p,{overview=o,x=current.x,y=current.y,goals=goals,person=current}))
+        if not node then return end
       end
       if not node.next and Targets.waitForStep(current) then
         return waitForPerson(finish)
@@ -473,9 +463,28 @@ return function(assist, compat, display, mod, screenState, session)
       state.token = mod.input:press(game,finish.dir)
       return
     end
-    if not dest or not dest.dir
-        or not state.enter(node.x, node.y, dest.x, dest.y, dest.dir) then return display.stopWalk() end
+    if not dest or not dest.dir then return display.stopWalk() end
+    local ok,_,action,script=state.enter(node.x,node.y,dest.x,dest.y,dest.dir,p.currentElevation)
+    if not ok or action and action~=dest.action then
+      -- A walker may have moved into the path since the plan was made.
+      -- Retry the exact landing only, never snap to a different target.
+      if finish or state.replans>=2 then return display.stopWalk() end
+      runButton(game,false)
+      state.replans=state.replans+1
+      state.node={x=p.cellX,y=p.cellY}
+      accept(search(world,p,{overview=state.request.overview,x=state.tx,y=state.ty,
+        edge=state.edge,visible=state.request.visible}))
+      return
+    end
     state.wait = state.wait + 1
+    if action then
+      runButton(game,false)
+      if not field.interact(state,game,p,dest,action,script) then
+        display.stopWalk()
+        field.blocked()
+      end
+      return
+    end
     runButton(game, state.run)
     state.token = mod.input:press(game, dest.dir)
   end
@@ -498,10 +507,25 @@ return function(assist, compat, display, mod, screenState, session)
   -- Gen 3 runs synchronous map setup scripts inside a seamless load.
   -- Revalidate the live field before issuing any more movement.
   mod.events:on("script.started",function()
-    if not (display.gen3 and state.crossing) then display.stopWalk() end
+    if not state.actionWait and not (display.gen3 and state.crossing) then display.stopWalk() end
   end)
 
-  for _, event in ipairs({"map.reloaded", "player.warped", "save.loading", "screen.pushed",
+  -- The native field move owns its message and Gen 1 Surf flash. Wait for
+  -- those screens to close manually. Opening any other screen cancels.
+  local flash
+  mod.events:on("screen.pushed",function(payload)
+    local top=payload and payload.state
+    if state.actionWait and top then
+      if top.isTextBox then return end
+      if not display.gen3 and not compat.isGen2() and top.isOpaque and top.onDone then
+        flash=flash or getmetatable(require("src.render.Transition").whiteFlash(state.game,1))
+        if getmetatable(top)==flash then return end
+      end
+    end
+    display.stopWalk()
+  end)
+
+  for _, event in ipairs({"map.reloaded", "player.warped", "save.loading",
       "battle.started", "session.ending", "checkpoint.restored"}) do
     mod.events:on(event, display.stopWalk)
   end

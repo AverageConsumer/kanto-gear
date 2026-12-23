@@ -71,7 +71,8 @@ return function(
       displayRuntime.closeTravelPreview()
     end
     if displayRuntime.walk.trip or displayRuntime.walk.untilTime then displayRuntime.stepJourney(stepGame) end
-    if displayRuntime.walk.node or displayRuntime.walk.stick then displayRuntime.stepWalk(stepGame) end
+    if displayRuntime.walk.node or displayRuntime.walk.stick
+        or displayRuntime.walk.preview and displayRuntime.walk.preview.job then displayRuntime.stepWalk(stepGame) end
     if closingPanel then hgssRuntime.beginAnimation(closingPanel) end
     if stepGame == displayRuntime.sourceGame then displayRuntime.observeBagInput() end
     local downstream = displayRuntime.perf:start()

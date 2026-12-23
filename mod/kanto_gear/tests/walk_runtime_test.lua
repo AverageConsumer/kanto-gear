@@ -303,7 +303,10 @@ local function test(run, display, game, maps)
   session.mapId,world.map.id = id,id
   display.explorer.mapFull = true
   local map = world.map
-  local function free(x,y) return x ~= 4 or y ~= 3 end
+  local blocker
+  local function free(x,y)
+    return (x ~= 4 or y ~= 3) and not (blocker and blocker.x==x and blocker.y==y)
+  end
   map.warpAtCell = function(_,x,y) return x == 4 and y == 2 end
   map.isWalkableCell = function(_,x,y) return free(x,y) end
   map.isWalkable = map.isWalkableCell
@@ -352,6 +355,14 @@ local function test(run, display, game, maps)
   end
   display.walkTo(model,102,136)
   T.eq(display.walk.node,nil,"unreachable wall is inert")
+  begin()
+  blocker=display.walk.node.next
+  tick()
+  local detour=display.walk.node and display.walk.node.next
+  T.check(detour and (detour.x~=blocker.x or detour.y~=blocker.y) and display.walk.tx==6,
+    "a newly occupied step triggers a detour to the same tile")
+  blocker=nil
+  display.stopWalk()
   model.snap = true
   local plan = display.walkTo(model,96,136,true,true)
   T.check(plan.x==3 and plan.y==3 and plan.count==1 and not display.walk.node,"nearest free landing is a preview")
@@ -478,12 +489,58 @@ local function test(run, display, game, maps)
   tick()
   T.eq(display.walk.node,nil,"lost display stops movement")
   session.displayReady = true
+  do
+    -- This target is beyond the old synchronous 2,048-cell search limit.
+    local far={mapFull=true,overview={mapId=id,width=72,height=64},
+      walkLayout={left=-550,top=-480,tileSize=10,innerX=0,innerY=0,innerW=240,innerH=216}}
+    display.walkTo(far,105,105)
+    T.check(display.walk.search and not game.input:isDown("right"),"large route yields before driving")
+    begin()
+    T.check(not display.walk.search and display.walk.tx==6,"new tap replaces even an unfinished search")
+    display.stopWalk()
+    display.walkTo(far,105,105)
+    for i=1,100 do
+      tick()
+      if not display.walk.search then break end
+    end
+    local last=display.walk.node
+    while last and last.next do last=last.next end
+    T.check(last and last.x==65 and last.y==58,"reach the exact far tile over multiple budgets")
+    display.stopWalk()
+    tick()
+  end
   if gen ~= 3 then
     -- Exercise the real cell and turn timers without starting the app.
     setmetatable(p,{__index=require(gen == 2 and "src.world.gen2.Player" or "src.world.Player")})
     p.turnTimer,p.turnArmed,p.stepFrames,p.facing,p.animClock = 0,true,8,"left",0
     p.targetX,p.targetY = nil,nil
     map.inBounds = function(_,x,y) return x>=0 and x<10 and y>=0 and y<8 end
+    do
+      local oldDef,cell,coll,data=map.def,map.cellTile,map.cellCollision,session.game.data.field
+      p.cellX=3
+      if gen==2 then
+        map.cellCollision=function(_,x,y) return x==3 and y==3 and 0xa0 or 0 end
+      else
+        map.def={tileset="OVERWORLD"}
+        map.cellTile=function(_,x,y) return y==3 and x or 0 end
+        session.game.data.field={ledges={{standingTile=3,ledgeTile=4,input="right",facing="right"}}}
+      end
+      local aim=display.walkTo(model,118,136,true,true)
+      T.check(aim and aim.count==1 and aim.node.next.x==5 and not aim.enter(5,3,3,3,"left"),
+        "the ledge permits a single forward jump only")
+      map.def,map.cellTile,map.cellCollision,session.game.data.field=oldDef,cell,coll,data
+      p.cellX=2
+      begin()
+      display.walk.actionWait=10
+      run.loader.events:emit("screen.pushed",{state={isTextBox=true}})
+      if gen==1 then
+        local flash=require("src.render.Transition").whiteFlash(game,1,function() end)
+        run.loader.events:emit("screen.pushed",{state=flash})
+      end
+      T.check(display.walk.node,"field action keeps its path while the native message is open")
+      run.loader.events:emit("screen.pushed",{state={screenId="bag"}})
+      T.check(not display.walk.node,"opening a menu still cancels a field action")
+    end
     begin()
     for frame=1,160 do
       tick()
