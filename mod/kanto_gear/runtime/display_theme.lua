@@ -3,8 +3,9 @@ return function(
   customBattleLayout, displayRuntime, hgssRuntime, inlineDisplay, inverted, mod,
   moveGridLayout, render, session, usePalette
 )
-  function displayRuntime.clearExplorerSnapshot()
-    if displayRuntime.stopWalk then displayRuntime.stopWalk() end
+  function displayRuntime.clearExplorerSnapshot(keepWalk)
+    if displayRuntime.connections then displayRuntime.connections.release(session.localMap) end
+    if not keepWalk and displayRuntime.stopWalk then displayRuntime.stopWalk() end
     local preview = displayRuntime.explorer.locationPreview
     if preview and preview.locationImage then preview.locationImage:release() end
     if preview and preview.locationRenderer then preview.locationRenderer:release() end
@@ -17,8 +18,9 @@ return function(
     displayRuntime.explorer.renderModel = nil
   end
 
-  local function invalidateLocalMap(preserveSnapshot)
-    if not preserveSnapshot then displayRuntime.clearExplorerSnapshot() end
+  local function invalidateLocalMap(preserveSnapshot, keepWalk)
+    if preserveSnapshot then displayRuntime.connections.release(session.localMap)
+    else displayRuntime.clearExplorerSnapshot(keepWalk) end
     if displayRuntime.nativeMap then displayRuntime.nativeMap:release() end
     if session.localMapImage and session.localMapImage.release then session.localMapImage:release() end
     session.localMap, session.localMapImage = nil, nil

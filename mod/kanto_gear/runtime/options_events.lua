@@ -55,7 +55,7 @@ return function(
     session.mapId, session.pendingFly, session.pendingAction, session.fieldChoice, session.dirty =
       payload.mapId, nil, nil, nil, true
     displayRuntime.lastStepAt = nil
-    invalidateLocalMap()
+    invalidateLocalMap(false, displayRuntime.crossMap(payload))
     displayRuntime.pokedex.data = nil
     session.guidePage, displayRuntime.guideDetail, session.areaPage = 1, nil, 1
     session.radarOpen = false

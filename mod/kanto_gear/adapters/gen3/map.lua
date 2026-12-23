@@ -86,9 +86,39 @@ end
 
 -- x/y are the upper-left of cell (0,0); cellSize is display pixels per cell.
 -- The caller owns clipping, tint and markers. No canvas/readback per frame.
-function Map:draw(x, y, cellSize)
+local function uncovered(frame,x,y)
+  for _,n in ipairs(frame.neighbors) do
+    if x>=n.x and y>=n.y and x<n.x+n.w and y<n.y+n.h then return false end
+  end
+  return true
+end
+
+-- Only sample the native repeating border where no connected map exists.
+function Map:drawBorder(x,y,size,frame)
+  local l,t = math.floor((frame.innerX-x)/size),math.floor((frame.innerY-y)/size)
+  local r = math.ceil((frame.innerX+frame.innerW-x)/size)-1
+  local b = math.ceil((frame.innerY+frame.innerH-y)/size)-1
+  if l>=0 and t>=0 and r<self.width and b<self.height then return end
+  local atlas,ts,scale = self.atlas,self.tilesets,size/16
+  for cy=t,b do
+    for cx=l,r do
+      if (cx<0 or cy<0 or cx>=self.width or cy>=self.height) and uncovered(frame,cx,cy) then
+        local mid = self.layout:midAt(cx,cy)
+        if ts.hasMid(atlas,mid) then
+          local slot = ts.slotFor(atlas,mid)
+          local px,py = x+cx*size,y+cy*size
+          self.graphics.draw(atlas.image,ts.quad(atlas,slot),px,py,0,scale,scale)
+          if self.over then self.graphics.draw(atlas.overImage,ts.overQuad(atlas,slot),px,py,0,scale,scale) end
+        end
+      end
+    end
+  end
+end
+
+function Map:draw(x, y, cellSize, frame)
   if not self.under then return false end
   local scale = cellSize / 16
+  if frame and self.layout.borderMids then self:drawBorder(x,y,cellSize,frame) end
   self.graphics.draw(self.under, x, y, 0, scale, scale)
   if self.over then self.graphics.draw(self.over, x, y, 0, scale, scale) end
   return true

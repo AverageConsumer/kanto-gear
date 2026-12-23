@@ -46,7 +46,10 @@ return function(
       tostring(displayRuntime.localSummary and displayRuntime.localSummary.page),
       tostring(displayRuntime.nativeSummary and displayRuntime.nativeSummary.page), tostring(session.page), tostring(mode),
       tostring(session.page == "MAP" and displayRuntime.regionCursor.fly),
-      tostring((session.page == "MAP" or session.page == "LOCAL") and session.mapId),
+      -- A stick gesture belongs to the field until lift, even across a
+      -- continuous connection. Every other screen change still invalidates it.
+      tostring(displayRuntime.walk.stick and displayRuntime.walk.stick.localMap.overview.mapId
+        or (session.page == "MAP" or session.page == "LOCAL") and session.mapId),
       tostring(session.page == "LOCAL" and displayRuntime.explorer.mapFull),
       tostring(displayRuntime.touchChoice and displayRuntime.touchChoice.page),
       tostring(session.page == "PSS" and (displayRuntime.pss.state .. ":"
@@ -89,11 +92,22 @@ return function(
   -- Save the tile under the finger before the camera follows the next step.
   -- The avatar and current goal stop travel. Let guide tabs open immediately.
   local function redirect(x, y, guard)
-    local down = { epoch = guard.epoch, at = love.timer.getTime() }
+    local down = { epoch = guard.epoch, at = love.timer.getTime(),
+      x=x/THEME.hgssScale, y=y/THEME.hgssScale }
     displayRuntime.beginMapDrag(down, x, y)
     local drag, model = down.localMap, displayRuntime.explorer.renderModel
     if drag then
       local action, slot = THEME.hgss:explorerHit(x / THEME.hgssScale, y / THEME.hgssScale, model)
+      if drag.onPlayer and (not action or action=="player_scan") then
+        displayRuntime.stopWalk()
+        down.stopOnly = true
+        return down
+      end
+      if drag.panOnly and not action then
+        displayRuntime.stopWalk()
+        down.stopOnly = true
+        return down
+      end
       if action == "person" or not drag.onPlayer and
           (not action or action == "marker" and model.markers[slot].kind == "warp") then
         down.redirect = drag.target
@@ -236,7 +250,9 @@ return function(
       if session.touchDown.redirect then
         local drag = session.touchDown.localMap
         if (mapX - drag.x)^2 + (mapY - drag.y)^2 >= (session.touchDown.person and 100 or 36) then
+          session.touchDown.redirect = nil
           displayRuntime.stopWalk()
+          displayRuntime.dragLocalMap(session.touchDown, mapX, mapY)
         end
         return
       end
@@ -305,6 +321,7 @@ return function(
         return
       end
       if down.localMap and displayRuntime.dragLocalMap(down, mapX, mapY) then return end
+      if down.stopOnly then return end
       if down.localMap and displayRuntime.releasePlayer(down) then return end
       if down.storeView then
         displayRuntime.dragStoreScroll(down, mapY)

@@ -1,6 +1,8 @@
 return function(assist, compat, display, mod, screenState, session)
   local Walk = assert(load(mod:read("features/walk.lua"), "@kanto_gear/features/walk.lua"))()
   local Targets = assert(load(mod:read("runtime/field_targets.lua"), "@kanto_gear/runtime/field_targets.lua"))()(compat,display,session)
+  local Connections = assert(load(mod:read("runtime/connections.lua"), "@kanto_gear/runtime/connections.lua"))()(compat,display,session)
+  display.connections = Connections
   local state = {}
   local buttons = {"up","down","left","right","a","b","start","select"}
   display.walk = state
@@ -29,7 +31,7 @@ return function(assist, compat, display, mod, screenState, session)
       state.aim, session.dirty = nil, true
     end
     runButton(nil, false)
-    state.run = nil
+    state.run, state.edge, state.landing, state.crossing = nil, nil, nil, nil
     if state.stick then
       state.stick.blockedUntilRelease = true
       state.stick = nil
@@ -49,13 +51,15 @@ return function(assist, compat, display, mod, screenState, session)
     local model = display.explorer.renderModel
     if session.page ~= "LOCAL" or not display.explorer.mapFull or not model or not model.mapFull
         or display.explorer.locationPreview or display.nativeHandoff or session.battle
-        or session.radarOpen or session.pendingAction or session.fieldChoice or session.moveInfo
-        or not Walk.cell(model.walkLayout, x, y, model.overview) then return end
+        or session.radarOpen or session.pendingAction or session.fieldChoice or session.moveInfo then return end
     local l, p = model.walkLayout, model.player
+    local cell = Walk.cell(l,x,y,model.overview)
+    if not cell and not (l and l.neighbors and x>=l.innerX and x<l.innerX+l.innerW
+        and y>=l.innerY and y<l.innerY+l.innerH) then return end
     local onPlayer = p and p.x and p.y
       and math.abs(l.left + (p.x + 0.5)*l.tileSize - x) <= math.max(6, l.tileSize/2)
       and math.abs(l.top + (p.y + 0.5)*l.tileSize - y) <= math.max(6, l.tileSize/2)
-    down.localMap = { x = x, y = y, layout = l, overview = model.overview, onPlayer = onPlayer,
+    down.localMap = { x = x, y = y, layout = l, overview = model.overview, onPlayer = onPlayer, panOnly = not cell,
       target = { mapFull=true, walkLayout=l, overview=model.overview, sites=model.sites, snap=model.snap },
       playerX = p and p.x, playerY = p and p.y, facing = p and p.facing }
   end
@@ -84,7 +88,7 @@ return function(assist, compat, display, mod, screenState, session)
       return true
     end
     local layout = drag.layout
-    if layout.tileSize * drag.overview.width <= layout.innerW
+    if not layout.neighbors and layout.tileSize * drag.overview.width <= layout.innerW
         and layout.tileSize * drag.overview.height <= layout.innerH then return true end
     if drag.overview == session.localMap and not drag.overview.cave and display.explorer.mapFull then
       state.focus = {
@@ -229,6 +233,7 @@ return function(assist, compat, display, mod, screenState, session)
       if not old or not old.next or p.targetX ~= old.next.x or p.targetY ~= old.next.y then return end
       sx, sy = p.targetX, p.targetY
     elseif not idle(world) then return end
+    local edge = not person and Walk.neighbor(overview,tx,ty)
     local finish, goals
     if person then
       person = Targets.current(world,person)
@@ -236,7 +241,7 @@ return function(assist, compat, display, mod, screenState, session)
       tx,ty = person.x,person.y
       goals = Targets.talkCells(world, overview, person)
       finish = {person=person, overview=overview, corrections=0}
-    else
+    elseif not edge then
       local dir, door = Targets.transition(world,tx,ty)
       if dir then
         finish = {dir=dir, x=tx, y=ty, door=door}
@@ -246,6 +251,7 @@ return function(assist, compat, display, mod, screenState, session)
       end
     end
     local enter = terrain(world, p, not person and tx, not person and ty)
+    if edge then enter = Connections.enter(overview,edge,world,p,enter) end
     if overview.cave then
       local cave, layout, player = overview.cave, model.walkLayout, { x = p.cellX, y = p.cellY }
       if not cave.visible(layout, player, x, y) then return end
@@ -256,7 +262,7 @@ return function(assist, compat, display, mod, screenState, session)
         return check(fx, fy, cx, cy, dir, elevation)
       end
     end
-    local node, endX, endY = Walk.plan(sx, sy, tx, ty, overview.width, overview.height, enter, nearby, goals)
+    local node, endX, endY = Walk.plan(sx, sy, tx, ty, overview.width, overview.height, enter, nearby, goals, edge)
     if planning then return preview(node, endX or tx, endY or ty) end
     -- In a narrow passage a walking actor may temporarily block both
     -- the departure and landing cells. Retry only after that step ends.
@@ -268,7 +274,7 @@ return function(assist, compat, display, mod, screenState, session)
     if not node or (not person and not run and endX==oldX and endY==oldY) then return end
     if p.moving then node = { x = old.x, y = old.y, next = node } end
     if finish then finish.dir = goals[endY*overview.width+endX] end
-    state.finish = finish
+    state.finish, state.edge, state.landing = finish, edge, nil
     state.focus, state.preview = nil, nil
     state.run = run
     state.tx, state.ty, state.title = endX, endY, site and site.label
@@ -282,7 +288,7 @@ return function(assist, compat, display, mod, screenState, session)
   function display.updateWalkAim(now, x, y)
     local down = session.touchDown
     local drag = down and down.localMap
-    if not drag or drag.moved or drag.noAim or drag.onPlayer or drag.overview.cave
+    if not drag or drag.moved or drag.noAim or drag.panOnly or drag.onPlayer or drag.overview.cave
         or not down.at or now-down.at < 0.30 or down.blockedUntilRelease then return false end
     if session.localMap ~= drag.overview or not display.touchGuard:allow(now, down.epoch) then
       if state.aim then display.stopWalk() end
@@ -313,7 +319,8 @@ return function(assist, compat, display, mod, screenState, session)
   end
 
   mod.events:on("world.stepped", function()
-    if state.focus or state.aim then display.stopWalk() end
+    local drag = session.touchDown and session.touchDown.localMap
+    if state.aim or state.focus and not (drag and drag.moved) then display.stopWalk() end
   end)
 
   local function waitForPerson(finish)
@@ -322,15 +329,46 @@ return function(assist, compat, display, mod, screenState, session)
     if finish.wait>60 then display.stopWalk() end
   end
 
+  -- Recomp emits map.entered before it starts the crossing step. Carry
+  -- only the commanded seam across it, never a warp or an unrelated load.
+  function display.crossMap(payload)
+    if payload.via ~= "connection" or not state.token then return false end
+    local stick = state.stick
+    if stick and session.touchDown == stick and stick.localMap.dir then
+      stick.localMap.crossed, state.crossing = payload.mapId, true
+      release()
+      return true
+    end
+    local n, node = state.edge, state.node
+    if not n or payload.fromMapId ~= state.mapId or payload.mapId ~= n.id
+        or not node or not node.next or node.next.dir ~= n.dir
+        or not Walk.inside(n,node.next.x,node.next.y) then return false end
+    release()
+    state.tx, state.ty = state.tx-n.x, state.ty-n.y
+    while node do
+      node.x, node.y = node.x-n.x, node.y-n.y
+      node = node.next
+    end
+    state.mapId, state.landing, state.crossing = n.id, {w=n.w,h=n.h}, true
+    state.edge, state.enter, state.wait = nil, nil, 0
+    return true
+  end
+
   function display.stepWalk(game)
     if not state.node and not state.stick then return end
+    if state.crossing then
+      state.crossing = nil
+      if display.gen3 and session.game.world and session.game.world.map.id ~= session.mapId then
+        display.gen3.syncScreens()
+      end
+    end
     -- Drop only our own button before looking for overlapping physical input.
     release()
     local world, p = available(game, true)
     if state.stick then
       local down = state.stick
       if not p or session.touchDown ~= down or down.blockedUntilRelease
-          or down.localMap.overview ~= session.localMap
+          or down.localMap.overview ~= session.localMap and down.localMap.crossed ~= session.mapId
           or not display.touchGuard:allow(love.timer.getTime(), down.epoch)
           or not p.moving and not idle(world) then return display.stopWalk() end
       local dir = down.localMap.dir
@@ -356,6 +394,14 @@ return function(assist, compat, display, mod, screenState, session)
       state.node, state.wait = node, 0
     end
     if p.cellX ~= node.x or p.cellY ~= node.y or state.wait >= 18 then return display.stopWalk() end
+    if state.landing then
+      local size = state.landing
+      state.landing = nil
+      state.enter = terrain(world,p,state.tx,state.ty)
+      node = Walk.plan(p.cellX,p.cellY,state.tx,state.ty,size.w,size.h,state.enter)
+      if not node then return display.stopWalk() end
+      state.node,session.dirty = node,true
+    end
     local finish = state.finish
     if finish and finish.person then
       local o = finish.overview
@@ -426,8 +472,14 @@ return function(assist, compat, display, mod, screenState, session)
     return true
   end
 
-  for _, event in ipairs({"map.entered", "map.reloaded", "player.warped", "save.loading", "screen.pushed",
-      "battle.started", "script.started", "session.ending", "checkpoint.restored"}) do
+  -- Gen 3 runs synchronous map setup scripts inside a seamless load.
+  -- Revalidate the live field before issuing any more movement.
+  mod.events:on("script.started",function()
+    if not (display.gen3 and state.crossing) then display.stopWalk() end
+  end)
+
+  for _, event in ipairs({"map.reloaded", "player.warped", "save.loading", "screen.pushed",
+      "battle.started", "session.ending", "checkpoint.restored"}) do
     mod.events:on(event, display.stopWalk)
   end
 end

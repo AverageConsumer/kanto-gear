@@ -4,8 +4,14 @@ local directions = { {1,0,"right"}, {-1,0,"left"}, {0,1,"down"}, {0,-1,"up"} }
 
 -- Breadth first, bounded even on very large imported maps. No movement or
 -- collision hooks run speculatively: canEnter must be a read-only query.
-function Walk.plan(sx, sy, tx, ty, width, height, canEnter, nearby, goals)
-  if tx < 0 or ty < 0 or tx >= width or ty >= height then return end
+function Walk.plan(sx, sy, tx, ty, width, height, canEnter, nearby, goals, edge)
+  local left,top,right,bottom = 0,0,width,height
+  if edge then
+    left,top = math.min(0,edge.x),math.min(0,edge.y)
+    right,bottom = math.max(width,edge.x+edge.w),math.max(height,edge.y+edge.h)
+    width = right-left
+  end
+  if tx < left or ty < top or tx >= right or ty >= bottom then return end
   local root = { x = sx, y = sy }
   if goals and goals[sy*width+sx] then return root,sx,sy end
   if sx == tx and sy == ty then return end
@@ -18,7 +24,7 @@ function Walk.plan(sx, sy, tx, ty, width, height, canEnter, nearby, goals)
       local x, y = prev.x + d[1], prev.y + d[2]
       local key = y * width + x
       local allowed, elevation
-      if x >= 0 and y >= 0 and x < width and y < height and not seen[key] then
+      if x >= left and y >= top and x < right and y < bottom and not seen[key] then
         allowed, elevation = canEnter(prev.x, prev.y, x, y, d[3], prev.elevation)
       end
       if allowed then
@@ -27,7 +33,8 @@ function Walk.plan(sx, sy, tx, ty, width, height, canEnter, nearby, goals)
           best = node
           break
         end
-        if nearby and math.abs(x-tx)<=1 and math.abs(y-ty)<=1 then
+        if nearby and math.abs(x-tx)<=1 and math.abs(y-ty)<=1
+            and (not edge or Walk.inside(edge,x,y)) then
           local ds = (nearby.x-x)^2 + (nearby.y-y)^2
           if ds < score then best, score = node, ds end
         end
@@ -71,6 +78,8 @@ function Walk.destination(model,x,y)
   local cx,cy=Walk.cell(l,x,y,o)
   if not cx or o.cave or model.precise then return cx,cy end
   local fx,fy=(x-l.left)/l.tileSize-.5,(y-l.top)/l.tileSize-.5
+  local edge = Walk.neighbor(o,cx,cy)
+  if edge then return cx,cy,nil,model.snap and {x=fx,y=fy} or nil end
   local nearest,dist
   for _,s in ipairs(model.sites or {}) do
     local dx,dy=fx-s.x,fy-s.y
@@ -88,13 +97,25 @@ function Walk.destination(model,x,y)
   return cx,cy,nil,model.snap and {x=fx,y=fy} or nil
 end
 
+function Walk.inside(n,x,y)
+  return x>=n.x and y>=n.y and x<n.x+n.w and y<n.y+n.h
+end
+
+function Walk.neighbor(o,x,y)
+  if o.cave or not o.neighbors then return end
+  for _, n in ipairs(o.neighbors) do
+    if n.painted and Walk.inside(n,x,y) then return n end
+  end
+end
+
 function Walk.cell(layout, x, y, overview)
   if not layout or overview.disabled
       or x < layout.innerX or y < layout.innerY
       or x >= layout.innerX + layout.innerW or y >= layout.innerY + layout.innerH then return end
   local cx = math.floor((x - layout.left) / layout.tileSize)
   local cy = math.floor((y - layout.top) / layout.tileSize)
-  if cx >= 0 and cy >= 0 and cx < overview.width and cy < overview.height then return cx, cy end
+  if cx >= 0 and cy >= 0 and cx < overview.width and cy < overview.height
+      or Walk.neighbor(overview,cx,cy) then return cx, cy end
 end
 
 return Walk

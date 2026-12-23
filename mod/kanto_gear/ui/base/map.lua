@@ -113,19 +113,34 @@ return function(H, ui, draw)
       + density / 2
     local focusY = (tonumber(focus.y) or (overview.height or 1) / 2) * density
       + density / 2
-    local left = math.floor(innerX + (innerW - width * scale) / 2 + 0.5)
-    local top = math.floor(innerY + (innerH - height * scale) / 2 + 0.5)
-    if width * scale > innerW then
-      left = math.floor(innerX + innerW / 2 - focusX * scale + 0.5)
-      left = math.max(innerX + innerW - width * scale, math.min(innerX, left))
+    local neighbors = opts.cellSize and not overview.cave and overview.neighbors
+    if neighbors then
+      -- Project a pan into the nearest real map. Decorative border tiles
+      -- never become a focus or a destination. Follow subcell motion across
+      -- the seam without clamping the player to the old map's edge.
+      local fx,fy = focusX/density,focusY/density
+      local nearest,dx,dy
+      local function consider(x,y,w,h)
+        local cx = math.max(x, math.min(x+w,fx))
+        local cy = math.max(y, math.min(y+h,fy))
+        local d = (cx-fx)^2+(cy-fy)^2
+        if not nearest or d<nearest then nearest,dx,dy = d,cx,cy end
+      end
+      consider(0,0,baseWidth,baseHeight)
+      for _,n in ipairs(neighbors) do consider(n.x,n.y,n.w,n.h) end
+      focusX,focusY = dx*density,dy*density
     end
-    if height * scale > innerH then
-      top = math.floor(innerY + innerH / 2 - focusY * scale + 0.5)
-      top = math.max(innerY + innerH - height * scale, math.min(innerY, top))
+    local function origin(start,span,extent,center)
+      local offset = math.floor(start+span/2-center*scale+.5)
+      if neighbors then return offset end
+      if extent*scale <= span then return math.floor(start+(span-extent*scale)/2+.5) end
+      return math.max(start+span-extent*scale,math.min(start,offset))
     end
+    local left = origin(innerX,innerW,width,focusX)
+    local top = origin(innerY,innerH,height,focusY)
     return { rows = rows, width = width, height = height, density = density,
       innerX = innerX, innerY = innerY, innerW = innerW, innerH = innerH,
-      scale = scale, left = left, top = top, tileSize = density * scale }
+      neighbors = neighbors, scale = scale, left = left, top = top, tileSize = density * scale }
   end
 
   local function mapMotionKey(layout, player)
@@ -200,7 +215,7 @@ return function(H, ui, draw)
       local layout = mapLayout(overview, x, y, w, h, opts)
       if not layout then return nil end
       local key = table.concat({ tostring(opts.cacheKey), tostring(opts.mapInk), x, y, w, h,
-        layout.left, layout.top, layout.tileSize }, ":")
+        layout.left, layout.top, layout.tileSize, tostring(layout.neighbors) }, ":")
       if not snapshot.canvas or snapshot.canvasKey ~= key then
         if not snapshot.canvas or snapshot.canvas:getWidth() ~= w + 1
             or snapshot.canvas:getHeight() ~= h + 1 then
@@ -289,7 +304,19 @@ return function(H, ui, draw)
       self:mapColor(overview, 1, 1, density, 1))
     if overview.drawTerrain then
       color({ 1, 1, 1, 1 })
-      overview.drawTerrain(left, top, layout.tileSize)
+      overview.drawTerrain(left, top, layout.tileSize, layout.neighbors and layout)
+      if layout.neighbors then
+        local size = layout.tileSize
+        for i=#layout.neighbors,1,-1 do
+          local n = layout.neighbors[i]
+          local nx,ny = left+n.x*size,top+n.y*size
+          if nx<innerX+innerW and ny<innerY+innerH and nx+n.w*size>innerX and ny+n.h*size>innerY then
+            n.painted = false
+            color({1,1,1,1})
+            n:draw(nx,ny,size)
+          end
+        end
+      end
     elseif opts.image then
       color({ 1, 1, 1, 1 })
       G.draw(opts.image, left, top, 0, scale, scale)

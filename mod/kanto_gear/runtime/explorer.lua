@@ -41,8 +41,8 @@ return function(
           markers[#markers + 1] = { kind = "warp", x = warp.x, y = warp.y }
         end
         session.localMap = { mapId = session.mapId, width = renderer.width, height = renderer.height,
-          rows = rows, markers = markers, drawTerrain = function(x, y, cellSize)
-            renderer:draw(x, y, cellSize)
+          rows = rows, markers = markers, drawTerrain = function(x, y, cellSize, frame)
+            renderer:draw(x, y, cellSize, frame)
           end }
       end
       return liveMap()
@@ -56,7 +56,7 @@ return function(
       session.game and session.game.data, compat.isGen2())
     if type(session.localMap) == "table" then
       if detailed then
-        session.localMap.drawTerrain = session.localMap.drawTerrain or function(x, y, size) native:draw(x, y, size) end
+        session.localMap.drawTerrain = session.localMap.drawTerrain or function(x, y, size, frame) native:draw(x, y, size, frame) end
       else session.localMap.drawTerrain = nil end
       return liveMap()
     end
@@ -68,7 +68,7 @@ return function(
     local overview = displayRuntime.perf:call("map_overview", mod.world.mapOverview, mod.world)
     session.localMap = overview and overview.rows and overview or false
     if session.localMap and detailed then
-      session.localMap.drawTerrain = function(x, y, size) native:draw(x, y, size) end
+      session.localMap.drawTerrain = function(x, y, size, frame) native:draw(x, y, size, frame) end
     end
     return liveMap()
   end
@@ -270,10 +270,11 @@ return function(
     if session.page == "LOCAL" then
       snapshot = explorer.mapSnapshot
       if not snapshot or snapshot.mapId ~= id then
-        displayRuntime.clearExplorerSnapshot()
+        displayRuntime.clearExplorerSnapshot(not snapshot)
         snapshot = { mapId = id, actors = {} }
         explorer.mapSnapshot = snapshot
       end
+      if overview == session.localMap then displayRuntime.connections.refresh(overview) end
     end
     local player = displayRuntime.localMapPosition(id)
     local guideEnabled, areaEnabled = assist("guide"), assist("area")

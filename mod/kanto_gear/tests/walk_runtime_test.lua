@@ -9,7 +9,7 @@ local function hook(run,name)
   end
 end
 
-local function emeraldField(display,game,maps,session,world,p)
+local function emeraldField(display,game,maps,session,world,p,run)
   local C,O = display.gen3Field.Collision,display.gen3Field.Objects
   local original, current = game.session.map,game.currentMap
   local model
@@ -36,6 +36,46 @@ local function emeraldField(display,game,maps,session,world,p)
     display.stopWalk()
     game.input:step()
   end
+  local Map = display.gen3Field.Map
+  local loadMap = Map.load
+  local function road(from,to,sx,tx,dir)
+    loadField(from,sx,9)
+    p.px,p.py,p.turnArmed,p.turnTimer,p.currentElevation=sx*16,144,true,0,C.elevationAt(sx,9)
+    p.facing=dir
+    Map.loadNeighborsDepth1(game,maps[from])
+    local o = model.overview
+    o.drawTerrain = function() end
+    display.connections.refresh(o)
+    model.walkLayout.left=48
+    local edge
+    for _,n in ipairs(o.neighbors) do if n.id==to then edge=n end end
+    T.check(edge and not edge.painted,"only visible terrain can receive a touch")
+    local x,y = 48+(tx+edge.x)*8+4,9*8+4
+    T.check(not Walk.cell(model.walkLayout,x,y,o),"unpainted neighbor is inert")
+    edge.painted=true
+    local preview = display.walkTo(model,x,y,true,true)
+    T.check(preview and preview.node and not display.walk.node,"preview extends across the seam")
+    display.walkTo(model,x,y,false)
+    -- Keep native tryConnection and player timers. Substitute just the
+    -- map loader to avoid music, rendering and persistent game state.
+    Map.load = function(_,g,id,opts)
+      T.check(opts.seamless and id==to,"host chose the expected connection")
+      loadField(id,opts.x,opts.y)
+      run.loader.events:emit("map.entered",{game=g,mapId=id,fromMapId=from,via="connection"})
+      run.loader.events:emit("script.started",{key="onTransition"})
+    end
+    for frame=1,200 do
+      tick()
+      p.update(game,game.input)
+      if not display.walk.node then break end
+    end
+    Map.load = loadMap
+    T.check(session.mapId==to and p.cellX==tx and p.cellY==9 and not p.moving
+      and not display.walk.node and not game.input:isDown(dir),"one tap reaches "..to.." past the seam")
+    reset()
+  end
+  road("EM_MAUVILLE_CITY","EM_ROUTE118",35,4,"right")
+  road("EM_ROUTE118","EM_MAUVILLE_CITY",4,35,"left")
   loadField("EM_OLDALE_TOWN",9,14)
   for _,w in ipairs(maps[session.mapId].warps) do
     target(w.x,w.y)
@@ -213,7 +253,7 @@ local function test(run, display, game, maps)
     session.battle = nil -- Emerald's shared fixture ends on a synthetic battle.
     display.gen3Field.busy = function() return false end
     session.game.stack.states = { world }
-    if os.getenv("POKEPORT_VERSION")=="emerald" then emeraldField(display,game,maps,session,world,p) end
+    if os.getenv("POKEPORT_VERSION")=="emerald" then emeraldField(display,game,maps,session,world,p,run) end
     display.gen3Field.Collision = {
       canEnter = function(_,x,y) return free(x,y) end, behavior = function() return 0 end,
       warpAt = function(x,y) return map:warpAtCell(x,y) end }
@@ -554,6 +594,68 @@ local function test(run, display, game, maps)
     T.check(not display.walk.node,"menu during gesture discards the new goal")
     run.loader.events:emit("map.entered",{game=game,mapId=id})
     T.check(display.explorer.mapFull and display.explorer.mapZoom==3,"map changes preserve walking view")
+
+    local dest = {id="ROAD",widthCells=12,heightCells=16,warpAtCell=function() end,
+      isWalkable=map.isWalkable,isWalkableCell=map.isWalkableCell,cellCollision=map.cellCollision,
+      stepPermitted=map.stepPermitted}
+    map.connection = function(_,dir)
+      if dir=="north" then return {map="ROAD",mapId="ROAD",offset=-1} end
+    end
+    world.connectionMap = function() return dest end
+    local entry = {ox=-32,oy=-256}
+    if gen==2 then entry.id,entry.image = "ROAD",{} else entry.map = dest end
+    world.neighbors={entry}
+    local o = model.overview
+    o.drawTerrain = function() end
+    display.connections.refresh(o)
+    local n = o.neighbors[1]
+    T.check(n.x==-2 and n.y==-16 and n.dir=="up","convert native pixel offsets to walking cells")
+    local layout = {left=80,top=90,tileSize=8,innerX=0,innerY=24,innerW=240,innerH=146}
+    model.walkLayout = layout
+    n.painted=true
+    T.check(not Walk.cell(layout,60,78,o),"empty corners never select a destination")
+    o.cave=true
+    T.check(not Walk.cell(layout,100,78,o),"dark cave cannot reveal a connection")
+    o.cave=nil
+    p.cellX,p.cellY,p.moving,p.facing = 2,0,false,"up"
+    local function leave()
+      display.walkTo(model,100,78)
+      tick()
+      T.check(game.input:isDown("up") and display.walk.ty==-2,"route starts with a seam step")
+    end
+    leave()
+    run.loader.events:emit("map.entered",{game=game,mapId="ROAD",via="warp",fromMapId=id})
+    T.check(not display.walk.node and not game.input:isDown("up"),"same destination via warp cancels")
+    session.mapId = id
+    leave()
+    world.map=dest
+    run.loader.events:emit("map.entered",{game=game,mapId="ROAD",via="connection",fromMapId=id})
+    p.cellX,p.cellY,p.moving,p.targetX,p.targetY = 4,16,true,4,15
+    tick()
+    T.check(display.walk.tx==4 and display.walk.ty==14,"translate both axes before the first landing")
+    p.cellY,p.moving=15,false
+    tick()
+    T.check(game.input:isDown("up"),"resume with live terrain")
+    p.cellY=14
+    tick()
+    T.check(not display.walk.node and not game.input:isDown("up"),"stop at the tapped cell")
+
+    session.mapId,world.map,session.localMap = id,map,o
+    p.cellX,p.cellY,p.moving = 2,0,false
+    display.syncTouchGuard()
+    now=now+1
+    local down={epoch=display.touchGuard.epoch,localMap={overview=o,dir="up",onPlayer=true}}
+    display.walk.stick,session.touchDown = down,down
+    tick()
+    world.map=dest
+    run.loader.events:emit("map.entered",{game=game,mapId="ROAD",via="connection",fromMapId=id})
+    display.syncTouchGuard()
+    p.cellX,p.cellY = 4,15
+    tick()
+    T.check(display.walk.stick and game.input:isDown("up"),"stick survives a connection while held")
+    touch("up,120,70",240,216)
+    tick()
+    T.check(not display.walk.stick and not game.input:isDown("up"),"lift releases on the new map")
   end
 end
 

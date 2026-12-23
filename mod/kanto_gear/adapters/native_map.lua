@@ -11,6 +11,7 @@ function Map.new(graphics)
 end
 
 function Map:release()
+  if self.borderQuad then self.borderQuad:release(); self.borderQuad=nil end
   if self.batch then self.batch:release() end
   self.batch, self.source, self.quads, self.texture, self.map = nil, nil, nil, nil, nil
 end
@@ -71,12 +72,38 @@ function Map:revision()
     tostring(self.Palette.customRamp), tostring(self.Palette.darkWorld()) }, ":")
 end
 
-function Map:draw(x, y, cellSize)
+-- Borrow the already baked, repeat-wrapped border. No changes to the
+-- game's camera, textures, or cache eviction order.
+function Map:drawBorder(x,y,scale,frame)
+  local world = self.world
+  local image
+  if self.gen2 then
+    if world.borderCacheKey and world.mapImages then
+      image = world.mapImages[world:borderCacheKey(self.map.id)]
+    end
+  else
+    image = self.source.borderFill
+  end
+  if not image then return end
+  local w,h = image:getDimensions()
+  local ox,oy = (frame.innerX-x)/scale,(frame.innerY-y)/scale
+  local vw,vh = frame.innerW/scale,frame.innerH/scale
+  if not self.borderQuad then self.borderQuad = self.graphics.newQuad(ox,oy,vw,vh,w,h)
+  else self.borderQuad:setViewport(ox,oy,vw,vh,w,h) end
+  self.graphics.draw(image,self.borderQuad,frame.innerX,frame.innerY,0,scale,scale)
+end
+
+function Map:draw(x, y, cellSize, frame)
   if not self:prepare(self.world, self.data, self.gen2) then return false end
   local g, scale = self.graphics, cellSize / 16
   local image = self.gen2 and self.world.mapImage or self.batch
   local function paint()
     g.setColor(1, 1, 1, 1)
+    if frame and (x>frame.innerX or y>frame.innerY
+        or x+self.map.widthCells*cellSize<frame.innerX+frame.innerW
+        or y+self.map.heightCells*cellSize<frame.innerY+frame.innerH) then
+      self:drawBorder(x,y,scale,frame)
+    end
     g.draw(image, x, y, 0, scale, scale)
   end
   if not self.gen2 and not self.source.gbcAtlas and not self.source.trueColor then

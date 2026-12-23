@@ -208,6 +208,7 @@ return function(H, ui, K)
   -- use more pixels per tile, but a long route stays easy to survey.
   local function cellSize(model)
     local o = model.overview
+    if o.neighbors and not o.cave then return 8 end
     return max(8, min(20, math.ceil(min(240 / max(1,o.width or 1), 146 / max(1,o.height or 1)))))
   end
   local function focusOf(model)
