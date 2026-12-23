@@ -35,10 +35,11 @@ return function(compat, display, session)
       if not actor then return end
       local x,y = n.x+npc.cellX,n.y+npc.cellY
       local item = actor.spriteId=="SPRITE_POKE_BALL" or ball and actor.graphicsId==ball
+      local ready=not item and display.neighborTrainer and display.neighborTrainer(n,id,npc.def and npc.def.index)
       people[#people+1] = {kind=item and "item" or "person", state="open", actor=actor,
-        neighbor=n, x=x, y=y}
+        neighbor=n, battleReady=ready, x=x, y=y}
       keys[#keys+1] = table.concat({n.id,tostring(id),x,y,tostring(actor.facing),
-        tostring(actor.graphicsId or actor.spriteId)},":")
+        tostring(actor.graphicsId or actor.spriteId),ready and "!" or ""},":")
     end
     for _,n in ipairs(overview.neighbors) do display.connections.actors(world,n,collect) end
   end
@@ -51,14 +52,19 @@ return function(compat, display, session)
     model.peopleAt = now + .15
     if not model.baseMarkers then
       model.baseMarkers, model.baseKey = model.markers, model.mapCacheKey
-      model.taken, model.known, model.peopleAtCell = {}, {}, {}
+      model.taken, model.known, model.peopleAtCell, model.groups = {}, {}, {}, {}
       for i, m in ipairs(model.markers) do
         local cell = m.y*model.overview.width+m.x
         if m.kind == "trainer" or m.gift then
-          model.peopleAtCell[cell] = i
           local a = m.actor
-          if a and a.index then model.known[a.index] = i end
-          if a and a.id then model.known[a.id] = i end
+          -- Several battles can share one actor (e.g. the Winstrates).
+          -- A passerby on that actor's old tile must not inherit the badge.
+          local group = a and (model.known[a.index] or model.known[a.id]) or {}
+          if not group.entry or m.battleReady then group.entry = m end
+          model.groups[i] = group
+          if not a or not (a.index or a.id) then model.peopleAtCell[cell] = group end
+          if a and a.index then model.known[a.index] = group end
+          if a and a.id then model.known[a.id] = group end
         elseif m.kind ~= "warp" then
           model.taken[cell] = true
         end
@@ -74,9 +80,9 @@ return function(compat, display, session)
           or model.taken[y*model.overview.width+x] or not actor then return end
       -- A live person owns the tap on the walking map, even when the guide
       -- also lists them as a trainer or gift. The guide keeps its snapshot.
-      local index = model.known[id] or model.known[def.index] or model.peopleAtCell[y*model.overview.width+x]
-      local entry = model.baseMarkers[index]
-      if entry then replaced[index] = true end
+      local group = model.known[id] or model.known[def.index] or model.peopleAtCell[y*model.overview.width+x]
+      local entry = group and group.entry
+      if group then replaced[group] = true end
       -- Keep the previous displayed cell briefly tappable across map redraws.
       local last = lastCells[npc]
       if not last or last.x~=x or last.y~=y or last.mapId~=session.mapId then
@@ -88,9 +94,11 @@ return function(compat, display, session)
         lastCells[npc],last = cell,cell
       end
       last.seen = now
+      local ready=entry and entry.kind=="trainer" and entry.battleReady
       people[#people+1] = {kind="person", state=entry and entry.state or "open",
-        actor=actor, npc=npc, x=x, y=y, previous=last.previous}
-      keys[#keys+1] = table.concat({tostring(id),tostring(npc),x,y,tostring(npc.facing),tostring(npc.graphicsId or actor.spriteId)},":")
+        actor=actor, npc=npc, battleReady=ready, x=x, y=y, previous=last.previous}
+      keys[#keys+1] = table.concat({tostring(id),tostring(npc),x,y,tostring(npc.facing),
+        tostring(npc.graphicsId or actor.spriteId),ready and "!" or ""},":")
     end
     if adapter then
       local objects = adapter.Objects
@@ -105,7 +113,7 @@ return function(compat, display, session)
     if key == model.peopleKey and model.peopleNeighbors == model.overview.neighbors then return false end
     model.peopleNeighbors = model.overview.neighbors
     local markers = {}
-    for i,m in ipairs(model.baseMarkers) do if not replaced[i] then markers[#markers+1] = m end end
+    for i,m in ipairs(model.baseMarkers) do if not replaced[model.groups[i]] then markers[#markers+1] = m end end
     for _,m in ipairs(people) do markers[#markers+1] = m end
     model.markers, model.peopleKey = markers, key
     model.mapCacheKey = (model.baseKey or "") .. "|" .. key

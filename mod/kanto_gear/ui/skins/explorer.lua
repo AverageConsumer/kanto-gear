@@ -438,6 +438,24 @@ return function(H, ui, K)
     self:withoutShadow(self.partyInfoCentered,self,self:fitPartyInfo(text,72),x,y,78,16,c.ink,0)
   end
 
+  -- An even-width pixel glyph shares the sprite's center line. Leave one
+  -- pixel between the badge and the head, or place it below at the top edge.
+  local trainerRed=hex("cf3343")
+  local function trainerAlert(layout,m,px,py,outline)
+    local x,y=markerPoint(layout,m)
+    local half=floor(max(14,layout.tileSize)/2)
+    local top=y-half-11
+    if top<layout.innerY or px and math.abs(px-x)<12 and py<y and py+8>top then
+      top=y+half+1
+    end
+    if x<layout.innerX+4 or x>layout.innerX+layout.innerW-4 or y<layout.innerY
+        or top+10>layout.innerY+layout.innerH or y>=layout.innerY+layout.innerH then return end
+    RR(x-4,top,8,10,2,outline)
+    RR(x-3,top+1,6,8,1,trainerRed)
+    R(x-1,top+2,2,3,WHITE)
+    R(x-1,top+6,2,2,WHITE)
+  end
+
   local baseMap = H.explorerMap
   function H:explorerMap(model, retained)
     if not OWN then return baseMap(self, model, retained) end
@@ -469,8 +487,13 @@ return function(H, ui, K)
     G.setScissor(layout.innerX,layout.innerY,layout.innerW,layout.innerH)
     local px,py
     if model.player then px,py=markerPoint(layout,model.player) end
+    local talk=model.walk and model.walk.finish and model.walk.finish.person
     if model.mapFull and not model.overview.cave then
       for _,m in ipairs(model.markers or {}) do
+        if m.battleReady and (not m.neighbor or layout.neighbors and m.neighbor.painted)
+            and not (talk and talk.npc and talk.npc==m.npc) then
+          trainerAlert(layout,m,px,py,colors.outline)
+        end
         local arrow = exitArrows[m.exit]
         if arrow then
           local ax,ay=markerPoint(layout,m)
@@ -503,7 +526,6 @@ return function(H, ui, K)
       RING(sx-10,sy-10,21,2,colors.outline)
       RING(sx-9,sy-9,19,1,WHITE)
     end
-    local talk=model.walk and model.walk.finish and model.walk.finish.person
     if talk and not model.overview.cave then
       local sx,sy=markerPoint(layout,talk)
       local top=sy<layout.innerY+24 and sy+10 or sy-22

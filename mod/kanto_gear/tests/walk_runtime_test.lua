@@ -195,7 +195,7 @@ local function emeraldField(display,game,maps,session,world,p,run)
   display.refreshPeople(model,101)
   for _,marker in ipairs(model.markers) do T.check(marker.npc~=nurse.npc,"invisible object removed") end
   nurse.npc.invisible=false
-  local guideTrainer={kind="trainer", x=4, y=4, actor={index=2}, state="open"}
+  local guideTrainer={kind="trainer", x=7, y=2, actor={index=2}, state="open", battleReady=true}
   local guideGift={kind="item", gift=true, x=10, y=6, actor={index=3}, state="open"}
   model.baseMarkers,model.peopleKey,model.markers=nil,nil,{guideTrainer,guideGift}
   display.refreshPeople(model,102)
@@ -203,6 +203,7 @@ local function emeraldField(display,game,maps,session,world,p,run)
   local localPerson
   for _,marker in ipairs(model.markers) do
     T.check(marker.kind=="person","the walking map gives live interactions priority")
+    T.eq(not not marker.battleReady,marker.npc==O.find(2),"a nurse on the trainer's old tile and gift NPCs stay unmarked")
     if marker.x==4 and marker.y==4 then localPerson=marker end
   end
   T.check(localPerson and localPerson.npc==O.find(2),"a guide entry stays attached to the live actor")
@@ -210,6 +211,12 @@ local function emeraldField(display,game,maps,session,world,p,run)
   target(4,4,localPerson); tick()
   T.check(game.input:wasPressed("a"),"A works on a person away from the service counter")
   reset()
+  guideTrainer.state,guideTrainer.battleReady="beaten",false
+  display.refreshPeople(model,103)
+  for _,marker in ipairs(model.markers) do
+    T.check(not marker.battleReady and (marker.npc~=O.find(2) or marker.state=="beaten"),
+      "the badge disappears when the battle is complete")
+  end
   local elevation = p.currentElevation
   for _,floor in ipairs({"1F","2F"}) do
     loadField("EM_OLDALE_TOWN_POKEMON_CENTER_"..floor,7,6)
@@ -673,6 +680,11 @@ local function test(run, display, game, maps)
     local npc={id="local",cellX=2,cellY=2,def={sprite="SPRITE_YOUNGSTER"}}
     world.npcs={npc}
     world.npcAtCell=function(_,x,y) if x==npc.cellX and y==npc.cellY then return npc end end
+    local sample={mapFull=true,mapSnapshot={},overview=display.explorer.renderModel.overview,
+      markers={{kind="trainer",x=1,y=2,actor={id="local"},state="open",battleReady=true}}}
+    display.refreshPeople(sample,now+1)
+    T.check(#sample.markers==1 and sample.markers[1].npc==npc and sample.markers[1].battleReady
+      and sample.markers[1].x==2,"the battle badge follows the live trainer by ID")
     display.refreshPeople(display.explorer.renderModel,now+1)
     p.facing="up"
     pointer("down",10,-l.tileSize); pointer("up",2,-l.tileSize); tick()

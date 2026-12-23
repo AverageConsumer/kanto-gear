@@ -266,6 +266,30 @@ return function(
     return true
   end
 
+  local function battleReady(row)
+    return not row.done and not row.missed and row.available~=false and not row.excluded
+      and not row.untracked and row.status~="LATER" and row.status~="MISSED" and row.status~="LOST"
+      and row.state~="done" and row.state~="later" and row.state~="unavailable"
+  end
+
+  -- Ghosts belong to the neighboring map. Resolve their own checklist
+  -- once per painted connection, without adding rows to the local totals.
+  function displayRuntime.neighborTrainer(n,id,index)
+    local policy=session.discoveryPolicy
+    if not n.painted or not policy.trainers then return end
+    if not n.trainers or n.trainerPolicy~=policy.signature then
+      n.trainers,n.trainerPolicy={},policy.signature
+      if not displayRuntime.knownMap(n.id) then return end
+      for _,row in ipairs(areaData({n.id},true).sections[1].rows) do
+        if (not row.mapId or row.mapId==n.id) and battleReady(row) and Discovery.row(policy,row,1,true) then
+          if row.id then n.trainers[row.id]=true end
+          if row.index then n.trainers[row.index]=true end
+        end
+      end
+    end
+    return n.trainers[id] or n.trainers[index]
+  end
+
   function displayRuntime.explorerModel(overview, mapOnly)
     local explorer = displayRuntime.explorer
     local now, id = love.timer.getTime(), overview.mapId or session.mapId
@@ -544,7 +568,7 @@ return function(
     for _, row in ipairs(allTrainers) do
       if row.mapVisible ~= false and row.x ~= nil and row.y ~= nil then
         local marker = { kind = "trainer", x = row.x, y = row.y,
-          actor = row.actor or row,
+          actor = row.actor or row, battleReady = battleReady(row),
           state = row.missed and "missed" or row.done and "beaten" or "open",
           source = row }
         markers[#markers + 1] = marker

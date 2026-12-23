@@ -291,6 +291,34 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
     end
     mount("MACH_BIKE")
     for frame=1,20 do tick() end
+    -- Route 111 has four family battles behind a single visible actor.
+    local flag=a.Flags.trainerFlagId(292)
+    a.Flags.setFlag(store,nil,flag,false)
+    display.clearExplorerSnapshot()
+    display.drawContents()
+    local badges=0
+    for _,marker in ipairs(display.explorer.renderModel.markers) do
+      if marker.battleReady then
+        badges=badges+1
+        T.check(marker.npc==O.find(1),"mark the live Winstrate actor, never a duplicate guide portrait")
+      end
+    end
+    T.eq(badges,1,"only the outstanding battle is marked")
+    local edge={id=id}
+    T.check(not display.neighborTrainer(edge,1) and not edge.trainers,"do not load unseen terrain for badges")
+    edge.painted=true
+    T.check(display.neighborTrainer(edge,1) and not display.neighborTrainer(edge,5),
+      "a painted neighbor distinguishes open and completed trainers by its own actor IDs")
+    opts.info_level="vanilla"
+    display.clearExplorerSnapshot()
+    display.drawContents()
+    T.check(not display.neighborTrainer(edge,1),"cached neighbor badges respect the current spoiler policy")
+    for _,marker in ipairs(display.explorer.renderModel.markers) do
+      T.check(not marker.battleReady,"vanilla does not reveal trainers")
+    end
+    opts.info_level="spoiler"
+    a.Flags.setFlag(store,nil,flag,true)
+    display.clearExplorerSnapshot()
     display.drawContents()
     local l=display.explorer.renderModel.walkLayout
     local x,y=math.floor(l.left+21.5*l.tileSize),math.floor(l.top+109.5*l.tileSize)
