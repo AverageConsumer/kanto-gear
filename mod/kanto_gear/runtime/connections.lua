@@ -110,7 +110,11 @@ return function(compat, display, session)
     end
     edges.actors(world,n,function(a)
       if a.passable then return end
-      occupied[a.cellY*n.w+a.cellX] = true
+      -- A stationary field obstacle may be cleared after crossing. Reserve
+      -- warps, people and moving actors unconditionally, even on shared cells.
+      local key=a.cellY*n.w+a.cellX
+      local action=C and not a.moving and display.walkField.obstacle(a)
+      occupied[key] = not occupied[key] and action or true
       if a.moving and a.targetX and a.targetY then occupied[a.targetY*n.w+a.targetX] = true end
     end)
     local function localCell(x,y)
@@ -124,7 +128,9 @@ return function(compat, display, session)
       end
       if crossing and dir~=n.dir then return false end
       x,y = x-n.x,y-n.y
-      if x<0 or y<0 or x>=n.w or y>=n.h or occupied[y*n.w+x] then return false end
+      if x<0 or y<0 or x>=n.w or y>=n.h then return false end
+      local action=occupied[y*n.w+x]
+      if action==true or crossing and action then return false end
       if not crossing then fx,fy = fx-n.x,fy-n.y end
       if C then
         local def = n.def
@@ -133,7 +139,7 @@ return function(compat, display, session)
         if P.isLedge(tile) or Forced.isForcedMovementTile(behavior) then return false end
         local water = C.isWaterOn(def,x,y,tile)
         if afloat==nil then afloat=p.surfing end
-        if water and not afloat or not P.isWalkable(tile) and not (water and P.isWater(tile)) then return false end
+        if water and (not afloat or action) or not P.isWalkable(tile) and not (water and P.isWater(tile)) then return false end
         if crossing then
           if blocked[dir](C.behavior(fx,fy)) then return false end
           fx,fy = nil,nil
@@ -141,7 +147,7 @@ return function(compat, display, session)
         level = level or p.currentElevation
         if C.directionallyImpassableOn(def,fx,fy,x,y,dir)
             or not crossing and C.elevationMismatchOn(def,level,x,y) then return false end
-        return true,C.nextElevation(def,level,x,y,fx,fy)
+        return true,C.nextElevation(def,level,x,y,fx,fy),action
       end
       if map:warpAtCell(x,y) then return false end
       if gen2 then

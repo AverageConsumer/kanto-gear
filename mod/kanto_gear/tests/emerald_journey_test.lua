@@ -277,6 +277,68 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
       game.input:step()
       updateField()
     end
+    -- Pan north from Mauville past both breakable rocks. Keep the actual
+    -- neighbor objects, directional input, crossing and live field action.
+    do
+      local from,to="EM_MAUVILLE_CITY","EM_ROUTE111"
+      local ghosts=require("src.core.game3.ghosts")
+      local renderer=display.gen3Map
+      local function canvas()
+        return {width=maps[from].width,height=maps[from].height,prepare=function() return true end,
+          draw=function() end,release=function() end,new=canvas}
+      end
+      place(from,15,9)
+      Map._def=maps[from]
+      display.gen3Map=canvas()
+      display.clearExplorerSnapshot()
+      for i=1,20 do tick() end
+      local events=a.Space.bundle.events[to]
+      ghosts._pools[to]=O.spawnFromDefs(events.objects or events.objectEvents,maps[to],to)
+      display.drawContents()
+      display.syncTouchGuard()
+      now=now+1
+      local function pointer(key,x,y)
+        now=now+.04
+        touch(("%s,%d,%d"):format(key,x,y),240,216)
+        display.drawContents()
+      end
+      for i=1,4 do
+        pointer("down",165,55)
+        pointer("move",165,155)
+        pointer("up",165,155)
+      end
+      local view=display.explorer.renderModel
+      local edge
+      for _,n in ipairs(view.overview.neighbors) do if n.id==to then edge=n end end
+      T.check(edge.painted and display.walk.focus,"the swipe reveals Route 111")
+      local l=view.walkLayout
+      local x,y=l.left+(edge.x+18.5)*l.tileSize,l.top+(edge.y+99.5)*l.tileSize
+      local function tap()
+        pointer("down",x,y)
+        pointer("up",x,y)
+        T.check(display.walk.search and display.walk.focus,"do not recenter during the budgeted search")
+        for i=1,2400 do
+          tick()
+          if not display.walk.node then break end
+        end
+      end
+      tap()
+      T.check(display.walk.message=="NEED ROCK SMASH" and display.walk.focus and p.cellX==15 and p.cellY==9,
+        "explain the missing move and keep the panned view")
+      display.drawContents()
+      T.eq(display.explorer.renderModel.walkLayout.top,l.top,"the same screen position still addresses the target")
+      a.session.party[1].moves={"SURF","ROCK_SMASH"}
+      a.Flags.setFlag(store,nil,a.FieldMoves.badgeFlag("ROCK_SMASH"),true)
+      tap()
+      T.check(session.mapId==to and p.cellX==18 and p.cellY==99 and not p.moving
+        and not display.walk.focus and not display.walk.node and not display.walk.message,
+        "the same tap crosses the border and reaches the far side of the rocks")
+      display.clearExplorerSnapshot()
+      display.gen3Map=renderer
+      store=a:flagStore()
+      a.session.party[1].moves={"SURF"}
+      seen={}
+    end
     -- Stand beside the Winstrate house and tap the painted map. Only
     -- the terrain canvas is a stand-in. Keep the native player and bike.
     local renderer,zoom=display.gen3Map,display.explorer.mapZoom

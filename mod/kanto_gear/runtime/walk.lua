@@ -226,10 +226,14 @@ return function(assist, compat, display, mod, screenState, session)
         finish.blocked=true
         return
       end
+      local focus=state.focus
       display.stopWalk()
-      if route.reason then field.blocked(route.reason) end
+      state.focus=focus
+      if route.reason or focus or route.touch.edge then field.blocked(route.reason) end
       return
     end
+    -- Keep the tapped area on screen until we actually have a route.
+    state.focus=nil
     if finish then finish.dir,finish.blocked=route.dir,nil end
     state.request=route.touch
     state.node,state.enter,state.wait=node,route.enter,0
@@ -241,7 +245,7 @@ return function(assist, compat, display, mod, screenState, session)
   local function startRoute(world,p,route,finish,run,title)
     local touch=route.touch
     if state.untilTime then display.endJourney() end
-    state.paused,state.focus,state.preview,state.landing=nil,nil,nil,nil
+    state.paused,state.preview,state.landing=nil,nil,nil
     state.finish,state.edge,state.run,state.title=finish,touch.edge,run,title
     state.tx,state.ty=touch.x,touch.y
     state.node,state.game,state.world,state.player={x=touch.sx,y=touch.sy},display.sourceGame,world,p

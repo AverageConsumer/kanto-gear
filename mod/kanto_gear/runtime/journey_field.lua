@@ -208,9 +208,10 @@ return function(Journey, compat, display, session, THEME)
               if not C.isSurfable(C.behaviorOn(edge.def,x-edge.x,y-edge.y)) then return end
               level=C.elevationOn(edge.def,x-edge.x,y-edge.y)
             end
-            -- The host also returns a secondary elevation. It is not a field action.
-            local ok,z=cross(fx,fy,x,y,dir,level,afloat or board)
-            return ok,z,ok and board and "SURF" or nil
+            -- Budget Cut and Rock Smash like local actions. Once across,
+            -- Explorer replans on the live map before it can issue input.
+            local ok,z,action=cross(fx,fy,x,y,dir,level,afloat or board)
+            return ok,z,ok and board and "SURF" or action
           end
           return localStep(fx,fy,x,y,dir,level)
         end
