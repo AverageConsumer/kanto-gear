@@ -60,26 +60,39 @@ return function(Journey,display,session,compat,mod,canFly,flyTargets)
   -- Hoenn samples the next direction on the same tick the wheel reaches
   -- a tile. An empty tick here resets Mach Bike acceleration.
   function Transport.pedal(t,p)
-    if (t.mode~="bike" and t.mode~="both") or t.dismount or p.jumping or not p.stepFrames
+    if t.dismount or t.mode and t.mode~="bike" and t.mode~="both" or p.jumping or not t.enter or not p.stepFrames
         or p.progress~=p.stepFrames-1 or display.gen3.Field.locked then return end
     local landing=t.node.next
+    -- A redirect starts at the landing already owned by the game. It
+    -- has no input direction of its own if the old step is interrupted.
     if not landing or landing.x~=p.targetX or landing.y~=p.targetY
-        or landing.dir~=p.facing or not landing.next then return end
-    -- At full speed the Mach Bike coasts three more tiles after release.
-    -- Keep that stretch straight and clear, even if the player pauses.
+        or landing.dir and landing.dir~=p.facing or not landing.next then return end
+
+    -- The Mach Bike can steer through a bend on the landing tick. At
+    -- speed it rolls another 1 or 3 tiles after release, so only commit
+    -- when the route has a clear braking stretch. Never write bike state.
+    local needed=1
+    if p.bikeType~="acro" then
+      local counter=require("src.core.game3.bike.rse").state.frameCounter
+      needed=counter==0 and 1 or counter==1 and 2 or 4
+    end
     local C=display.gen3Field.Collision
     local from,level=landing,C.nextElevation(C._mapDef,p.currentElevation,landing.x,landing.y,p.cellX,p.cellY)
-    for i=1,(p.bikeType=="acro" and 1 or 4) do
+    local straight,previous=0
+    for i=1,8 do
       local step=from.next
-      if not step or step.action or step.dir~=landing.dir
-          or math.abs(step.x-from.x)+math.abs(step.y-from.y)~=1 then return end
+      if not step or step.action or math.abs(step.x-from.x)+math.abs(step.y-from.y)~=1
+          or not C.inBounds(step.x,step.y) or C.warpAt(step.x,step.y) then return end
       local ok,z,action=t.enter(from.x,from.y,step.x,step.y,step.dir,level)
       if not ok or action then return end
-      from,level=step,z
+      straight=step.dir==previous and straight+1 or 1
+      -- If we have to turn before braking, we will be at full speed.
+      if straight>=(straight==i and needed or 4) then
+        t.token=mod.input:press(display.sourceGame,landing.next.dir)
+        return
+      end
+      from,level,previous=step,z,step.dir
     end
-    -- Reserve the normal two-tile approach for dismounting.
-    if not from.next or from.next.action or not from.next.next or from.next.next.action then return end
-    t.token=mod.input:press(display.sourceGame,landing.dir)
   end
 
   function Transport.bike(t,world,p,step)
@@ -101,8 +114,9 @@ return function(Journey,display,session,compat,mod,canFly,flyTargets)
       t.mounted=nil
       if t.bikeAttempt or p.surfing or p.underwater then return end
     end
-    -- Leave room to brake before a warp, field action or final approach.
-    for i=1,(riding and 3 or 8) do
+    -- In Hoenn pedal() already reserves the bike's full stopping distance.
+    local hoenn=display.gen3 and display.gen3.hoenn
+    for i=1,(riding and (hoenn and 1 or 3) or (hoenn and 6 or 8)) do
       if not step or step.action then
         if not riding then return end
         if toggle() then

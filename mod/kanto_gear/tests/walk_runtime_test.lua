@@ -25,6 +25,18 @@ if gen==1 then
   T.check(door and door.x==2,"the second half of a gate can be the only walkable tile")
   local _,exit=Journey.search(10,14,3,2,nil,goals,walkable,function()end)
   T.check(exit and exit.edge.to=="CITY","leave the arrival mat and continue north instead of re-entering")
+  local function compare(cycling)
+    local function clear(_,_,x,y) return not (x==3 and y==0 or x==4 and y==1) end
+    local n=Journey.search(7,3,0,0,0,{minimum=0,[20]={x=6,y=2,cost=0}},clear,function() end,nil,cycling)
+    local count,bends=0,0
+    while n.next do
+      if n.dir and n.next.dir~=n.dir then bends=bends+1 end
+      count,n=count+1,n.next
+    end
+    T.eq(count,8,"bike preference never lengthens the route")
+    return bends
+  end
+  T.check(compare(true)<compare(false),"prefer fewer bends around staggered obstacles")
 end
 local function hook(run,name)
   for _,entry in ipairs(run.loader.hooks.chains[name] or {}) do

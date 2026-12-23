@@ -30,7 +30,7 @@ return function(assist, compat, display, mod, screenState, session)
     state.paused = nil
     state.title, state.preview, state.finish = nil, nil, nil
     state.search, state.used, state.actionWait = nil, nil, nil
-    state.request, state.replans = nil, nil
+    state.request, state.replans, state.coasting = nil, nil, nil
     if state.aim then
       if session.touchDown then session.touchDown.blockedUntilRelease = true end
       state.aim, session.dirty = nil, true
@@ -196,7 +196,7 @@ return function(assist, compat, display, mod, screenState, session)
     if not pin or o.cave or o.mapId ~= session.mapId then return end
     state.focus = pin
     local world, p = available(display.sourceGame, true)
-    if not p or p.moving or p.biking or not idle(world) then return end
+    if not p or p.moving or not idle(world) then return end
     if math.abs(p.cellX-pin.x)+math.abs(p.cellY-pin.y)==1 then
       state.preview = {node={x=p.cellX,y=p.cellY},x=p.cellX,y=p.cellY,count=0}
       return
@@ -215,6 +215,11 @@ return function(assist, compat, display, mod, screenState, session)
       return
     end
     state.search=nil
+    if state.player and state.player.biking then
+      mod.log:info("Explorer bike route: %s (%d,%d) -> (%d,%d) %s",
+        tostring(state.mapId),route.touch.sx,route.touch.sy,route.x,route.y,
+        node and tostring(route.count).." steps" or route.reason or "unreachable")
+    end
     if not node then
       if person and person.npc.moving and not finish.overview.cave then
         finish.blocked=true
@@ -255,14 +260,27 @@ return function(assist, compat, display, mod, screenState, session)
     if person then tx,ty,site,nearby = person.x,person.y,nil,nil end
     if not tx or (not person and not planning and not run and tx == oldX and ty == oldY) then return end
     local world, p = available(game, true)
-    if not p or (old and (actor ~= p or oldWorld ~= world or oldGame ~= game)) then return end
+    if not p then
+      local bike=display.gen3Field and display.gen3Field.Player
+      if bike and bike.biking and not planning and game and game.input and game.input.isDown then
+        mod.log:info("Explorer bike tap blocked: screen=%s map=%s live=%s input=%s pending=%s",
+          tostring(screenState()),tostring(session.mapId),tostring(game.session and game.session.map),
+          tostring(field.steering(game)),tostring(not not (session.pendingAction or session.fieldChoice)))
+      end
+      return
+    end
+    if old and (actor ~= p or oldWorld ~= world or oldGame ~= game) then return end
     local sx, sy = p.cellX, p.cellY
     if p.moving then
       -- Only redirect a step we actually requested. Native movement owns
       -- the landing, including any encounter or warp that cancels our path.
+      if p.biking and old and old.next and old.next.x==sx and old.next.y==sy then old=old.next end
       if not old or not old.next or p.targetX ~= old.next.x or p.targetY ~= old.next.y then return end
       sx, sy = p.targetX, p.targetY
-    elseif not idle(world) then return end
+    elseif not idle(world) then
+      if p.biking and not planning then mod.log:info("Explorer bike tap blocked: field busy") end
+      return
+    end
     local edge = not person and Walk.neighbor(overview,tx,ty)
     if tx==sx and ty==sy and not person and not edge and not Targets.transition(world,tx,ty) then return end
     local finish, goals
@@ -299,7 +317,9 @@ return function(assist, compat, display, mod, screenState, session)
     if planning then return route end
     if not person and not run and route.x==oldX and route.y==oldY then return end
     startRoute(world,p,route,finish,run,site and site.label)
-    if state.node and p.moving then state.node = {x=old.x,y=old.y,next=state.node} end
+    if state.node and p.moving then
+      state.node={x=old.x,y=old.y,next=state.node}
+    end
   end
 
   -- Lock the gesture before panning starts. Keep the camera from touch-down
@@ -454,8 +474,10 @@ return function(assist, compat, display, mod, screenState, session)
           or not display.touchGuard:allow(love.timer.getTime(), down.epoch)
           or not p.moving and not idle(world) then return display.stopWalk() end
       local dir = down.localMap.dir
-      runButton(game, dir and down.localMap.run and (not p.moving or state.runToken))
-      if dir and not p.moving then state.token = mod.input:press(game, dir) end
+      runButton(game, dir and not p.biking and down.localMap.run and (not p.moving or state.runToken))
+      if dir and (not p.moving or p.biking and display.gen3 and display.gen3.hoenn) then
+        state.token = mod.input:press(game, dir)
+      end
       return
     end
     if not p and game==state.game and state.world and (state.world.engaging or state.player.inputLocked
@@ -465,9 +487,18 @@ return function(assist, compat, display, mod, screenState, session)
     if game ~= state.game or world ~= state.world or p ~= state.player or session.mapId ~= state.mapId then
       return display.stopWalk()
     end
-    local node = state.node
     if p.moving then
-      if not node.next or p.targetX ~= node.next.x or p.targetY ~= node.next.y then display.stopWalk() end
+      field.ride(state,p)
+      local node=state.node
+      if not node.next or p.targetX ~= node.next.x or p.targetY ~= node.next.y then
+        -- A short redirect can leave too little room to brake. Follow
+        -- the native coast without pressing anything, then plan afresh.
+        if not (p.biking and p.bikeType=="mach" and not p.jumping and p.targetX and p.targetY)
+            or state.finish or state.landing then return display.stopWalk() end
+        state.request=state.search and state.search.touch or state.request
+        state.coasting,state.search,state.enter=true,nil,nil
+        state.node={x=p.cellX,y=p.cellY,next={x=p.targetX,y=p.targetY,dir=p.facing}}
+      end
       return
     end
     if not idle(world) then return field.pauseForBattle(false) end
@@ -475,11 +506,14 @@ return function(assist, compat, display, mod, screenState, session)
       runButton(game, false)
       return
     end
-    if node.next and p.cellX == node.next.x and p.cellY == node.next.y then
-      node = node.next
-      state.node, state.wait, state.used = node, 0, nil
-    end
+    field.advance(state,p)
+    local node=state.node
     if p.cellX ~= node.x or p.cellY ~= node.y or state.wait >= 18 then return display.stopWalk() end
+    if state.coasting then
+      state.coasting=nil
+      return accept(search(world,p,{overview=state.request.overview,x=state.tx,y=state.ty,
+        edge=state.edge,visible=state.request.visible}))
+    end
     if state.search then
       runButton(game,false)
       node=accept(resume(state.search))
@@ -555,7 +589,7 @@ return function(assist, compat, display, mod, screenState, session)
       end
       return
     end
-    runButton(game, state.run)
+    runButton(game, state.run and not p.biking)
     state.token = mod.input:press(game, dest.dir)
   end
 

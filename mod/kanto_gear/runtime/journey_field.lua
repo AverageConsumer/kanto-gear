@@ -256,7 +256,8 @@ return function(Journey, compat, display, session, THEME)
     end
     local function search()
       if goals.minimum then
-        return Journey.search(w,h,sx,sy,p.currentElevation,goals,enter,yieldWork,hop)
+        local cycling=display.gen3 and display.gen3.hoenn and (p.biking or t.mode=="bike" or t.mode=="both")
+        return Journey.search(w,h,sx,sy,p.currentElevation,goals,enter,yieldWork,hop,cycling)
       end
     end
     local node,goal=search()

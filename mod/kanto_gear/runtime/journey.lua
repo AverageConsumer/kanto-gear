@@ -264,12 +264,19 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
       and not (display.gen3 and display.gen3.Choice.active) and not dialogueChoice()
   end
 
-  local function advance(t,p)
+  function field.advance(t,p)
     local nextNode=t.node.next
     if nextNode and p.cellX==nextNode.x and p.cellY==nextNode.y then
       t.node,t.wait,t.used=nextNode,0,nil
       session.dirty=true
     end
+  end
+
+  function field.ride(t,p)
+    if not t.node or not p.biking or not display.gen3 or not display.gen3.hoenn then return end
+    -- The host may have started another tile without an idle frame.
+    field.advance(t,p)
+    if p.cellX==t.node.x and p.cellY==t.node.y and not session.touchDown then transport.pedal(t,p) end
   end
 
   function display.stepJourney(game)
@@ -302,10 +309,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     if t.menu then return end
     local world,p=field.available(game,true)
     if p and p.moving then
-      if t.node and p.biking and display.gen3 and display.gen3.hoenn then
-        advance(t,p)
-        if p.cellX==t.node.x and p.cellY==t.node.y then transport.pedal(t,p) end
-      end
+      field.ride(t,p)
       return
     end
     if not p or not field.idle(world) then
@@ -338,7 +342,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
       t.node,t.goal,t.enter,t.job=node,goal,enter,nil
       session.dirty=true
     end
-    advance(t,p)
+    field.advance(t,p)
     local n,g=t.node,t.goal
     if p.cellX~=n.x or p.cellY~=n.y then return retry(t) end
     t.wait=t.wait+1

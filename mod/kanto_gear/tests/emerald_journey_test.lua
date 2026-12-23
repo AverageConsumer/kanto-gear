@@ -186,7 +186,7 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   end
   T.same({speeds[1],speeds[2],speeds[3]}, {16,8,4}, "Mach Bike gains native speed across consecutive tiles")
   T.check(p.biking,"use owned bike on a long stretch")
-  T.eq(walk(180),"ARRIVED","coast and dismount before the selected tile")
+  T.eq(walk(65),"ARRIVED","coast to the selected tile without a slow walking approach")
   T.check(p.cellX==27 and p.cellY==9 and not p.moving and not p.biking,"no overshoot after full speed")
   place("EM_MAUVILLE_CITY",15,9)
   display.beginJourney(road)
@@ -263,6 +263,74 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   require("src.core.game3.encounters").onStep=function() end
   a.Flags.setFlag(store,nil,a.FieldMoves.badgeFlag("SURF"),true)
   for i=1,850 do a.Flags.setFlag(store,nil,a.Flags.trainerFlagId(i),true) end
+  do
+    local function hook(name)
+      for _,entry in ipairs(run.loader.hooks.chains[name]) do
+        if entry.owner=="kanto_gear" then return entry.callback end
+      end
+    end
+    local touch=up(hook("render.compose"),"touchEvent")
+    local input=hook("input.step")
+    local function tick()
+      now=now+1/60
+      input(function() end,game,1/60)
+      game.input:step()
+      updateField()
+    end
+    -- Stand beside the Winstrate house and tap the painted map. Only
+    -- the terrain canvas is a stand-in. Keep the native player and bike.
+    local renderer,zoom=display.gen3Map,display.explorer.mapZoom
+    local id="EM_ROUTE111"
+    place(id,21,114)
+    Map._def,p.facing=maps[id],"left"
+    display.gen3Map={prepare=function() return true end,width=maps[id].width,height=maps[id].height,
+      draw=function() end}
+    display.explorer.mapZoom=3
+    local function mount(item)
+      T.check(display.gen3Field.ItemUse.useBike(a.session,item),"native bike toggle "..item)
+    end
+    mount("MACH_BIKE")
+    for frame=1,20 do tick() end
+    display.drawContents()
+    local l=display.explorer.renderModel.walkLayout
+    local x,y=math.floor(l.left+21.5*l.tileSize),math.floor(l.top+109.5*l.tileSize)
+    display.syncTouchGuard()
+    now=now+1
+    touch(("down,%d,%d"):format(x,y),240,216)
+    now=now+.07
+    touch(("up,%d,%d"):format(x,y),240,216)
+    T.check(display.walk.node and not display.walk.trip,"stationary rider accepts a Route 111 map tap")
+    for frame=1,110 do tick() end
+    T.check(p.cellX==21 and p.cellY==109 and p.biking and not p.moving,"stop on the tapped tile, still mounted")
+    display.clearExplorerSnapshot()
+    display.gen3Map,display.explorer.mapZoom=renderer,zoom
+    id="EM_MAUVILLE_CITY"
+    local model={mapFull=true,overview={mapId=id,width=maps[id].width,height=maps[id].height},
+      walkLayout={tileSize=10,innerX=0,innerY=0,innerW=240,innerH=216}}
+    local function target(tx,ty)
+      model.walkLayout.left,model.walkLayout.top=100-tx*10,100-ty*10
+      display.walkTo(model,105,105,true)
+    end
+    place(id,15,9)
+    Map._def=maps[id]
+    target(25,15)
+    local fastTurn=false
+    for frame=1,180 do
+      tick()
+      if p.facing=="down" and p.moving and p.stepFrames==4 then fastTurn=true end
+    end
+    T.check(fastTurn and p.cellX==25 and p.cellY==15 and not p.moving,"keep Mach speed through a clear bend")
+    place(id,15,9)
+    target(27,9)
+    for frame=1,32 do tick() end
+    T.check(p.moving and p.stepFrames==4 and not game.input:isDown("b"),"Explorer pedals without a run hold")
+    target(18,9)
+    for frame=1,150 do tick() end
+    T.check(not display.walk.node and p.cellX==18 and p.cellY==9 and not p.moving,
+      "short redirect survives native coasting")
+    mount("MACH_BIKE")
+    place(id,35,9)
+  end
   a.Flags.setFlag(store,nil,890,true) -- Team Aqua has left Route 119.
   a.Flags.setVar(store,nil,16498,1) -- Rival battle already completed.
   display.gen3Field.Bag.add(a.session.bag,"DEVON_SCOPE",1)

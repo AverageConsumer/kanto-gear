@@ -84,7 +84,7 @@ end
 -- Shared search for a field or its visible connection. Store one number per queue entry, and
 -- materialize a linked path only for the chosen exit. The caller budgets
 -- work across input ticks and discards a stale search on any interruption.
-function Journey.search(w,h,sx,sy,level,goals,enter,yieldWork,hop)
+function Journey.search(w,h,sx,sy,level,goals,enter,yieldWork,hop,cycling)
   -- A bridge and the path underneath can share coordinates. Remember
   -- the approach elevation so neither side cuts the other off.
   local area=w*h
@@ -92,6 +92,11 @@ function Journey.search(w,h,sx,sy,level,goals,enter,yieldWork,hop)
   local right,bottom=left+w,top+h
   local root=(sy-top)*w+sx-left+(level or 0)*area
   local q,prev,direction,actions={root},{[root]=false},{},{}
+  -- BFS settles a whole distance layer before visiting its children.
+  -- On bike routes only, prefer a straighter approach at equal distance.
+  -- Keep the queue and the shortest distance unchanged.
+  local depth=cycling and {[root]=0}
+  local bends=cycling and {[root]=0}
   local head,best,exit=1
   while q[head] do
     local key=q[head]
@@ -108,7 +113,7 @@ function Journey.search(w,h,sx,sy,level,goals,enter,yieldWork,hop)
       for i,d in ipairs(dirs) do
         local nx,ny=x+d[1],y+d[2]
         local k=(ny-top)*w+nx-left
-        if nx>=left and ny>=top and nx<right and ny<bottom and (level or prev[k]==nil) then
+        if nx>=left and ny>=top and nx<right and ny<bottom and (level or cycling or prev[k]==nil) then
           local ok,z,action=enter(x,y,nx,ny,d[3],height,goals[k])
           -- One direction press can land two cells away. Never enqueue
           -- the lip itself or infer a reverse edge from the landing.
@@ -120,9 +125,13 @@ function Journey.search(w,h,sx,sy,level,goals,enter,yieldWork,hop)
           end
           if ok then
             local dest=k+(z or 0)*area
-            if prev[dest]==nil then
+            local fresh=prev[dest]==nil
+            local turn=cycling and direction[key] and direction[key]~=i
+            local cost=cycling and bends[key]+(turn and 1 or 0)
+            if fresh or cycling and depth[dest]==depth[key]+1 and cost<bends[dest] then
               prev[dest],direction[dest],actions[dest]=key,i,action
-              q[#q+1]=dest
+              if cycling then depth[dest],bends[dest]=depth[key]+1,cost end
+              if fresh then q[#q+1]=dest end
             end
           end
         end
