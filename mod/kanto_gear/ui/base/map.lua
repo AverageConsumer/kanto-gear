@@ -441,6 +441,20 @@ return function(H, ui, draw)
       local py=layout.top+(opts.player.y+.5)*layout.tileSize
       playerDistance=(x-px)^2+(y-py)^2
     end
+    -- A thumb may land just ahead of a walker or on the sprite's last
+    -- displayed cell. Only use those cells if no visible marker was hit.
+    local fallback, fallbackDistance
+    local function stepHit(index, marker, cx, cy)
+      if not cx or not cy or math.abs(cx-marker.x)+math.abs(cy-marker.y)~=1 then return end
+      local px=layout.left+(cx+.5)*layout.tileSize
+      local py=layout.top+(cy+.5)*layout.tileSize
+      local d=(x-px)^2+(y-py)^2
+      if d<=math.max(7,layout.tileSize*.55)^2 and (not fallbackDistance or d<fallbackDistance)
+          and (not playerDistance or playerDistance>math.max(10,layout.tileSize*.65)^2 and d<playerDistance)
+          and (not cave or cave.visible(layout,opts.player,px,py)) then
+        fallback, fallbackDistance = index, d
+      end
+    end
     local best, distance
     for index, marker in ipairs((opts and opts.markers)
         or overview.markers or {}) do
@@ -451,16 +465,21 @@ return function(H, ui, draw)
         local radius = opts and opts.full and math.max(5, layout.tileSize * 0.6) or math.max(12, layout.tileSize)
         local person = opts and opts.walking and marker.kind=="person"
         if person then radius = math.max(11, layout.tileSize*.8) end
-        if d <= radius ^ 2 and (not distance or d < distance or d==distance and marker.entrance)
-            and (not person or not playerDistance or d < playerDistance)
-            and mx>=layout.innerX and mx<layout.innerX+layout.innerW
+        if mx>=layout.innerX and mx<layout.innerX+layout.innerW
             and my>=layout.innerY and my<layout.innerY+layout.innerH
             and (not cave or cave.visible(layout, opts and opts.player, mx, my)) then
-          best, distance = index, d
+          if d <= radius ^ 2 and (not distance or d < distance or d==distance and marker.entrance)
+              and (not person or not playerDistance or d < playerDistance) then
+            best, distance = index, d
+          elseif person and not best then
+            local npc, previous = marker.npc, marker.previous
+            if npc and npc.moving then stepHit(index,marker,npc.targetX,npc.targetY) end
+            if previous and self:clock()<previous.expires then stepHit(index,marker,previous.x,previous.y) end
+          end
         end
       end
     end
-    return best
+    return best or fallback
   end
 
   local fruitShape = { { 3, 1 }, { 3, 3 }, { 2, 3 }, { 1, 5 },

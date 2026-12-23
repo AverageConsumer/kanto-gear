@@ -258,6 +258,13 @@ return function(assist, compat, display, mod, screenState, session)
     end
     local node, endX, endY = Walk.plan(sx, sy, tx, ty, overview.width, overview.height, enter, nearby, goals)
     if planning then return preview(node, endX or tx, endY or ty) end
+    -- In a narrow passage a walking actor may temporarily block both
+    -- the departure and landing cells. Retry only after that step ends.
+    if not node and person and person.npc.moving and not overview.cave
+        and (person.npc.cellX~=tx or person.npc.cellY~=ty) then
+      node,endX,endY = {x=sx,y=sy},sx,sy
+      finish.blocked = true
+    end
     if not node or (not person and not run and endX==oldX and endY==oldY) then return end
     if p.moving then node = { x = old.x, y = old.y, next = node } end
     if finish then finish.dir = goals[endY*overview.width+endX] end
@@ -309,6 +316,12 @@ return function(assist, compat, display, mod, screenState, session)
     if state.focus or state.aim then display.stopWalk() end
   end)
 
+  local function waitForPerson(finish)
+    runButton(nil,false)
+    finish.wait = (finish.wait or 0)+1
+    if finish.wait>60 then display.stopWalk() end
+  end
+
   function display.stepWalk(game)
     if not state.node and not state.stick then return end
     -- Drop only our own button before looking for overlapping physical input.
@@ -348,21 +361,25 @@ return function(assist, compat, display, mod, screenState, session)
       local o = finish.overview
       local current = Targets.current(world,finish.person)
       if not current then return display.stopWalk() end
-      if current ~= finish.person then
+      if finish.blocked and current.npc.moving then return waitForPerson(finish) end
+      if current ~= finish.person or finish.blocked then
         -- Reconsider at cell boundaries only. Never chase off into the
         -- dark or keep the player walking after a wandering NPC indefinitely.
         if o.cave or finish.corrections>=3 then return display.stopWalk() end
         local goals = Targets.talkCells(world,o,current)
         local nextPath,x,y = Walk.plan(p.cellX,p.cellY,current.x,current.y,o.width,o.height,state.enter,nil,goals)
+        if not nextPath and current.npc.moving then
+          finish.blocked = true
+          return waitForPerson(finish)
+        end
         if not nextPath then return display.stopWalk() end
+        finish.blocked = nil
         finish.corrections,finish.person,finish.dir = finish.corrections+1,current,goals[y*o.width+x]
         node,state.node,state.tx,state.ty,state.wait = nextPath,nextPath,x,y,0
         session.dirty = true
       end
-      if not node.next and current.npc.moving then
-        finish.wait = (finish.wait or 0)+1
-        if finish.wait>60 then display.stopWalk() end
-        return
+      if not node.next and Targets.waitForStep(current) then
+        return waitForPerson(finish)
       end
     end
     local dest = node.next

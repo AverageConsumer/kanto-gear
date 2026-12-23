@@ -3,6 +3,7 @@
 return function(compat, display, session)
   local Targets = {}
   local directions = { {"up",0,-1}, {"down",0,1}, {"left",-1,0}, {"right",1,0} }
+  local lastCells = setmetatable({}, {__mode="k"})
 
   local function visible(actor)
     return actor and not actor.foreignMap and actor.visible ~= false
@@ -48,7 +49,19 @@ return function(compat, display, session)
       local entry = model.baseMarkers[index]
       if entry then replaced[index] = true end
       local actor = {id=id, spriteId=sprite, palette=def.palette, graphicsId=npc.graphicsId, facing=npc.facing}
-      people[#people+1] = {kind="person", state=entry and entry.state or "open", actor=actor, npc=npc, x=x, y=y}
+      -- Keep the previous displayed cell briefly tappable across map redraws.
+      local last = lastCells[npc]
+      if not last or last.x~=x or last.y~=y or last.mapId~=session.mapId then
+        local cell = {x=x, y=y, mapId=session.mapId}
+        if last and last.mapId==session.mapId and now-last.seen<.35
+            and math.abs(last.x-x)+math.abs(last.y-y)==1 then
+          cell.previous = {x=last.x,y=last.y,expires=now+.18}
+        end
+        lastCells[npc],last = cell,cell
+      end
+      last.seen = now
+      people[#people+1] = {kind="person", state=entry and entry.state or "open",
+        actor=actor, npc=npc, x=x, y=y, previous=last.previous}
       keys[#keys+1] = table.concat({tostring(id),tostring(npc),x,y,tostring(npc.facing),tostring(npc.graphicsId or sprite)},":")
     end
     if adapter then
@@ -95,8 +108,23 @@ return function(compat, display, session)
     return {npc=npc,x=x,y=y}
   end
 
+  function Targets.waitForStep(person)
+    local npc = person.npc
+    if not display.gen3Field then
+      return npc.moving and (npc.cellX~=person.x or npc.cellY~=person.y)
+    end
+    -- Game3 updates objects BEFORE resolving A. Objects.at already addresses
+    -- the reserved cell during a step, even for continuously animated NPCs.
+    -- Skip the tick on which the actor can reserve a different cell.
+    if npc.moving then
+      return npc.stepFrames and npc.progress and npc.progress+1>=npc.stepFrames
+    end
+    return npc.movement=="WALK" and npc.idleTimer==1 and not npc.frozen and not npc.scriptBusy
+  end
+
   function Targets.present(world,person)
-    return not person.npc.moving and Targets.current(world,person)==person
+    return Targets.current(world,person)==person
+      and (display.gen3Field or world:npcAtCell(person.x,person.y)==person.npc)
   end
 
   -- Breadth-first search stops at the closest cell from which A will

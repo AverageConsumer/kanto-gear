@@ -74,6 +74,27 @@ world.player.px, world.player.py = 36, 52
 local rows = {} for i = 1, 36 do rows[i] = string.rep(" ", 40) end
 local overview = { mapId = "FIX_ROUTE", width = 40, height = 36, rows = rows, markers = {} }
 do
+  local H, frame = theme.hgss, {x=0,y=0,w=160,h=100}
+  local npc = {moving=true,targetX=21,targetY=16}
+  local walker = {kind="person",x=20,y=16,npc=npc,previous={x=19,y=16,expires=.18}}
+  local opts = {markers={walker},walking=true,full=true,cellSize=16,focus=walker}
+  local layout = H.mapLayout(overview,0,0,frame.w,frame.h,opts)
+  local function hit(x)
+    return H:mapMarkerAt(layout.left+(x+.5)*layout.tileSize,layout.top+16.5*layout.tileSize,overview,frame,opts)
+  end
+  T.eq(hit(21),1,"catch the next step of a moving person")
+  T.eq(hit(19),1,"allow a late tap on the last displayed step")
+  opts.markers[2]={kind="person",x=21,y=16}
+  T.eq(hit(21),2,"visible neighbour wins over another NPC's step")
+  opts.markers[2]=nil
+  opts.player={x=19,y=16}
+  T.eq(hit(19),nil,"the old cell cannot steal a player touch")
+  opts.player=nil
+  now=.2
+  T.eq(hit(19),nil,"the old cell returns to normal walking")
+  now=0
+end
+do
   local cave = assert(loadfile(path .. "/core/cave.lua"))()
   local player, marker = { x = 20, y = 16 }, { x = 24, y = 16, kind = "trainer" }
   local frame = { x = 0, y = 0, w = 160, h = 100 }

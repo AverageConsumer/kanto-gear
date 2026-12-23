@@ -121,6 +121,64 @@ local function emeraldField(display,game,maps,session,world,p)
     reset()
   end
   p.currentElevation=elevation
+  -- Keep the real Game3 order: NPCs tick after input is queued but before
+  -- Field resolves A. Capture the selected script at the VM boundary.
+  local Field = require("src.core.game3.field")
+  local Space = require("src.core.game3.scripting.space")
+  local running,source,save = Field.running,Field._game,Field._session
+  local active,start = Space.active,Space.startScript
+  Field.running,Field._game,Field._session = true,game,game.session
+  Space.active = true
+  local function conversation(lid,x,y,motion)
+    loadField("EM_MOSSDEEP_CITY",x,y)
+    p.px,p.py,p.turnArmed,p.turnTimer,p.currentElevation=x*16,y*16,true,0,C.elevationAt(x,y)
+    local npc,marker = O.find(lid)
+    for _,m in ipairs(model.markers) do if m.npc==npc then marker=m end end
+    T.check(marker and npc.def.scriptKey,"scripted Mossdeep NPC is tappable")
+    local calls = 0
+    Space.startScript = function(script,id)
+      T.eq(id,lid,"A addresses the original actor")
+      T.eq(script,npc.def.scriptKey,"native field dispatches the correct conversation")
+      calls = calls+1
+      return true
+    end
+    if motion=="passage" then
+      T.check(O.scriptStep(npc,"down",false,false,false,1),"position walker at the narrow passage")
+    end
+    O.update(game)
+    if motion=="departure" then
+      p.facing,npc.idleTimer = "up",1
+    elseif motion=="passage" then
+      T.check(O.scriptStep(npc,"right"),"walker temporarily occupies both cells")
+    else
+      T.check(npc.moving and npc.targetX==npc.cellX and npc.targetY==npc.cellY,
+        "this actor animates continuously on one tile")
+    end
+    target(marker.x,marker.y,marker)
+    for frame=1,240 do
+      tick()
+      if motion=="departure" and frame==1 then
+        T.check(display.walk.node and not game.input:wasPressed("a"),"do not address a cell about to be vacated")
+      elseif motion=="passage" and frame==1 then
+        T.check(display.walk.finish and display.walk.finish.blocked,"wait for the approach cell to clear")
+      end
+      O.update(game)
+      p.update(game,game.input)
+      if game.input:wasPressed("a") then T.check(Field.interact(game),"native A interaction accepted") end
+      if not display.walk.node then break end
+    end
+    T.eq(calls,1,"one tap starts one native conversation")
+    tick()
+    T.check(not game.input:wasPressed("a"),"no follow-up A after native dispatch")
+    reset()
+  end
+  conversation(9,22,14,"passage")
+  conversation(15,19,28)
+  conversation(17,28,29)
+  conversation(4,26,22,"departure")
+  Field.running,Field._game,Field._session = running,source,save
+  Space.active,Space.startScript = active,start
+  p.currentElevation=elevation
   session.mapId,world.map.id,game.session.map,game.currentMap = original,original,original,current
   display.touchGuard.pending = false
 end
