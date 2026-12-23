@@ -4,8 +4,11 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     Journey,compat,display,session,THEME)
   local walk,field=display.walk,display.walkField
   local atlas
+  display.travelTargets=assert(load(mod:read("runtime/travel_targets.lua"),
+    "@kanto_gear/runtime/travel_targets.lua"))()(display,compat,session,assist,mod)
+  function display.travelAtlas() return atlas end
   local function translate(key) return THEME:translate(key) end
-  local reasons={CUT="NEED CUT",SURF="NEED SURF",ROCK_SMASH="NEED ROCK SMASH",
+  local reasons={MISSING="TARGET UNAVAILABLE",CUT="NEED CUT",SURF="NEED SURF",ROCK_SMASH="NEED ROCK SMASH",
     DEVON_SCOPE="DEVON SCOPE / ROUTE 120"}
 
   -- Gen 1 shares a Town Map point between the road and its interiors.
@@ -37,8 +40,9 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     local section=atlas.sections[key]
     if not section then return end
     local id=section.id
-    if id==session.mapId and not atlas.gyms[id] then return end
-    return {id=id,name=point.name,gym=atlas.gyms[id],here=id==session.mapId}
+    local detail=display.travelTargets.allowed(id)
+    if id==session.mapId and not detail then return end
+    return {id=id,name=point.name,gym=atlas.gyms[id],detail=detail,here=id==session.mapId}
   end
 
   local function release(t)
@@ -57,13 +61,13 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     session.dirty=true
   end
   function display.beginJourney(dest,gym)
-    if not dest or gym and not dest.gym or not gym and dest.here then return end
+    if not dest or gym and not dest.gym or not gym and dest.here and not dest.point then return end
     display.endJourney()
     display.stopWalk()
     display.regionCursor.selected=false
     display.explorer.locationPreview,display.explorer.view=nil,nil
     display.explorer.mapFull,session.page=true,"LOCAL"
-    walk.trip={target={id=dest.id,gym=gym and dest.gym},name=gym and translate("GYM").." "..dest.name or dest.name,
+    walk.trip={target={id=dest.id,gym=gym and dest.gym,point=dest.point},name=gym and translate("GYM").." "..dest.name or dest.name,
       visits={},skip={},idle=0,wait=0,failures=0,hops=0}
     session.dirty=true
   end
@@ -114,6 +118,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
       t.via,t.failures=nil,0
       return
     end
+    if reason=="DEVON_SCOPE" and not assist("future_tasks") then reason=nil end
     display.endJourney(reasons[reason] or "PATH BLOCKED")
   end
 
@@ -210,7 +215,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     end
     if t.idle<3 then t.idle=t.idle+1; return end
     t.scope=nil
-    if t.target.id==session.mapId and not t.target.gym then return display.endJourney("ARRIVED") end
+    if t.target.id==session.mapId and not t.target.gym and not t.target.point then return display.endJourney("ARRIVED") end
     if display.caveMask() then
       local api=display.gen3Field or mod.world
       if t.used=="FLASH" or not api or not api.useFieldAction or not api:useFieldAction("flash") then
@@ -246,7 +251,21 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     end
     local step=n.next
     if not step then
-      if not g.edge then return display.endJourney("ARRIVED") end
+      if not g.edge then
+        local point=t.target.point
+        if not point or not g.dir then return display.endJourney("ARRIVED") end
+        local status=display.travelTargets.ready(point,p,g,g.overview)
+        if status=="missing" then return display.endJourney("TARGET UNAVAILABLE") end
+        if status=="replan" then return retry(t) end
+        if status=="wait" or (p.turnTimer or 0)>0 then return end
+        if p.facing~=g.dir then t.token=mod.input:press(game,g.dir); return end
+        -- End the trip BEFORE the one A edge. Even an immediate textbox
+        -- or a shop prompt must belong exclusively to the player.
+        display.endJourney()
+        display.touchGuard.pending=true
+        mod.input:tap(game,"a")
+        return
+      end
       t.expected,t.nextVia=g.edge,g.via
       if g.dir then t.token=mod.input:press(game,g.dir) end
       return

@@ -1,4 +1,11 @@
 return {
+  ["DETAIL MAP"] = "くわしいちず",
+  ["GO TALK"] = "はなしかける",
+  ["GO PICK UP"] = "ひろう",
+  ["READ SIGN"] = "かんばんを よむ",
+  ["TAP A DESTINATION"] = "いきさきを タッチ",
+  ["VISIT FIRST"] = "さきに おとずれてね",
+  ["TARGET UNAVAILABLE"] = "みつかりません",
   ["WALK THERE"] = "あるいていく",
   ["GYM"] = "ジム",
   ["NEED FLASH"] = "フラッシュが ひつよう",

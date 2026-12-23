@@ -10,6 +10,8 @@ return function(compat, display, session)
       and not actor.hidden and not actor.invisible and not actor.removed
   end
 
+  Targets.visible = visible
+
   local function field()
     return session.game.overworld or session.game.world
   end

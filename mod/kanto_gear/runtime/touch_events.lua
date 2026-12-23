@@ -45,7 +45,7 @@ return function(
       tostring(session.partyActionSlot), tostring(displayRuntime.localSummary),
       tostring(displayRuntime.localSummary and displayRuntime.localSummary.page),
       tostring(displayRuntime.nativeSummary and displayRuntime.nativeSummary.page), tostring(session.page), tostring(mode),
-      tostring(session.page == "MAP" and displayRuntime.regionCursor.fly),
+      tostring(session.page == "MAP" and displayRuntime.regionCursor.fly),tostring(displayRuntime.travelPreview),
       -- A stick gesture belongs to the field until lift, even across a
       -- continuous connection. Every other screen change still invalidates it.
       tostring(displayRuntime.walk.stick and displayRuntime.walk.stick.localMap.overview.mapId
@@ -168,6 +168,11 @@ return function(
         session.dirty = true
       end
       return
+    end
+    if displayRuntime.travelPreview and session.page=="MAP" and screenState()=="active"
+        and not session.battle and not session.pendingFly and not session.pendingAction
+        and not session.fieldChoice and not displayRuntime.displaySetupModal then
+      return displayRuntime.travelPointer(action,mapX,mapY,guard)
     end
     if action == "down" and x then
       session.textSpeedReleasePending = false

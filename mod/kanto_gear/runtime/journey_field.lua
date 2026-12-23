@@ -116,7 +116,14 @@ return function(Journey, compat, display, session, THEME)
       local dir,door=move.transition(world,row.x,row.y)
       return row.x,row.y+(door and 1 or 0),dir,door
     end
-    local goals=Journey.goals(atlas,id,t.target,w,h,t.skip,t.visits,landing,warp,t.via)
+    local goals
+    if t.target.id==id and t.target.point then
+      local reason
+      goals,reason=display.travelTargets.goals(t.target.point,o)
+      if reason then return nil,nil,reason end
+    else
+      goals=Journey.goals(atlas,id,t.target,w,h,t.skip,t.visits,landing,warp,t.via)
+    end
     local unlocked,missing={},{}
     local function allowed(action)
       if unlocked[action]==nil then
@@ -152,6 +159,7 @@ return function(Journey, compat, display, session, THEME)
         path=path.next
       end
     end
+    if goal then goal.overview=o end
     return node,goal,nil,enter
   end
 end

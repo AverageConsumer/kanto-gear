@@ -581,6 +581,47 @@ return function(H, ui, K)
     end
   end
 
+  local destinationLabels={person="GO TALK",item="GO PICK UP",sign="READ SIGN",cell="WALK THERE"}
+  function H:travelDetail(view)
+    local colors,G=self.colors,ui.graphics
+    self:v4Window(6,29,228,147)
+    if view.overview then
+      local l=self:mapOverview(view.overview,6,29,228,147,{
+        focus=view.focus,full=true,cellSize=view.size,borderless=true,
+        drawTrainer=view.drawTrainer,markers=view.markers})
+      view.frame=l
+      if view.point and l then
+        local p=view.point
+        G.setScissor(l.innerX,l.innerY,l.innerW,l.innerH)
+        local x,y=l.left+p.x*l.tileSize,l.top+p.y*l.tileSize
+        local s=l.tileSize
+        for _,a in ipairs({0,1}) do for _,b in ipairs({0,1}) do
+          local cx,cy=x+a*(s-2),y+b*(s-2)
+          R(cx-1-3*a,cy-1,7,4,colors.outline)
+          R(cx-1,cy-1-3*b,4,7,colors.outline)
+          R(cx-3*a,cy,5,2,hex("ffdc48"))
+          R(cx,cy-3*b,2,5,hex("ffdc48"))
+        end end
+        G.setScissor()
+      end
+    else
+      self:partyInfoCentered(translate("MAP PREVIEW UNAVAILABLE"),8,30,224,146,colors.mutedInk)
+    end
+    local function button(x,w,label,enabled,primary)
+      local pressed=self:beginPress(x,182,w,28,enabled)
+      if enabled then
+        self:v4Button(x,182,w,28,K.rampOf(primary and (cg(self) and hex("1ea5d8") or hex("3878d0"))
+          or hex("526980")),{radius=5,lip=3,chamfer=5})
+      else self:v4Window(x,182,w,28) end
+      self:partyInfoCentered(self:fitPartyInfo(translate(label),w-12),x+4,182,w-8,enabled and 25 or 28,
+        enabled and WHITE or colors.mutedInk)
+      self:endPress(pressed)
+    end
+    button(6,66,"BACK",true,false)
+    button(78,156,view.point and destinationLabels[view.point.kind] or view.hint or "TAP A DESTINATION",
+      view.point~=nil,true)
+  end
+
   function H:regionMap(model)
     local G, colors = ui.graphics, self.colors
     bezel(self, 7, 32, 226, 178)
@@ -644,10 +685,10 @@ return function(H, ui, K)
       self:endPress(pressed)
     end
     local dest = model.walkTarget
-    if dest and dest.gym and not dest.here then
+    if dest and dest.detail and not dest.here then
       plate(12,106,"WALK THERE")
-      plate(122,106,"GYM")
-    else plate(12,216,dest and (dest.gym and "GYM" or "WALK THERE")) end
+      plate(122,106,"DETAIL MAP")
+    else plate(12,216,dest and (dest.detail and "DETAIL MAP" or "WALK THERE")) end
     -- MAP | FLY
     local mapP = self:beginPress(12, 190, 104, 18, model.fly == true)
     self:endPress(mapP)

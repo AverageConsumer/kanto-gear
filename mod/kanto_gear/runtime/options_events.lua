@@ -5,6 +5,7 @@ return function(
 )
   -- Game path [Gen 3 / FRLG]: save.created precedes field entry, and FRLG Continue may replay Quest Log before the session is ready for tool storage.
   function displayRuntime.reloadSavedUi()
+    if displayRuntime.travelPreview then displayRuntime.closeTravelPreview() end
     -- Gen 1/2 emit save.created at boot before game.ready binds the initial save.
     if not session.game then return end
     if displayRuntime.resetNotices then displayRuntime.resetNotices() end
@@ -47,6 +48,7 @@ return function(
   mod.events:on("save.loaded", displayRuntime.reloadSavedUi)
 
   mod.events:on("map.entered", function(payload)
+    if displayRuntime.travelPreview then displayRuntime.closeTravelPreview() end
     if displayRuntime.gen3 then displayRuntime.gen3:clearEncounterPreviews() end
     session.toolArmed = nil
     if displayRuntime.gen3 and displayRuntime.gen3BoundSession ~= displayRuntime.sourceGame.session then
@@ -82,8 +84,10 @@ return function(
 
   function displayRuntime.optionsChanged(payload)
     if payload and payload.mod == "kanto_gear" then
+      if displayRuntime.travelPreview then displayRuntime.closeTravelPreview() end
       if Discovery.updating then return end
       local discoveryChanged = Discovery.changed(payload.key, payload.value)
+      if discoveryChanged and displayRuntime.walk.trip then displayRuntime.endJourney() end
       displayRuntime.home.widgetCache = nil
       if payload.key == "map_motion" then displayRuntime.mapRefresh.nextAt = 0 end
       if payload.key == "ui_haptics" and payload.value == true then

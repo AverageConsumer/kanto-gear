@@ -67,6 +67,9 @@ return function(
       mod.log:info("overlay %s",
         displayRuntime.overlayHidden and "hidden" or "shown")
     end
+    if displayRuntime.travelPreview and (session.page~="MAP" or not session.active) then
+      displayRuntime.closeTravelPreview()
+    end
     if displayRuntime.walk.trip or displayRuntime.walk.untilTime then displayRuntime.stepJourney(stepGame) end
     if displayRuntime.walk.node or displayRuntime.walk.stick then displayRuntime.stepWalk(stepGame) end
     if closingPanel then hgssRuntime.beginAnimation(closingPanel) end

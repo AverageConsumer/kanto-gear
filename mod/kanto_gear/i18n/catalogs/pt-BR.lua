@@ -1,5 +1,12 @@
 -- Brazilian Portuguese translation contributed by Solid One (https://github.com/leomontenegro6).
 return {
+  ["DETAIL MAP"] = "VER MAPA",
+  ["GO TALK"] = "CONVERSAR",
+  ["GO PICK UP"] = "PEGAR",
+  ["READ SIGN"] = "LER PLACA",
+  ["TAP A DESTINATION"] = "TOQUE NO DESTINO",
+  ["VISIT FIRST"] = "VISITE PRIMEIRO",
+  ["TARGET UNAVAILABLE"] = "ALVO INDISPONÍVEL",
   ["WALK THERE"] = "IR A PÉ",
   ["GYM"] = "GINÁSIO",
   ["NEED FLASH"] = "PRECISA DE FLASH",

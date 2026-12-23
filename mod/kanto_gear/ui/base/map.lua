@@ -437,6 +437,11 @@ return function(H, ui, draw)
             box("fill", ballX + 3 * unit, ballY + 3 * unit, unit, unit,
               shine)
           end
+        elseif marker.kind=="sign" then
+          box("fill",anchorX-1,anchorY,3,5,colors.outline)
+          box("fill",anchorX-5,anchorY-4,11,7,colors.outline)
+          box("fill",anchorX-4,anchorY-3,9,5,colors.amberLight)
+          box("fill",anchorX-2,anchorY-1,5,1,colors.outline)
         elseif marker.escalator then
           box("fill", anchorX-4, anchorY-4, 8, 8, colors.outline)
           for j=0,2 do

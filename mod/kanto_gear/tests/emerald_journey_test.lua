@@ -101,5 +101,91 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   T.eq(walk(12500),"ARRIVED","native route including a bridge, Surf and the Scope")
   T.eq(table.concat(seen,","),"EM_ROUTE118,EM_ROUTE119,EM_FORTREE_CITY","no detour or unintended warp")
   T.check(p.cellX==22 and p.cellY==12 and not p.moving,"stop outside the gym")
+  -- A detached preview can cross a door without moving the live player.
+  -- Mock texture uploads only. Use native layouts, events and transitions.
+  local tiles=require("src.core.game3.tileset_native")
+  tiles.get=function() return {image={}} end
+  tiles.hasMid=function() return true end
+  tiles.slotFor=function(_,mid) return mid end
+  tiles.quad=function() return {} end
+  love.graphics.newSpriteBatch=function() local function noop() end;return {add=noop,flush=noop,release=noop} end
+  place("EM_OLDALE_TOWN",9,14)
+  session.page="MAP"
+  opts.info_level="enhanced"
+  local point={id=maps.EM_OLDALE_TOWN.regionMapSectionId,name="OLDALE TOWN"}
+  local town=display.journeyDestination(point)
+  T.check(town.detail and not display.travelTargets.allowed("EM_OLDALE_TOWN_HOUSE1"),
+    "visiting a town does not reveal the interiors")
+  local targets=display.travelTargets
+  local atlas=display.travelAtlas()
+  local function count(id,kind)
+    local n=0
+    for _,m in ipairs(targets.markers(atlas,id)) do
+      if m.kind==kind or kind=="trainer" and m.trainer then n=n+1 end
+    end
+    return n
+  end
+  T.check(count("EM_ROUTE104","item")>0 and count("EM_ROUTE104","trainer")>0,"test map has items and trainers")
+  session.discoveryPolicy.trainers,session.discoveryPolicy.items=false,false
+  T.check(count("EM_ROUTE104","item")==0 and count("EM_ROUTE104","trainer")==0,"respect custom marker settings")
+  session.discoveryPolicy.trainers,session.discoveryPolicy.items=true,true
+  local theme=up(display.drawContents,"THEME").hgss
+  local guard={allow=function()return true end,epoch=1}
+  local function pointer(event,x,y) display.travelPointer(event,x,y,guard) end
+  local function view()
+    local v=display.prepareTravelPreview()
+    T.check(v and v.overview,"remote overview built")
+    theme:travelDetail(v)
+    return v
+  end
+  local function hit(v,x,y)
+    pointer("tap",v.frame.left+v.size*(x+.5),v.frame.top+v.size*(y+.5))
+  end
+  display.openTravelPreview(town)
+  local v=view()
+  pointer("down",120,50); pointer("move",120,150); pointer("up",120,150)
+  v=view()
+  T.check(v.focus and not v.point,"drag pans without selecting a field")
+  hit(v,5,7)
+  T.check(display.travelPreview==v and not v.point and v.hint,"locked interiors cannot be opened")
+  opts.info_level="spoiler"
+  town=display.journeyDestination(point)
+  display.openTravelPreview(town)
+  v=view()
+  v.focus={x=6,y=7}
+  v=view()
+  hit(v,5,7)
+  v=view()
+  T.eq(v.id,"EM_OLDALE_TOWN_HOUSE1","open a house from its doorway")
+  T.eq(session.mapId,town.id,"preview keeps live world in place")
+  hit(v,3,8)
+  v=view()
+  T.check(v.id==town.id and v.focus.y==7,"walking out restores the previous camera")
+  hit(v,5,7)
+  v=view()
+  hit(v,6,4)
+  T.check(v.point and v.point.key==1,"select the indoor actor by local ID")
+  local script=v.point.script
+  pointer("tap",132,196)
+  T.check(not display.travelPreview and display.walk.trip,"confirm releases preview and starts travel")
+  local presses=0
+  for i=1,1200 do
+    now=now+1/60
+    display.stepJourney(game)
+    game.input:step()
+    if game.input:wasPressed("a") then
+      T.check(not display.walk.trip,"stop auto text before the very first A")
+      presses=presses+1
+    end
+    rt.drainDeferred()
+    require("src.ui.game3.fade").tick(1/60)
+    require("src.core.game3.task").update(1/60)
+    F.update(1/60)
+    a.Hud.update(game,1/60)
+    a.syncScreens()
+    if presses>0 and a.Message.isWaiting() then break end
+  end
+  T.eq(presses,1,"only the initial interaction is automatic")
+  T.eq(a.Space.vm._scriptKey,script,"the selected person still owns the open conversation")
 end
 dofile(path.."/tests/gen3_fixture.lua")

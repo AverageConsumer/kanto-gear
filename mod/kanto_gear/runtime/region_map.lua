@@ -229,8 +229,10 @@ return function(
     local hx, hy = x * THEME.hgssScale, y * THEME.hgssScale
     if state.selected and not state.fly and Page.confirmHit(hx,hy) then
       local dest = displayRuntime.journeyDestination(Page.target(state,model))
-      if dest and (dest.here or not dest.gym or hx < 118 or hx >= 122) then
-        displayRuntime.beginJourney(dest,dest.gym and (dest.here or hx >= 122))
+      if dest and dest.detail and (dest.here or hx>=122) then
+        displayRuntime.openTravelPreview(dest)
+      elseif dest and (not dest.detail or hx<118) then
+        displayRuntime.beginJourney(dest,false)
       end
       return
     end
@@ -251,6 +253,15 @@ return function(
 
   local function drawMap()
     if THEME.style == "hgss" then
+      local detail=displayRuntime.prepareTravelPreview()
+      if detail then
+        header(THEME.hgss:fitPartyInfo(detail.name,112),true,false)
+        render.G.push()
+        render.G.scale(1/THEME.hgssScale,1/THEME.hgssScale)
+        THEME.hgss:travelDetail(detail)
+        render.G.pop()
+        return
+      end
       local model = displayRuntime.regionMapModel()
       local state, Page = displayRuntime.regionCursor, displayRuntime.RegionPage
       header(THEME:translate("MAP"), true, false)
