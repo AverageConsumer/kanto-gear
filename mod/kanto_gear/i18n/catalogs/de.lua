@@ -4,7 +4,6 @@ return {
   ["USE BIKE"] = "FAHRRAD",
   ["FLY + WALK"] = "FLUG + FUSS",
   ["FLY + BIKE"] = "FLUG + RAD",
-  ["Fly to an unlocked stop if it saves map crossings. Use your bike on longer stretches where allowed. Walk the rest."] = "Fliege zu einem freigeschalteten Ort, wenn das Kartenwechsel spart. Fahre längere Strecken mit deinem Rad, wo es erlaubt ist. Den Rest gehst du zu Fuß.",
   ["DETAIL MAP"] = "DETAILKARTE",
   ["GO TALK"] = "ANSPRECHEN",
   ["GO PICK UP"] = "AUFHEBEN",
@@ -23,7 +22,6 @@ return {
   ["MANUAL"] = "MANUELL",
   ["READ ALONG"] = "MITLESEN",
   ["FAST"] = "SCHNELL",
-  ["Advance dialogue during a walk from the region map. Read Along waits two seconds per page. Battles and choices stay manual."] = "Bei Fernnavigation blättert Mitlesen nach zwei Sekunden um. Kämpfe und Entscheidungen bleiben bei dir.",
   -- Type badges use the same type IDs in every game.
   ["TYPE|NORMAL"] = "NORMAL", ["TYPE SHORT|NORMAL"] = "NOR",
   ["TYPE|FIGHTING"] = "KAMPF", ["TYPE SHORT|FIGHTING"] = "KAM",

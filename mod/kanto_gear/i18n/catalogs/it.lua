@@ -4,7 +4,6 @@ return {
   ["USE BIKE"] = "IN BICI",
   ["FLY + WALK"] = "VOLO + PIEDI",
   ["FLY + BIKE"] = "VOLO + BICI",
-  ["Fly to an unlocked stop if it saves map crossings. Use your bike on longer stretches where allowed. Walk the rest."] = "Vola a una meta sbloccata se riduce i cambi di mappa. Usa la bici sui tratti lunghi dove è consentito. Prosegui a piedi.",
   ["DETAIL MAP"] = "DETTAGLIO",
   ["GO TALK"] = "PARLA",
   ["GO PICK UP"] = "RACCOGLI",
@@ -23,7 +22,6 @@ return {
   ["MANUAL"] = "MANUALE",
   ["READ ALONG"] = "LETTURA",
   ["FAST"] = "VELOCE",
-  ["Advance dialogue during a walk from the region map. Read Along waits two seconds per page. Battles and choices stay manual."] = "Fa avanzare i dialoghi durante il viaggio a piedi. Lettura attende due secondi per pagina. Lotte e scelte restano manuali.",
   -- Type badges use the same type IDs in every game.
   ["TYPE|NORMAL"] = "NORMALE", ["TYPE SHORT|NORMAL"] = "NOR",
   ["TYPE|FIGHTING"] = "LOTTA", ["TYPE SHORT|FIGHTING"] = "LOT",

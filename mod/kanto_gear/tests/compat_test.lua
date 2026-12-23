@@ -322,7 +322,7 @@ T.eq(#run.errors, 0,
   "Kanto Gear loads clean: " .. table.concat(run.errors, "; "))
 T.check(run.loader.exports.kanto_gear ~= nil, "Kanto Gear registers")
 local options = run.loader.optionSchemas.kanto_gear
-T.eq(#options, 70, "Kanto Gear registers all settings including travel mode")
+T.eq(#options, 68, "travel preferences belong to the navigator")
 local optionsByKey = {}
 for _, row in ipairs(options) do optionsByKey[row.key] = row end
 T.eq(optionsByKey.auto_battle_screen.default, false, "automatic battle switching is opt-in")
@@ -357,8 +357,7 @@ T.eq(optionsByKey.clock_format.default, "system",
   "clock format preserves the host preference by default")
 T.eq(#optionsByKey.clock_format.choices, 3,
   "clock format can explicitly select 12 or 24 hours")
-T.eq(optionsByKey.travel_mode.default,"walk","shortcuts require opt-in")
-T.eq(optionsByKey.travel_text.default,"manual","travel never advances story dialogue by default")
+T.check(not optionsByKey.travel_mode and not optionsByKey.travel_text,"no duplicate travel controls in Settings")
 T.eq(optionsByKey.ui_motion.label, "TRANSITIONS", "HGSS motion names its actual scope")
 T.eq(optionsByKey.ui_motion.visible_if, nil, "native settings omit unsupported multi-choice predicates")
 T.eq(optionsByKey.info_level.label, "DISCOVERY", "assist features use one preset")

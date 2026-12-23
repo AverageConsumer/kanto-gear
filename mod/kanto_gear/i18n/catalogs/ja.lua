@@ -4,7 +4,6 @@ return {
   ["USE BIKE"] = "自転車",
   ["FLY + WALK"] = "そらをとぶ＋徒歩",
   ["FLY + BIKE"] = "そらをとぶ＋自転車",
-  ["Fly to an unlocked stop if it saves map crossings. Use your bike on longer stretches where allowed. Walk the rest."] = "マップの切り替えが減る場合は行ける場所まで飛びます。長い道では使える場所で自転車に乗り、残りは歩きます。",
   ["DETAIL MAP"] = "くわしいちず",
   ["GO TALK"] = "はなしかける",
   ["GO PICK UP"] = "ひろう",
@@ -23,7 +22,6 @@ return {
   ["MANUAL"] = "しゅどう",
   ["READ ALONG"] = "ゆっくり",
   ["FAST"] = "はやい",
-  ["Advance dialogue during a walk from the region map. Read Along waits two seconds per page. Battles and choices stay manual."] = "ちずで もくてきちを えらぶと かいわを じどうで すすめます。ゆっくりは 1ページごとに 2びょう まちます。せんとうと せんたくは しゅどうです。",
   -- Type badges use the same type IDs in every game.
   ["TYPE|NORMAL"] = "ノーマル", ["TYPE SHORT|NORMAL"] = "む",
   ["TYPE|FIGHTING"] = "かくとう", ["TYPE SHORT|FIGHTING"] = "とう",

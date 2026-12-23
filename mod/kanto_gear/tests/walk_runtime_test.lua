@@ -724,11 +724,29 @@ local function test(run, display, game, maps)
     local point={id=gen==2 and "SPAWN" or "ROAD",landmark="PLACE",name="Road"}
     local target=display.journeyDestination(point)
     T.check(target and target.id=="ROAD" and target.gym.x==6,"resolve walking destination and gym")
-    display.beginJourney(target,false)
     do
-      local t=display.walk.trip
+      local mod=up(display.journeyDefaults,"mod")
+      local storage,stored,writes=mod.storage,nil,0
+      mod.storage={
+        read=function(_,_,key) if key=="journey/preferences" then return stored end end,
+        write=function(_,_,key,values)
+          T.eq(key,"journey/preferences","use playthrough storage")
+          stored,writes=values,writes+1
+          return true
+        end}
       local opts=run.loader.modOptions.kanto_gear
       local mode,speed=opts.travel_mode,opts.travel_text
+      opts.travel_mode,opts.travel_text="fly","read"
+      local legacy=display.journeyDefaults()
+      T.check(legacy.mode=="fly" and legacy.textSpeed=="read" and writes==0,
+        "an older build's preferences are available without committing a draft")
+      stored={mode="invalid",textSpeed=12}
+      local safe=display.journeyDefaults()
+      T.check(safe.mode=="walk" and safe.textSpeed=="manual","bad data cannot enable automation")
+      opts.travel_mode,opts.travel_text=mode,speed
+      stored=nil
+      display.beginJourney(target,false)
+      local t=display.walk.trip
       display.syncTouchGuard(); now=now+1
       touch("down,40,190",240,216)
       touch("40,190",240,216)
@@ -749,10 +767,15 @@ local function test(run, display, game, maps)
       touch("40,190",240,216)
       touch("198,68",240,216)
       T.check(not t.menu and display.walk.trip==t,"outside tap dismisses only the picker")
-      T.check(opts.travel_mode==mode and opts.travel_text==speed,"travel controls leave defaults untouched")
+      T.check(opts.travel_mode==mode and opts.travel_text==speed,"travel controls leave legacy options untouched")
+      T.check(stored.mode=="bike" and stored.textSpeed=="fast" and not stored.target and writes==3,
+        "persist only start and changed choices, never the destination")
+      mod.save:set("journey_preferences",nil)
       display.beginJourney(target,false)
-      T.check(display.walk.trip.mode=="walk" and display.walk.trip.textSpeed=="manual",
-        "next journey inherits the saved settings")
+      T.eq(writes,3,"same choices do not rewrite playthrough storage")
+      mod.storage=storage
+      T.check(display.walk.trip.mode=="bike" and display.walk.trip.textSpeed=="fast",
+        "next journey inherits the last live choices")
     end
     for i=1,5 do display.stepJourney(game);game.input:step() end
     T.check(game.input:isDown("up") and display.walk.trip.expected.to=="ROAD","travel follows native exit")

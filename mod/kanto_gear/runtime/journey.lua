@@ -62,11 +62,38 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     walk.untilTime=reason and love.timer.getTime()+4
     session.dirty=true
   end
-  -- Share the settings labels and choices, never their persisted values.
-  local controls={}
-  for _,row in ipairs(THEME.optionSchema) do
-    if row.key=="travel_mode" then controls[1]=row end
-    if row.key=="travel_text" then controls[2]=row end
+  local controls={
+    {label="TRAVEL MODE",choices={
+      {"ON FOOT","walk"},{"USE BIKE","bike"},{"FLY + WALK","fly"},{"FLY + BIKE","both"}}},
+    {label="TRAVEL TEXT",choices={{"MANUAL","manual"},{"READ ALONG","read"},{"FAST","fast"}}}
+  }
+  -- Like Home, store UI preferences per playthrough without requiring a
+  -- game save. Never persist destinations, actors, routes or input state.
+  local function remember(t)
+    local values={mode=t.mode,textSpeed=t.textSpeed}
+    mod.save:set("journey_preferences",values)
+    if session.game and mod.storage and mod.storage.write then
+      mod.storage:write(display.sourceGame or session.game,"journey/preferences",values)
+    end
+  end
+  local function validChoice(row,value)
+    for _,choice in ipairs(row.choices) do
+      if choice[2]==value then return value end
+    end
+    return row.choices[1][2]
+  end
+  function display.journeyDefaults()
+    local saved
+    if session.game and mod.storage and mod.storage.read then
+      saved=mod.storage:read(display.sourceGame or session.game,"journey/preferences")
+    end
+    if type(saved)~="table" then saved=mod.save:get("journey_preferences") end
+    -- Earlier builds kept these two options in Controls. Import them only
+    -- until the player confirms a choice in the navigator.
+    local previous=type(saved)=="table" and saved or nil
+    saved=previous or {mode=mod.options:get("travel_mode"),textSpeed=mod.options:get("travel_text")}
+    return {controls=controls,mode=validChoice(controls[1],saved.mode),
+      textSpeed=validChoice(controls[2],saved.textSpeed),previousChoices=previous}
   end
   function display.chooseJourney(t,column,index)
     if t~=walk.trip then return end
@@ -79,23 +106,15 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     local value=controls[column].choices[index][2]
     t.menu=nil
     if column==2 then
+      if value==t.textSpeed then return end
       t.textSpeed,t.readAt=value,nil
     elseif value~=t.mode then
       t.mode,t.bikeAttempt=value,nil
       t.dismount=value=="walk" or value=="fly"
       -- Never interrupt a warp or a flight already in progress.
       if not t.flew then t.flightChecked,t.noFlyHere=nil,nil end
-    end
-  end
-  function display.journeyDefaults()
-    local function defaultFor(row)
-      local saved=mod.options:get(row.key)
-      for _,choice in ipairs(row.choices) do
-        if saved==choice[2] then return saved end
-      end
-      return row.default
-    end
-    return {controls=controls,mode=defaultFor(controls[1]),textSpeed=defaultFor(controls[2])}
+    else return end
+    remember(t)
   end
   function display.beginJourney(dest,gym,selection)
     if not dest or gym and not dest.gym or not gym and dest.here and not dest.point then return end
@@ -108,6 +127,10 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     walk.trip={target={id=dest.id,gym=gym and dest.gym,point=dest.point},name=gym and translate("GYM").." "..dest.name or dest.name,
       controls=controls,mode=selection.mode,textSpeed=selection.textSpeed,
       visits={},skip={},idle=0,wait=0,failures=0,hops=0}
+    local last=selection.previousChoices
+    if not last or last.mode~=selection.mode or last.textSpeed~=selection.textSpeed then
+      remember(walk.trip)
+    end
     session.dirty=true
   end
 

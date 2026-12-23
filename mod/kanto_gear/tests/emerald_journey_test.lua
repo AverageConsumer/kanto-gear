@@ -47,10 +47,10 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
       a.syncScreens()
     end
   end
-  local function start()
+  local function start(selection)
     local dest=display.journeyDestination({id=maps.EM_FORTREE_CITY.regionMapSectionId,name="Fortree"})
     T.check(dest and dest.gym and dest.id=="EM_FORTREE_CITY","resolve gym from region section")
-    display.beginJourney(dest,true)
+    display.beginJourney(dest,true,selection)
   end
 
   place("EM_FORTREE_CITY",1,9)
@@ -119,8 +119,7 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   kit.image=function() return {getDimensions=function() return 256,160 end} end
   love.graphics.newQuad=function() return {} end
   local road=display.journeyDestination({id=maps.EM_ROUTE118.regionMapSectionId,name="Road"})
-  opts.travel_mode="bike"
-  display.beginJourney(road)
+  display.beginJourney(road,false,{mode="bike",textSpeed="fast"})
   walk(12)
   T.check(not p.biking,"never borrow an unowned bike")
   display.endJourney()
@@ -151,7 +150,8 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   local visited=require("src.core.game3.constants").active(a.session):flag("FLAG_VISITED_OLDALE_TOWN")
   a.Flags.setFlag(store,nil,visited,true)
   local route=display.journeyDestination({id=maps.EM_ROUTE101.regionMapSectionId,name="Route 101"})
-  opts.travel_mode,opts.travel_text="both","fast"
+  display.beginJourney(road,false,{mode="both",textSpeed="fast"})
+  display.endJourney()
   session.page="MAP"
   display.openDeparture(route)
   event(134,196)
@@ -169,14 +169,14 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   event(134,196)
   T.check(display.walk.trip and display.walk.trip.mode=="walk" and display.walk.trip.textSpeed=="manual",
     "confirmed walking and text choices reach the trip")
-  T.check(opts.travel_mode=="both" and opts.travel_text=="fast","saved preferences unchanged")
+  T.check(display.journeyDefaults().mode=="walk" and display.journeyDefaults().textSpeed=="manual",
+    "Start remembers the new choices")
   walk(12)
   T.check(not F.locked and not p.biking,"owned shortcuts stay off for walkers")
   display.endJourney()
   game.input:step()
   place("EM_MAUVILLE_CITY",15,9)
   local before=#seen
-  opts.travel_mode="walk"
   display.beginJourney(route)
   trip=display.walk.trip
   walk(28)
@@ -196,7 +196,7 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   T.eq(seen[before+1],"EM_OLDALE_TOWN","fly to the unlocked town near the destination")
   T.eq(seen[before+2],"EM_ROUTE101","resume walking after landing")
   T.eq(display.walk.message,"ARRIVED","end on the correct road")
-  opts.travel_mode="walk"
+  T.eq(display.journeyDefaults().mode,"both","retain a mode changed on the road")
   seen={}
   place("EM_MAUVILLE_CITY",35,9)
   -- A late-game party with the bridge open, previous trainers defeated
@@ -209,8 +209,7 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   a.Flags.setFlag(store,nil,890,true) -- Team Aqua has left Route 119.
   a.Flags.setVar(store,nil,16498,1) -- Rival battle already completed.
   display.gen3Field.Bag.add(a.session.bag,"DEVON_SCOPE",1)
-  opts.travel_text="fast"
-  start()
+  start({mode="walk",textSpeed="fast"})
   T.eq(walk(12500),"ARRIVED","native route including a bridge, Surf and the Scope")
   T.eq(table.concat(seen,","),"EM_ROUTE118,EM_ROUTE119,EM_FORTREE_CITY","no detour or unintended warp")
   T.check(p.cellX==22 and p.cellY==12 and not p.moving,"stop outside the gym")
@@ -290,7 +289,11 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   local script=v.point.script
   pointer("tap",132,196)
   T.check(display.travelPreview.previous==v and not display.walk.trip,"person destination waits for Start")
+  pointer("tap",168,94)
+  pointer("tap",45,156)
   pointer("tap",40,196)
+  T.check(display.journeyDefaults().mode=="walk" and display.journeyDefaults().textSpeed=="fast",
+    "back from an edited draft leaves the last trip intact")
   T.check(display.travelPreview==v and v.point.script==script,"back keeps the exact indoor target")
   pointer("tap",132,196)
   pointer("tap",132,196)
