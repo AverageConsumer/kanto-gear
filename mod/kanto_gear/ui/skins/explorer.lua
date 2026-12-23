@@ -618,6 +618,66 @@ return function(H, ui, K)
   local function label(self, text, x, y, w, h, color)
     self:withoutShadow(self.partyInfoCentered, self, self:fitPartyInfo(text, w), x,y,w,h,color,0)
   end
+  local tripY,tripW,choiceH=MAP_BOTTOM+5,112,28
+  local function tripX(i) return 5+(i-1)*118 end
+  local function choiceTop(row) return MAP_BOTTOM-4-#row.choices*choiceH end
+
+  function H:journeyHit(t,x,y)
+    for i,row in ipairs(t.controls) do
+      local left=tripX(i)
+      if x>=left and x<left+tripW then
+        if y>=tripY and y<tripY+36 then return i end
+        if t.menu==i and y>=choiceTop(row) and y<MAP_BOTTOM-4 then
+          return i,1+floor((y-choiceTop(row))/choiceH)
+        end
+      end
+    end
+    -- A tap outside dismisses the picker, never the trip. The rail also
+    -- consumes its own gutters instead of sending taps to the guide tabs.
+    if t.menu or y>=MAP_BOTTOM then return 0 end
+  end
+
+  function H:journeyTray(t)
+    local c,paper=self.colors,self.tok.paper
+    local frame=cg(self) and CH or RR
+    for i,row in ipairs(t.controls) do
+      local x,y=tripX(i),tripY
+      local open=t.menu==i
+      local value=i==1 and t.mode or t.textSpeed
+      local accent,soft=palette(self,i)
+      local top=choiceTop(row)
+      if open then
+        frame(x,top-2,tripW,#row.choices*choiceH+4,5,c.outline)
+        frame(x+1,top-1,tripW-2,#row.choices*choiceH+2,4,paper)
+      end
+      local selected
+      for j,option in ipairs(row.choices) do
+        local current=option[2]==value
+        if current then selected=option[1] end
+        if open then
+          local ty=top+(j-1)*choiceH
+          local pressed=self:beginPress(x,ty,tripW,choiceH,not current)
+          if current then frame(x+3,ty+1,tripW-6,choiceH-2,3,soft) end
+          label(self,translate(option[1]),x+5,ty,tripW-10,choiceH,current and accent or c.ink)
+          self:endPress(pressed)
+        end
+      end
+      local pressed=self:beginPress(x,y,tripW,36,true)
+      frame(x,y,tripW,36,5,c.outline)
+      frame(x+1,y+1,tripW-2,33,4,open and soft or paper)
+      local title=self:fitPartyInfo(translate(row.label),tripW-22)
+      local tw=self:partyInfoWidth(title)
+      local left=x+floor((tripW-tw-14)/2)
+      label(self,title,left,y+3,tw,14,accent)
+      label(self,translate(selected or row.choices[1][1]),x+4,y+17,tripW-8,14,c.ink)
+      local cx=left+tw+9
+      for k=0,3 do
+        local cy=y+(open and 11-k or 8+k)
+        R(cx-k,cy,2,2,accent); R(cx+k,cy,2,2,accent)
+      end
+      self:endPress(pressed)
+    end
+  end
   local function tray(self, model)
     local full, c, paper = model.mapFull, self.colors, self.tok.paper
     local top = full and MAP_BOTTOM or TAB_Y-5
@@ -626,6 +686,7 @@ return function(H, ui, K)
     R(0,top,240,216-top,rail)
     R(0,top,240,1,c.outline)
     R(0,top+1,240,1,mix(rail,WHITE,.22))
+    if full and model.walk and model.walk.trip then return self:journeyTray(model.walk.trip) end
     if not full then R(0,y+h,240,216-y-h,paper) end
     local counts = { model.wildText, model.trainersText, model.itemsText }
     for i,view in ipairs(sections) do

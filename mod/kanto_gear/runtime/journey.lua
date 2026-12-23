@@ -62,6 +62,31 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     walk.untilTime=reason and love.timer.getTime()+4
     session.dirty=true
   end
+  -- Share the settings labels and choices, never their persisted values.
+  local controls={}
+  for _,row in ipairs(THEME.optionSchema) do
+    if row.key=="travel_mode" then controls[1]=row end
+    if row.key=="travel_text" then controls[2]=row end
+  end
+  function display.chooseJourney(t,column,index)
+    if t~=walk.trip then return end
+    session.dirty=true
+    if not index then
+      t.menu=column~=0 and column~=t.menu and column or nil
+      return
+    end
+    if column~=t.menu then return end
+    local value=controls[column].choices[index][2]
+    t.menu=nil
+    if column==2 then
+      t.textSpeed,t.readAt=value,nil
+    elseif value~=t.mode then
+      t.mode,t.bikeAttempt=value,nil
+      t.dismount=value=="walk" or value=="fly"
+      -- Never interrupt a warp or a flight already in progress.
+      if not t.flew then t.flightChecked,t.noFlyHere=nil,nil end
+    end
+  end
   function display.beginJourney(dest,gym)
     if not dest or gym and not dest.gym or not gym and dest.here and not dest.point then return end
     display.endJourney()
@@ -70,7 +95,8 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     display.explorer.locationPreview,display.explorer.view=nil,nil
     display.explorer.mapFull,session.page=true,"LOCAL"
     walk.trip={target={id=dest.id,gym=gym and dest.gym,point=dest.point},name=gym and translate("GYM").." "..dest.name or dest.name,
-      mode=mod.options:get("travel_mode"),visits={},skip={},idle=0,wait=0,failures=0,hops=0}
+      controls=controls,mode=mod.options:get("travel_mode") or "walk",
+      textSpeed=mod.options:get("travel_text") or "manual",visits={},skip={},idle=0,wait=0,failures=0,hops=0}
     session.dirty=true
   end
 
@@ -167,7 +193,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
       end
       return
     end
-    local speed=mod.options:get("travel_text")
+    local speed=t.textSpeed
     if speed~="read" and speed~="fast" and not t.scope then return end
     if not top or not top.isTextBox or top.choice or dialogueChoice() or textTouch(top)~="advance" then
       t.readAt=nil
@@ -181,6 +207,14 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     end
   end
 
+  -- Ordinary travel text shares the controls. Prompts and choices retain
+  -- their native hit areas, including the first conversation at the goal.
+  function display.journeyDialogue(mode,top)
+    return walk.trip and THEME.style=="hgss" and session.page=="LOCAL" and not session.battle
+      and mode=="textbox" and top and top.isTextBox and not top.choice
+      and not (display.gen3 and display.gen3.Choice.active) and not dialogueChoice()
+  end
+
   function display.stepJourney(game)
     if not game or game~=display.sourceGame then return end
     if walk.untilTime and love.timer.getTime()>=walk.untilTime then display.endJourney() end
@@ -189,7 +223,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     release(t)
     if not session.active or game.arena or game.linkSession or not assist("area_map")
         or display.overlayHidden then return display.endJourney() end
-    if session.battle or game.battle or display.gen3 and game.phase~="field" then return end
+    if session.battle or game.battle or display.gen3 and game.phase~="field" then t.menu=nil;return end
     if session.page~="LOCAL" or not display.explorer.mapFull then return display.endJourney() end
     if display.gen3 then
       local world=session.game.world
@@ -199,6 +233,8 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     if mode=="title" then return display.endJourney() end
     if session.touchDown or display.noticeShadeActive() or display.nativeHandoff then return end
     if mode~="active" or display.gen3 and display.gen3.Choice.active then
+      if t.menu and display.journeyDialogue(mode,top) then return end
+      if t.menu then t.menu=nil;session.dirty=true end
       if t.node or t.job then reset(t) end
       t.idle=0
       if mode=="textbox" or t.scope then dialogue(t,game,top) end
@@ -208,6 +244,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     for _,dir in ipairs({"left","right","up","down"}) do
       if game.input:isDown(dir) then return display.endJourney() end
     end
+    if t.menu then return end
     local world,p=field.available(game,true)
     if p and p.moving then return end
     if not p or not field.idle(world) then

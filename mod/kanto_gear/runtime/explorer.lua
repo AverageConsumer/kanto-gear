@@ -231,6 +231,7 @@ return function(
     state.only = false
     -- Only a movement-only invalidation may reuse the existing page pixels.
     -- Periodic data updates, input, overlays and transitions still paint fully.
+    if displayRuntime.walk.trip and displayRuntime.walk.trip.menu then return false end
     if not only or state.paintedPage ~= session.page or THEME.style ~= "hgss"
         or not state.paintedAt or now - state.paintedAt >= 0.5
         or session.touchDown or hgssRuntime.animation or displayRuntime.motion.started

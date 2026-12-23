@@ -725,6 +725,35 @@ local function test(run, display, game, maps)
     local target=display.journeyDestination(point)
     T.check(target and target.id=="ROAD" and target.gym.x==6,"resolve walking destination and gym")
     display.beginJourney(target,false)
+    do
+      local t=display.walk.trip
+      local opts=run.loader.modOptions.kanto_gear
+      local mode,speed=opts.travel_mode,opts.travel_text
+      display.syncTouchGuard(); now=now+1
+      touch("down,40,190",240,216)
+      touch("40,190",240,216)
+      T.check(t.menu==nil and session.touchDown.journey==t,"duplicate tap waits for release")
+      touch("up,40,190",240,216)
+      T.eq(t.menu,1,"mode picker owns the rail")
+      for i=1,7 do display.stepJourney(game);game.input:step() end
+      T.check(display.walk.trip==t and not t.job and not t.node and not game.input:isDown("up"),
+        "picking pauses only automated movement")
+      touch("down,40,95",240,216)
+      touch("cancel,40,95",240,216)
+      T.check(t.mode=="walk" and t.menu==1,"cancelled selection changes nothing")
+      touch("40,95",240,216)
+      T.check(t.mode=="bike" and not t.menu,"bike applies to this journey")
+      touch("180,190",240,216)
+      touch("180,152",240,216)
+      T.eq(t.textSpeed,"fast","change dialogue speed without losing the target")
+      touch("40,190",240,216)
+      touch("198,68",240,216)
+      T.check(not t.menu and display.walk.trip==t,"outside tap dismisses only the picker")
+      T.check(opts.travel_mode==mode and opts.travel_text==speed,"travel controls leave defaults untouched")
+      display.beginJourney(target,false)
+      T.check(display.walk.trip.mode=="walk" and display.walk.trip.textSpeed=="manual",
+        "next journey inherits the saved settings")
+    end
     for i=1,5 do display.stepJourney(game);game.input:step() end
     T.check(game.input:isDown("up") and display.walk.trip.expected.to=="ROAD","travel follows native exit")
     game.input:sourcePress("left","physical")

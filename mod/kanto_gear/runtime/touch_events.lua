@@ -125,6 +125,43 @@ return function(
     return down
   end
 
+  -- Own the complete gesture, even if a map change or battle intervenes.
+  local function journeyPointer(action,x,y,guard)
+    local down,t=session.touchDown,displayRuntime.walk.trip
+    local owned=down and down.journey
+    if not owned and (down or not t or action~="down" and action~="tap") then return end
+    local now=love.timer.getTime()
+    local mode,top=screenState()
+    local visible=t and THEME.style=="hgss" and session.page=="LOCAL" and displayRuntime.explorer.mapFull
+      and not session.battle and not session.pendingFly and not session.pendingAction
+      and not session.fieldChoice and not session.moveInfo and not session.radarOpen
+      and not displayRuntime.nativeHandoff and (mode=="active" or displayRuntime.journeyDialogue(mode,top))
+    local column,index
+    if visible and x and y then column,index=THEME.hgss:journeyHit(t,x,y) end
+    if owned then
+      if action=="up" or action=="cancel" then
+        session.touchDown=nil
+        session.dirty=true
+        if action=="up" and t==owned and column==down.column and index==down.index
+            and t.menu==down.menu and guard:allow(now,down.epoch) then
+          displayRuntime.chooseJourney(t,column,index)
+        end
+      end
+      return true
+    end
+    if not column then return end
+    if not guard:allow(now) then
+      if action=="down" then session.touchDown={blockedUntilRelease=true} end
+    elseif action=="tap" then
+      displayRuntime.chooseJourney(t,column,index)
+    else
+      session.touchDown={journey=t,column=column,index=index,menu=t.menu,epoch=guard.epoch,
+        x=x/THEME.hgssScale,y=y/THEME.hgssScale,at=now}
+      session.dirty=true
+    end
+    return true
+  end
+
   local function touchEvent(value, sourceWidth, sourceHeight)
     if displayRuntime.gearModules.anyShown()
         and not displayRuntime.noticeShadeOwnsTouch()
@@ -169,6 +206,7 @@ return function(
       end
       return
     end
+    if journeyPointer(action,mapX,mapY,guard) then return end
     if displayRuntime.travelPreview and session.page=="MAP" and screenState()=="active"
         and not session.battle and not session.pendingFly and not session.pendingAction
         and not session.fieldChoice and not displayRuntime.displaySetupModal then

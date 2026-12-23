@@ -80,8 +80,32 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   stack[2]=text
   display.stepJourney(game);game.input:step()
   T.check(not game.input:wasPressed("a"),"default dialogue remains manual")
-  opts.travel_text="fast"
+  local function event(x,y)
+    for _,entry in ipairs(run.loader.hooks.chains["render.compose"]) do
+      if entry.owner=="kanto_gear" then
+        local touch=up(entry.callback,"touchEvent")
+        touch(x..","..y,240,216)
+        return
+      end
+    end
+  end
+  display.syncTouchGuard(); now=now+1
+  event(178,190)
+  T.eq(display.walk.trip.menu,2,"open the speed picker during ordinary field text")
+  event(178,152)
+  T.eq(display.walk.trip.textSpeed,"fast","speed changes on the current text page")
+  event(178,190)
+  display.stepJourney(game);game.input:step()
+  T.check(not game.input:wasPressed("a"),"picker pauses automatic A")
+  event(45,126)
+  T.check(not display.walk.trip.menu,"dismiss without advancing the page")
+  game.input:step()
+  T.check(not game.input:wasPressed("a"),"dismissal does not send game input")
+  display.stepJourney(game);game.input:step()
+  T.check(game.input:wasPressed("a"),"resume with the selected speed")
+  game.input:step()
   text.choice=true
+  T.check(not display.journeyDialogue("textbox",text),"choices own their entire touch surface")
   display.stepJourney(game);game.input:step()
   T.check(not game.input:wasPressed("a"),"never confirm a generic dialogue choice")
   stack[2]=nil
@@ -106,6 +130,17 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   display.beginJourney(road)
   walk(42)
   T.check(p.biking,"use owned bike on a long stretch")
+  local trip=display.walk.trip
+  local function pick(column,index)
+    display.chooseJourney(trip,column)
+    display.chooseJourney(trip,column,index)
+  end
+  pick(1,1)
+  walk(32)
+  T.check(not p.biking and display.walk.trip==trip,"switch to walking at the next safe step")
+  pick(1,2)
+  walk(42)
+  T.check(p.biking and display.walk.trip==trip,"ride again on the same road")
   T.eq(walk(850),"ARRIVED","reach next map on bike route")
   T.check(not p.biking,"dismount before the map seam")
   place("EM_MAUVILLE_CITY",15,9)
@@ -123,9 +158,11 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   display.endJourney()
   game.input:step()
   place("EM_MAUVILLE_CITY",15,9)
-  opts.travel_mode="both"
   local before=#seen
   display.beginJourney(route)
+  trip=display.walk.trip
+  walk(28)
+  pick(1,4)
   for i=1,1000 do
     now=now+1/60
     display.stepJourney(game)
@@ -235,6 +272,9 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   local script=v.point.script
   pointer("tap",132,196)
   T.check(not display.travelPreview and display.walk.trip,"confirm releases preview and starts travel")
+  trip=display.walk.trip
+  pick(2,1)
+  pick(2,3)
   local presses=0
   for i=1,1200 do
     now=now+1/60

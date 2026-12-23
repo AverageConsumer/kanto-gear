@@ -9,7 +9,7 @@ return function(Journey,display,session,compat,mod,canFly,flyTargets)
       if t.flightWait>120 then display.endJourney("PATH BLOCKED") end
       return true
     end
-    if t.flightChecked or (t.mode~="fly" and t.mode~="both") then return end
+    if t.expected or t.flightChecked or (t.mode~="fly" and t.mode~="both") then return end
     if t.target.id==session.mapId or not atlas then return end
     if t.noFlyHere==session.mapId then return end
     if not canFly() then
@@ -42,7 +42,7 @@ return function(Journey,display,session,compat,mod,canFly,flyTargets)
     -- map.entered may fire synchronously during flyTo.
     t.expected={key="fly/"..landing,to=landing,flight=true}
     t.flightWait=0
-    if display.flyRegionTarget(best) then return true end
+    if display.flyRegionTarget(best) then t.flew=true;return true end
     t.expected=nil
   end
 
@@ -58,11 +58,19 @@ return function(Journey,display,session,compat,mod,canFly,flyTargets)
   end
 
   function Transport.bike(t,world,p,step)
-    if t.mode~="bike" and t.mode~="both" then return end
+    if not t.dismount and t.mode~="bike" and t.mode~="both" then return end
     local riding
     if display.gen3Field then riding=display.gen3Field.Player.biking
     elseif compat.isGen2() then riding=require("src.world.gen2.FieldMoves").isBiking(world.playerState)
     else riding=session.game.save.onBike end
+    if t.dismount then
+      if not riding then t.dismount,t.mounted=nil,nil;return end
+      if toggle() then
+        t.dismount,t.mounted,t.idle=nil,nil,-2
+        return true
+      end
+      return -- Forced cycling. Try again on the next safe tile.
+    end
     if riding and not t.mounted then return end
     if not riding then
       t.mounted=nil

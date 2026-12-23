@@ -59,6 +59,16 @@ return function(T, display, H)
     at(120, 202, function() H:settings(help) end, 0, "short help has no decorative touch response")
 
   end
+  if H.journeyTray then
+    local trip={mode="walk",textSpeed="manual",menu=1,controls={
+      {label="TRAVEL MODE",choices={{"ON FOOT","walk"},{"USE BIKE","bike"},{"FLY + WALK","fly"},{"FLY + BIKE","both"}}},
+      {label="TRAVEL TEXT",choices={{"MANUAL","manual"},{"READ ALONG","read"},{"FAST","fast"}}}}}
+    local function drawTrip() H:journeyTray(trip) end
+    at(52,68,drawTrip,0,"selected travel mode stays still")
+    at(52,96,drawTrip,1,"other travel modes respond")
+    at(120,186,drawTrip,0,"gap between journey controls stays still")
+    at(178,186,drawTrip,1,"switch to the text picker")
+  end
   local region = { interactive=true,fly=true,width=160,height=128,cursorX=100,cursorY=90,
     area="TOWN",status="NOT VISITED",drawMap=function() end }
   at(120,170,function() H:regionMap(region) end,0,"unavailable Fly confirmation stays still")
