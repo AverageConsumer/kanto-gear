@@ -74,13 +74,13 @@ return function(
     return displayRuntime.touchGuard
   end
 
-  function displayRuntime.dispatchTouchTap(fn, x, y)
+  function displayRuntime.dispatchTouchTap(fn, x, y, down)
     -- Pointer hooks can run between the regular 50ms snapshots. Never send
     -- an old "advance" action to a battle that has already reached its menu.
     if battleState() then displayRuntime.perf:call("battle_snapshot", refreshBattle) end
     displayRuntime.motion.started, displayRuntime.motion.cached = nil, nil
     displayRuntime.touchDispatch = true
-    fn(x, y)
+    fn(x, y, down)
     displayRuntime.touchDispatch = false
     displayRuntime.syncCompanionDetails()
     displayRuntime.syncTouchGuard()
@@ -89,7 +89,7 @@ return function(
   -- Save the tile under the finger before the camera follows the next step.
   -- A tap on the avatar, current goal or another control is still a stop.
   local function redirect(x, y, guard)
-    local down = { epoch = guard.epoch }
+    local down = { epoch = guard.epoch, at = love.timer.getTime() }
     displayRuntime.beginMapDrag(down, x, y)
     local drag, model = down.localMap, displayRuntime.explorer.renderModel
     if drag and not drag.onPlayer then
@@ -260,7 +260,8 @@ return function(
         session.touchDown = nil
         local drag = down.localMap
         if guard:allow(love.timer.getTime(), down.epoch) and (mapX - drag.x)^2 + (mapY - drag.y)^2 < 36 then
-          displayRuntime.walkTo(down.redirect, drag.x, drag.y)
+          displayRuntime.walkTo(down.redirect, drag.x, drag.y,
+            displayRuntime.Home.longPress(love.timer.getTime() - down.at, 0, 0))
         else
           displayRuntime.stopWalk()
         end
@@ -327,7 +328,7 @@ return function(
           and (math.abs(dx) >= 12 or math.abs(dy) >= 12) then
         return
       elseif down.input then
-        displayRuntime.dispatchTouchTap(tap, x, y)
+        displayRuntime.dispatchTouchTap(tap, x, y, down)
       end
       mod.log:info("touch up x=%d y=%d", x, y)
     end

@@ -8,8 +8,21 @@ return function(assist, compat, display, mod, screenState, session)
     if state.token then mod.input:release(state.token); state.token = nil end
   end
 
+  -- Keep one continuous hold across steps. Repeated presses would send
+  -- a new B edge every frame to the game and other mods.
+  local function runButton(game, wantRun)
+    if not wantRun and state.runToken then
+      mod.input:release(state.runToken)
+      state.runToken = nil
+    elseif wantRun and not state.runToken then
+      state.runToken = mod.input:press(game, "b")
+    end
+  end
+
   function display.stopWalk()
     release()
+    runButton(nil, false)
+    state.run = nil
     if state.stick then
       state.stick.blockedUntilRelease = true
       state.stick = nil
@@ -48,6 +61,9 @@ return function(assist, compat, display, mod, screenState, session)
     if drag.onPlayer then
       if down == session.touchDown and not down.blockedUntilRelease then
         state.stick, state.focus = down, nil
+        -- A little hysteresis keeps thumb jitter from switching speeds.
+        local threshold = drag.run and 22 or 28
+        drag.run = dx*dx + dy*dy >= threshold*threshold
         if dx*dx + dy*dy < 64 then
           drag.dir = nil
         elseif math.abs(dx) > math.abs(dy) then
@@ -81,8 +97,8 @@ return function(assist, compat, display, mod, screenState, session)
         or game.linkSession or game.battle or game.transitioning or screenState() ~= "active" then return end
     local input = game.input
     if not input.isDown or not mod.input or not mod.input.press then return end
-    -- Pass through a held B for native Running Shoes and movement.speed
-    -- mods. Never inject B, consume an edge or combine it with an A action.
+    -- Both a physical B and our own hold are compatible with movement.
+    -- Keep standalone edges and interactions separate.
     local heldB = movingInput and input:isDown("b")
     if input.pressQueue then
       for _, key in ipairs(input.pressQueue) do
@@ -153,14 +169,14 @@ return function(assist, compat, display, mod, screenState, session)
     end
   end
 
-  function display.walkTo(model, x, y)
+  function display.walkTo(model, x, y, run)
     local old, actor, oldWorld, oldGame = state.node, state.player, state.world, state.game
     local oldX, oldY = state.tx, state.ty
     if old then display.stopWalk() end
     local overview, game = model.overview, display.sourceGame
     if not model.mapFull or overview.mapId ~= session.mapId then return end
     local tx, ty = Walk.cell(model.walkLayout, x, y, overview)
-    if not tx or (tx == oldX and ty == oldY) then return end
+    if not tx or (not run and tx == oldX and ty == oldY) then return end
     local world, p = available(game, true)
     if not p or p.biking or (old and (actor ~= p or oldWorld ~= world or oldGame ~= game)) then return end
     local sx, sy = p.cellX, p.cellY
@@ -184,6 +200,7 @@ return function(assist, compat, display, mod, screenState, session)
     if not node then return end
     if p.moving then node = { x = old.x, y = old.y, next = node } end
     state.focus = nil
+    state.run = run
     state.tx, state.ty = tx, ty
     state.node, state.game, state.world, state.player = node, game, world, p
     state.mapId, state.enter, state.wait = session.mapId, enter, 0
@@ -206,6 +223,7 @@ return function(assist, compat, display, mod, screenState, session)
           or not display.touchGuard:allow(love.timer.getTime(), down.epoch)
           or not p.moving and not idle(world) then return display.stopWalk() end
       local dir = down.localMap.dir
+      runButton(game, dir and down.localMap.run and (not p.moving or state.runToken))
       if dir and not p.moving then state.token = mod.input:press(game, dir) end
       return
     end
@@ -218,7 +236,10 @@ return function(assist, compat, display, mod, screenState, session)
       return
     end
     if not idle(world) then return display.stopWalk() end
-    if session.touchDown and session.touchDown.redirect then return end
+    if session.touchDown and session.touchDown.redirect then
+      runButton(game, false)
+      return
+    end
     if node.next and p.cellX == node.next.x and p.cellY == node.next.y then
       node = node.next
       state.node, state.wait = node, 0
@@ -227,6 +248,7 @@ return function(assist, compat, display, mod, screenState, session)
     if not dest or not dest.dir or p.cellX ~= node.x or p.cellY ~= node.y or state.wait >= 18
         or not state.enter(node.x, node.y, dest.x, dest.y, dest.dir) then return display.stopWalk() end
     state.wait = state.wait + 1
+    runButton(game, state.run)
     state.token = mod.input:press(game, dest.dir)
   end
 

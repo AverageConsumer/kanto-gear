@@ -20,7 +20,7 @@ return function(
     end
   end
 
-  local function tap(x, y)
+  local function tap(x, y, down)
     if displayRuntime.noticeTap and displayRuntime.noticeTap(x, y) then return end
     if session.battle and currentBattleUIMode() == "info" then
       tapBattle(x, y)
@@ -356,7 +356,19 @@ return function(
       local overview = loadLocalMap()
       if not overview then return end
       local painted = displayRuntime.explorer.renderModel
-      local model = displayRuntime.explorerModel(overview)
+      -- Refreshing the data cache here can discard the painted layout
+      -- between two quick gestures before the next draw.
+      local model = painted and painted.mapFull and painted.walkLayout
+        and displayRuntime.explorer.mapFull and painted.overview == overview
+        and painted.mapZoom == displayRuntime.explorer.mapZoom and painted
+        or displayRuntime.explorerModel(overview)
+      -- Target the first contact in map coordinates, even if the thumb
+      -- drifts over a tile boundary before lifting.
+      local drag = down and down.localMap
+      if drag then
+        if drag.overview ~= overview or not model.mapFull then return end
+        x, y = drag.x / THEME.hgssScale, drag.y / THEME.hgssScale
+      end
       local action, slot = THEME.hgss:explorerHit(x, y, model)
       if displayRuntime.walk.node then
         displayRuntime.stopWalk()
@@ -400,7 +412,10 @@ return function(
         displayRuntime.explorer.detailPage = 1
         displayRuntime.explorer.mapFull = false
       elseif model.mapFull and (not action or action == "marker" and model.markers[slot].kind == "warp") then
-        if painted and painted.overview == overview and painted.mapZoom == model.mapZoom then
+        if drag then
+          displayRuntime.walkTo({mapFull = true, walkLayout = drag.layout, overview = overview},
+            drag.x, drag.y, displayRuntime.Home.longPress(love.timer.getTime() - down.at, 0, 0))
+        elseif painted and painted.overview == overview and painted.mapZoom == model.mapZoom then
           displayRuntime.walkTo(painted, x * THEME.hgssScale, y * THEME.hgssScale)
         end
       elseif action == "locate" and model.selected and model.selected.remote then

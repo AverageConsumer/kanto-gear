@@ -102,14 +102,17 @@ Expand the local map in Explorer and tap an open tile to walk there.
 Drag the zoomed map to look around. The dots show the remaining path.
 Tap another open tile to change destination mid-step. Tap your character
 or the same destination to stop after this step, or take over with the D-pad.
-You can hold B while walking or steering to run where the game or a mod
-supports it. The game still decides when Running Shoes are available.
+To run, hold a destination for about half a second and lift your thumb.
+The first contact selects the tile. A short tap on another tile returns
+to walking. Running uses the game's B command, so the game or a compatible
+mod decides when running is available.
 Menus, battles and map changes cancel the walk. The map stays expanded
 when you enter a building. Tap item and trainer markers to inspect them
 as usual.
 
 For precise control, start a drag on your character and hold in the direction
-you want to move. Lift to stop. This also works for walking across map edges.
+you want to move. Drag farther to run, ease back to walk and lift to stop.
+This also works for walking across map edges.
 To talk or inspect something in front of you, hold your character still and
 lift. A short tap still scans when you have the Itemfinder.
 
