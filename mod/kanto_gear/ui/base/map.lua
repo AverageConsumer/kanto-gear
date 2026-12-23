@@ -357,7 +357,10 @@ return function(H, ui, draw)
     end
     local markers = opts.markers or overview.markers or {}
     for index, marker in ipairs(markers) do
-      if mapMarkerVisible(marker, opts.visible) then
+      local n = marker.neighbor
+      if mapMarkerVisible(marker, opts.visible) and (not n or layout.neighbors and n.painted
+          and left+(marker.x+0.5)*tileSize >= innerX-10 and left+(marker.x+0.5)*tileSize < innerX+innerW+10
+          and top+(marker.y+0.5)*tileSize >= innerY-10 and top+(marker.y+0.5)*tileSize < innerY+innerH+10) then
         local mx, my, anchorX, anchorY = tile(marker)
         if opts.selected == marker or opts.selected == index then
           tileFrame(mx, my, marker.kind == "trainer" and colors.blueLight
@@ -494,7 +497,9 @@ return function(H, ui, draw)
     local best, distance
     for index, marker in ipairs((opts and opts.markers)
         or overview.markers or {}) do
-      if mapMarkerVisible(marker, opts and opts.visible) then
+      -- A neighboring sprite is a travel target. Only live local IDs
+      -- may claim a conversation or an entry in the local item guide.
+      if not marker.neighbor and mapMarkerVisible(marker, opts and opts.visible) then
         local mx = layout.left + (marker.x + 0.5) * layout.tileSize
         local my = layout.top + (marker.y + 0.5) * layout.tileSize
         local d = (x - mx) ^ 2 + (y - my) ^ 2

@@ -53,6 +53,40 @@ local function emeraldField(display,game,maps,session,world,p,run)
     local x,y = 48+(tx+edge.x)*8+4,9*8+4
     T.check(not Walk.cell(model.walkLayout,x,y,o),"unpainted neighbor is inert")
     edge.painted=true
+    local Ghosts = require("src.core.game3.ghosts")
+    local saved = Ghosts._pools[to]
+    local event = require("src.core.game3.scripting.space").bundle.events[to]
+    local pool = O.spawnFromDefs(event.objects or event.objectEvents,maps[to],to)
+    Ghosts._pools[to] = pool
+    local visible = Ghosts.forDraw(to)
+    T.check(#visible>0,"real neighbor contains visible objects")
+    display.refreshPeople(model,101)
+    local count = 0
+    for _,m in ipairs(model.markers) do
+      if m.neighbor==edge then
+        local a = pool.byId[m.actor.id]
+        T.check(m.x==a.cellX+edge.x and m.y==a.cellY+edge.y and not m.source,
+          "project only the neighbor's own actor, without a local guide entry")
+        count=count+1
+      end
+    end
+    T.check(count>0 and count<=#visible,"native ghost pool appears on the map")
+    local a = visible[1]
+    local gfx = a.graphicsId
+    a.graphicsId=59
+    display.refreshPeople(model,102)
+    local ball
+    for _,m in ipairs(model.markers) do
+      if m.neighbor==edge and m.actor.id==a.localId then ball=m end
+    end
+    T.check(ball and ball.kind=="item","Emerald pickup uses the same item ball across the connection")
+    a.hidden=true
+    display.refreshPeople(model,103)
+    for _,m in ipairs(model.markers) do
+      T.check(m.neighbor~=edge or m.actor.id~=a.localId,"hidden neighbor no longer appears")
+    end
+    a.hidden,a.graphicsId=false,gfx
+    Ghosts._pools[to]=saved
     local preview = display.walkTo(model,x,y,true,true)
     T.check(preview and preview.node and not display.walk.node,"preview extends across the seam")
     display.walkTo(model,x,y,false)
@@ -76,6 +110,12 @@ local function emeraldField(display,game,maps,session,world,p,run)
   end
   road("EM_MAUVILLE_CITY","EM_ROUTE118",35,4,"right")
   road("EM_ROUTE118","EM_MAUVILLE_CITY",4,35,"left")
+  local bridge = maps.EM_ROUTE119
+  Map.ensureMidLayout(game,"EM_ROUTE119",bridge)
+  local n = {id="EM_ROUTE119",x=40,y=-140,w=40,h=140,def=bridge}
+  local enter = display.connections.enter({width=80,height=20},n,world,p,function() return false end)
+  T.check(enter(n.x+23,n.y+85,n.x+22,n.y+85,"left",C.elevationOn(bridge,23,85)),
+    "a Route 119 bridge without a warp event stays traversable")
   loadField("EM_OLDALE_TOWN",9,14)
   for _,w in ipairs(maps[session.mapId].warps) do
     target(w.x,w.y)
@@ -617,7 +657,29 @@ local function test(run, display, game, maps)
     o.cave=true
     T.check(not Walk.cell(layout,100,78,o),"dark cave cannot reveal a connection")
     o.cave=nil
+    local walker = {id="ROAD_obj_1",cellX=5,cellY=15,def={sprite="SPRITE_YOUNGSTER"}}
+    local item = {id="ROAD_obj_2",cellX=4,cellY=14,def={sprite="SPRITE_POKE_BALL"}}
+    local function ghost(a) return {npc=a,map=dest,ox=entry.ox,oy=entry.oy} end
+    world.ghosts={ghost(walker),ghost(item),ghost({cellX=6,cellY=12,hidden=true,def=walker.def})}
+    local nearby = {overview=o,mapFull=true,mapSnapshot={},markers={}}
+    display.refreshPeople(nearby,now)
+    local seen={}
+    for _,m in ipairs(nearby.markers) do if m.neighbor then seen[#seen+1]=m end end
+    T.check(#seen==2 and seen[1].kind=="person" and seen[1].x==3 and seen[1].y==-1
+      and seen[2].kind=="item" and seen[2].y==-2,"visible people and balls use the neighbor offset")
     p.cellX,p.cellY,p.moving,p.facing = 2,0,false,"up"
+    local blocked = display.walkTo(model,100,78,true,true)
+    T.check(not blocked or not blocked.node,"cannot route onto a live pickup")
+    walker.cellX,item.removed = 6,true
+    display.refreshPeople(nearby,now+1)
+    local count=0
+    for _,m in ipairs(nearby.markers) do
+      if m.neighbor then
+        T.check(m.x==4 and m.kind=="person","walker position updates without the collected ball")
+        count=count+1
+      end
+    end
+    T.eq(count,1,"only the walker remains")
     local function leave()
       display.walkTo(model,100,78)
       tick()

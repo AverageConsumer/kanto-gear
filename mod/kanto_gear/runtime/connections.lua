@@ -72,6 +72,25 @@ return function(compat, display, session)
     o.neighborSource, o.neighborCount = source,#source
   end
 
+  -- Read the host's visible neighbor pools only. A map definition also
+  -- contains hidden events, removed pickups and story-dependent actors.
+  function edges.actors(world,n,visit)
+    local function emit(a)
+      if not a or a.foreignMap or a.visible==false or a.hidden or a.invisible or a.removed
+          or a.disguise or not a.cellX or not a.cellY or a.cellX<0 or a.cellY<0
+          or a.cellX>=n.w or a.cellY>=n.h then return end
+      visit(a,n)
+    end
+    if n.def then
+      local pool = require("src.core.game3.ghosts").forDraw(n.id)
+      if pool then for _,a in ipairs(pool) do emit(a) end end
+    else
+      for _,g in ipairs(world.ghosts or {}) do
+        if g.map and g.map.id==n.id and g.ox==n.x*16 and g.oy==n.y*16 then emit(g.npc) end
+      end
+    end
+  end
+
   -- A preview cannot bind a second map to the live collision engine.
   -- Check static terrain here, then replan against live actors on arrival.
   function edges.enter(o,n,world,p,localEnter)
@@ -83,6 +102,17 @@ return function(compat, display, session)
       left=C.isWestBlocked,right=C.isEastBlocked}
     local collision = not C and not gen2 and require("src.world.Collision")
     local map = n.view and n.view.map
+    local occupied = {}
+    -- Gen 3 also classifies ordinary bridge tiles as warp behavior.
+    -- Avoid actual warp coordinates while planning through a neighbor.
+    for _,w in ipairs(n.def and n.def.warps or {}) do
+      if w.x and w.y then occupied[w.y*n.w+w.x] = true end
+    end
+    edges.actors(world,n,function(a)
+      if a.passable then return end
+      occupied[a.cellY*n.w+a.cellX] = true
+      if a.moving and a.targetX and a.targetY then occupied[a.targetY*n.w+a.targetX] = true end
+    end)
     local function localCell(x,y)
       return x>=0 and y>=0 and x<o.width and y<o.height
     end
@@ -94,14 +124,13 @@ return function(compat, display, session)
       end
       if crossing and dir~=n.dir then return false end
       x,y = x-n.x,y-n.y
-      if x<0 or y<0 or x>=n.w or y>=n.h then return false end
+      if x<0 or y<0 or x>=n.w or y>=n.h or occupied[y*n.w+x] then return false end
       if not crossing then fx,fy = fx-n.x,fy-n.y end
       if C then
         local def = n.def
         local tile = def.midLayout:collAt(x,y)
         local behavior = C.behaviorOn(def,x,y)
-        if P.isLedge(tile) or Forced.isForcedMovementTile(behavior)
-            or C.isStepWarpBehavior(behavior) then return false end
+        if P.isLedge(tile) or Forced.isForcedMovementTile(behavior) then return false end
         local water = C.isWaterOn(def,x,y,tile)
         if water and not p.surfing or not P.isWalkable(tile) and not (water and P.isWater(tile)) then return false end
         if crossing then

@@ -14,6 +14,33 @@ return function(compat, display, session)
     return session.game.overworld or session.game.world
   end
 
+  local function appearance(npc,id)
+    local def = npc.def or {}
+    local sprite = npc.spriteId or npc.spriteDef and npc.spriteDef.id or def.sprite
+    if not sprite and not npc.graphicsId then return end
+    return {id=id, spriteId=sprite, palette=def.palette, graphicsId=npc.graphicsId, facing=npc.facing}
+  end
+
+  local function neighborMarkers(world,overview,people,keys)
+    if not overview.neighbors or overview.cave then return end
+    local ball
+    if display.gen3 then
+      ball = require("src.core.game3.constants").of(display.gen3.profile.id):id("event_objects","OBJ_EVENT_GFX_ITEM_BALL")
+    end
+    local function collect(npc,n)
+      local id = npc.localId or npc.id
+      local actor = appearance(npc,id)
+      if not actor then return end
+      local x,y = n.x+npc.cellX,n.y+npc.cellY
+      local item = actor.spriteId=="SPRITE_POKE_BALL" or ball and actor.graphicsId==ball
+      people[#people+1] = {kind=item and "item" or "person", state="open", actor=actor,
+        neighbor=n, x=x, y=y}
+      keys[#keys+1] = table.concat({n.id,tostring(id),x,y,tostring(actor.facing),
+        tostring(actor.graphicsId or actor.spriteId)},":")
+    end
+    for _,n in ipairs(overview.neighbors) do display.connections.actors(world,n,collect) end
+  end
+
   function display.refreshPeople(model, now)
     if not model.mapFull or not model.mapSnapshot or model.overview.disabled
         or model.overview.mapId ~= session.mapId or model.peopleAt and now < model.peopleAt then return false end
@@ -40,15 +67,14 @@ return function(compat, display, session)
       if not visible(npc) then return end
       local x,y = npc.cellX,npc.cellY
       local def = npc.def or {}
-      local sprite = npc.spriteId or npc.spriteDef and npc.spriteDef.id or def.sprite
+      local actor = appearance(npc,id)
       if not x or not y or x < 0 or y < 0 or x >= model.overview.width or y >= model.overview.height
-          or model.taken[y*model.overview.width+x] or (not sprite and not npc.graphicsId) then return end
+          or model.taken[y*model.overview.width+x] or not actor then return end
       -- A live person owns the tap on the walking map, even when the guide
       -- also lists them as a trainer or gift. The guide keeps its snapshot.
       local index = model.known[id] or model.known[def.index] or model.peopleAtCell[y*model.overview.width+x]
       local entry = model.baseMarkers[index]
       if entry then replaced[index] = true end
-      local actor = {id=id, spriteId=sprite, palette=def.palette, graphicsId=npc.graphicsId, facing=npc.facing}
       -- Keep the previous displayed cell briefly tappable across map redraws.
       local last = lastCells[npc]
       if not last or last.x~=x or last.y~=y or last.mapId~=session.mapId then
@@ -62,7 +88,7 @@ return function(compat, display, session)
       last.seen = now
       people[#people+1] = {kind="person", state=entry and entry.state or "open",
         actor=actor, npc=npc, x=x, y=y, previous=last.previous}
-      keys[#keys+1] = table.concat({tostring(id),tostring(npc),x,y,tostring(npc.facing),tostring(npc.graphicsId or sprite)},":")
+      keys[#keys+1] = table.concat({tostring(id),tostring(npc),x,y,tostring(npc.facing),tostring(npc.graphicsId or actor.spriteId)},":")
     end
     if adapter then
       local objects = adapter.Objects
@@ -72,8 +98,10 @@ return function(compat, display, session)
     else
       for _,npc in ipairs(world.npcs or {}) do collect(npc,npc.id) end
     end
+    neighborMarkers(world,model.overview,people,keys)
     local key = table.concat(keys,"/")
-    if key == model.peopleKey then return false end
+    if key == model.peopleKey and model.peopleNeighbors == model.overview.neighbors then return false end
+    model.peopleNeighbors = model.overview.neighbors
     local markers = {}
     for i,m in ipairs(model.baseMarkers) do if not replaced[i] then markers[#markers+1] = m end end
     for _,m in ipairs(people) do markers[#markers+1] = m end
