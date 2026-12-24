@@ -195,6 +195,57 @@ return function(Journey, compat, display, session, THEME)
     return Journey.passage(atlas,first,skip,reachable)
   end
 
+  -- Some Gen 2 neighbors share scenery but their only crossing is a
+  -- separate gate map. Consider just the two doors of that passage,
+  -- never an arbitrary interior or a detour around the region.
+  local function gateGoals(world,o,arrivals)
+    local goals={left=0,top=0}
+    for _,row in ipairs(world.map.def.warps or {}) do
+      local nextTouch=arrivals[row.destMap]
+      local dest=nextTouch and session.game.data.gen2Maps[row.destMap]
+      local landing=dest and dest.warps and dest.warps[row.destWarp]
+      if landing and (not nextTouch.arrival or nextTouch.arrival==row.destWarp) then
+        local x,y=row.x,row.y
+        goals[y*o.width+x]={x=x,y=y,cost=0,warp=true,dir=move.transition(world,x,y),
+          through=nextTouch,landing=landing}
+        goals.minimum=0
+      end
+    end
+    return goals
+  end
+
+  local function gateEntries(world,touch,landing)
+    local maps=session.game.data.gen2Maps
+    local edge=touch.edge
+    local entries,checked={},{}
+    local dest=maps and maps[edge.id]
+    if not dest or not dest.warps then return {} end
+    for _,row in ipairs(world.map.def.warps or {}) do
+      local gate=maps and maps[row.destMap]
+      if gate and gate.environment=="GATE" and not entries[row.destMap] then
+        for _,exit in ipairs(gate.warps or {}) do
+          local arrival=exit.destMap==edge.id and dest.warps[exit.destWarp]
+          if arrival then
+            -- Reject unreachable taps before moving. Keep only local
+            -- coordinates, since the current neighbor view expires on warp.
+            local key=exit.destWarp
+            if checked[key]==nil then checked[key]=landing(arrival.x+edge.x,arrival.y+edge.y) or false end
+            local goal=checked[key]
+            if goal then
+              local x,y=goal.x-edge.x,goal.y-edge.y
+              entries[row.destMap]={
+                overview={mapId=row.destMap,width=gate.width*2,height=gate.height*2},
+                x=exit.x,y=exit.y,
+                gateTarget={overview={mapId=edge.id,width=edge.w,height=edge.h},arrival=key,x=x,y=y}}
+              break
+            end
+          end
+        end
+      end
+    end
+    return gateGoals(world,touch.overview,entries)
+  end
+
   local function destinations(atlas,t,world,p,id,w,h,water)
     local o={mapId=id,width=w,height=h,drawTerrain=true}
     if t.target.id==id and t.target.point then
@@ -225,12 +276,13 @@ return function(Journey, compat, display, session, THEME)
     local w,h,step,water,hop=(display.gen3 and gen3 or legacy)(world,p,id)
     local touch=t.touch
     local goals,o,reason
+    local localStep=step
     local sx,sy=p.cellX,p.cellY
     if touch then
       o,sx,sy=touch.overview,touch.sx,touch.sy
       local edge=touch.edge
       if edge then
-        local localWater,localStep=water,step
+        local localWater=water
         local cross=display.connections.enter(o,edge,world,p,localStep)
         water=function(x,y)
           if not move.inside(edge,x,y) then return localWater(x,y) end
@@ -261,7 +313,9 @@ return function(Journey, compat, display, session, THEME)
           return localStep(fx,fy,x,y,dir,level)
         end
       end
-      if touch.read then
+      if touch.gateTarget then
+        goals=gateGoals(world,o,{[touch.gateTarget.overview.mapId]=touch.gateTarget})
+      elseif touch.read then
         goals=display.travelTargets.goals(touch.read,o)
         w,h=o.width,o.height
         goals.left,goals.top=0,0
@@ -313,6 +367,18 @@ return function(Journey, compat, display, session, THEME)
       end
     end
     local node,goal=search()
+    if not node and touch and touch.edge and compat.isGen2() and not touch.visible
+        and not touch.goals and not touch.read and world.map.def then
+      local entrances=gateEntries(world,touch,function(x,y)
+        local _,reachable=Journey.search(w,h,x,y,nil,goals,enter,yieldWork)
+        return reachable
+      end)
+      if entrances.minimum then
+        step=localStep
+        goals,w,h=entrances,o.width,o.height
+        node,goal=search()
+      end
+    end
     -- Do not send a player around the entire region because a distant
     -- shortcut *might* bypass an unavailable move. Prefer local detours.
     if next(missing) and (not node or goal.cost>goals.minimum+(touch and 0 or 6)) then
