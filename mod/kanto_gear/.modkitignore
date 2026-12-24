@@ -20,6 +20,7 @@ tests/display_scaling_runtime_test.lua
 tests/display_scaling_test.lua
 tests/display_setup_model_test.lua
 tests/display_setup_runtime_test.lua
+tests/emerald_encounters_test.lua
 tests/emerald_item_pc_test.lua
 tests/emerald_journey_test.lua
 tests/emerald_native_test.lua
