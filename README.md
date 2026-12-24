@@ -98,8 +98,8 @@ tab; each shortcut respects the game's device and feature unlocks.
 
 ### Walking with one hand
 
-Explorer opens on the map. Tap an open tile to walk there, or tap the
-front of a marked shop or Pokémon Center to head for its entrance.
+Explorer opens on the map. Tap an open tile to walk there, even on a
+visible neighboring route. Gear can take you through a gate on the way.
 Taps on blocked tiles can land on a nearby open tile. Drag the map to
 look around. The dots show the remaining path.
 Hold briefly on the map to preview the path and step count. Once the
@@ -107,13 +107,12 @@ magnifier appears, slide to pick an exact tile and lift to go there.
 In dark caves you can only target visible tiles and the magnifier stays off.
 Tap another open tile to change destination mid-step. Tap your character
 or the same destination to stop after this step, or take over with the D-pad.
-To run, hold a destination for about half a second and lift your thumb.
-A short tap on another tile returns
-to walking. Running uses the game's B command, so the game or a compatible
-mod decides when running is available.
-Menus, battles and map changes cancel the walk. The map stays expanded
-when you enter a building. Tap item and trainer markers to inspect them
-as usual. In the field guide, tap the map to close the panel. The Map
+Tap the location name to choose walking, running or cycling. In walking
+mode, hold a destination for about half a second and lift your thumb to
+run for one trip. The game or a compatible mod decides when you can run.
+
+The map stays expanded when you enter a building.
+In the field guide, tap the map to close the panel. The Map
 button in a local trainer or item detail previews a path to the target
 without moving your character. Tap the crosshair to return to your position.
 
@@ -128,9 +127,27 @@ Use the guide tabs for trainer details and items inside buildings. Door
 symbols mark transitions. Tap a door to enter or the exit mat to leave,
 even when you're already standing on it. Tap the steps to ride an escalator.
 
-Walking is local to the current map and follows normal encounters.
-Special terrain, moving obstacles and scripted sequences may interrupt a
-route.
+### Planning a trip
+
+On the region map, select a town or route and choose **Plan Trip**. Where
+**Detail Map** is available, you can look inside a building and choose a
+tile, person, item or sign before setting off. If you choose a person,
+Gear starts the conversation and leaves the first line for you to read.
+
+Review your choices before departure. You can travel on foot, use a bike,
+or allow Fly to shorten the trip when available. Change your choices on
+the way. Explorer and Travel each remember the last choices you made in
+that playthrough.
+
+Both use the game's movement rules and can use available field moves
+such as Surf, Cut and Rock Smash. You handle trainer battles and story
+choices. Gear can resume after a battle, but a knockout ends the trip.
+You may need to take over for puzzles, story events or unusual terrain.
+
+Encounter handling starts on **Manual**. You can let Gear try to flee from
+ordinary wild battles, use Repels from your Bag, or do both. Enable
+**Stop if uncaught** to take over when you encounter a species you still
+need. Repels are consumed and can prevent encounters before they begin.
 
 ### Notifications
 
