@@ -59,9 +59,14 @@ local function place(id,x,y)
     if gen==1 then row.map=world:connectionMap(row.id) else row.image={} end
   end
 end
+local regional
 local function tap(id,x,y,dest,tx,ty)
   place(id,x,y)
   session.mapId=id
+  if regional then
+    display.beginJourney({id=dest,name=dest,point=tx and {kind="cell",x=tx,y=ty}})
+    return
+  end
   local o={mapId=id,width=world.map.widthCells,height=world.map.heightCells,drawTerrain=true}
   display.connections.refresh(o)
   local model={mapFull=true,overview=o,walkLayout={left=320,top=320,tileSize=8,innerX=0,innerY=0,innerW=1024,innerH=1024}}
@@ -76,7 +81,7 @@ local function tap(id,x,y,dest,tx,ty)
   error("missing neighbor")
 end
 local function tick()
-  display.stepWalk(game)
+  if regional then display.stepJourney(game) else display.stepWalk(game) end
   game.input:step()
 end
 function world:warpsSuppressed() return false end
@@ -110,16 +115,16 @@ local function drive(opts)
     end
     return true
   end
-  for i=1,240 do
+  for i=1,600 do
     tick()
-    if not walk.node and not walk.paused then break end
-    local n=walk.node
+    if not walk.node and not walk.paused and not walk.trip then break end
+    local n=(walk.trip or walk).node
     local dir
     for _,key in ipairs({"left","right","up","down"}) do if game.input:isDown(key) then dir=key end end
     if dir and n then
       if opts.battle then
         opts.battle=nil
-        display.walkField.pauseForBattle(true)
+        run.loader.events:emit("battle.started",{game=game})
         run.loader.events:emit("battle.ended",{game=game,result="win"})
         game.input:step()
       elseif n.next then
@@ -144,6 +149,16 @@ local function drive(opts)
           local trigger=Warp.onArrive(world.map,p.cellX,p.cellY)
           if trigger then world:takeWarp(trigger.def) end
         end
+      elseif walk.trip and walk.trip.expected and walk.trip.expected.dir then
+        local from,to=world.map.id,walk.trip.expected.to
+        for _,edge in ipairs(world.neighbors) do
+          if (edge.id or edge.map and edge.map.id)==to then
+            seen[#seen+1]=to
+            place(to,p.cellX+(dir=="right" and 1 or -1)-edge.ox/16,p.cellY-edge.oy/16)
+            run.loader.events:emit("map.entered",{mapId=to,fromMapId=from,via="connection",map=world.map})
+            break
+          end
+        end
       elseif Warp then
         local trigger=Warp.onCollision(world.map,game.data.field.warpCarpets,p.cellX,p.cellY,dir)
         if trigger then world:takeWarp(trigger.def) end
@@ -153,43 +168,58 @@ local function drive(opts)
       end
     end
   end
-  T.check(not walk.node and not walk.paused,"route terminates")
+  T.check(not walk.node and not walk.paused and not walk.trip,"route terminates")
   return table.concat(seen,",")
 end
+for _,mode in ipairs({false,true}) do
+  regional=mode
+  if gen==1 then
+    local road,city,gate="ROUTE_8","SAFFRON_CITY","ROUTE_8_GATE"
+    -- The closer half of the doorway at y=9 is only a landing cell.
+    tap(road,10,9,city,37,17)
+    T.eq(drive(),gate..","..road..","..city,"leave LAST_MAP gate before crossing the seam")
+    T.check(p.cellX==37 and p.cellY==17,"retain the tapped city tile after reloading the route")
+    tap(city,37,17,road,10,9)
+    T.eq(drive(),road..","..gate..","..road,"cross the seam before entering the gate")
+    T.check(p.cellX==10 and p.cellY==9,"retain the final route tile")
+    tap(road,10,9,city,37,17)
+    T.eq(drive({guard=true}),gate,"do not retry when a guard walks the player back")
+    tap("ROUTE_11",47,9,"ROUTE_11",59,9)
+    T.eq(drive(),"ROUTE_11_GATE_1F,ROUTE_11","cross a gate entirely on one route")
+    T.check(p.cellX==59 and p.cellY==9,"finish on the opposite side")
+  else
+    local road,city,gate="ROUTE_35","GOLDENROD_CITY","ROUTE_35_GOLDENROD_GATE"
+    tap(road,9,29,city,20,6)
+    T.eq(drive(),gate..","..city,"cross both carpets from Route 35")
+    T.check(world.map.id==city and p.cellX==20 and p.cellY==6,"reach the tapped city tile")
+    tap(city,20,6,road,9,29)
+    T.eq(drive(),gate..","..road,"return through the door in the opposite direction")
+    T.check(world.map.id==road and p.cellX==9 and p.cellY==29,"rebase a negative neighbor offset")
+    tap(road,10,29,city,21,6)
+    T.eq(drive({battle=true,hold=true}),gate..","..city,"a battle on approach retains the gate route")
+    T.check(p.cellX==21 and p.cellY==6,"a battle preserves the final destination")
+    tap(road,9,29,city,20,6)
+    T.eq(drive({rerouted=true}),gate,"an unexpected landing cancels the command")
+    tap(road,9,29,city,0,0)
+    T.eq(drive(),"","an impassable target never starts the gate crossing")
+    T.check(p.cellX==9 and p.cellY==29,"stay put for an unreachable target")
+    tap("ROUTE_31",7,6,"VIOLET_CITY",37,24)
+    T.eq(drive(),"ROUTE_31_VIOLET_GATE,VIOLET_CITY","cross a westbound gate")
+    T.check(p.cellX==37 and p.cellY==24,"preserve the target across a horizontal gate")
+  end
+end
+-- Whole-town destinations exercise the regional graph without a detail tap.
 if gen==1 then
-  local road,city,gate="ROUTE_8","SAFFRON_CITY","ROUTE_8_GATE"
-  -- The closer half of the doorway at y=9 is only a landing cell.
-  tap(road,10,9,city,37,17)
-  T.eq(drive(),gate..","..road..","..city,"leave LAST_MAP gate before crossing the seam")
-  T.check(p.cellX==37 and p.cellY==17,"retain the tapped city tile after reloading the route")
-  tap(city,37,17,road,10,9)
-  T.eq(drive(),road..","..gate..","..road,"cross the seam before entering the gate")
-  T.check(p.cellX==10 and p.cellY==9,"retain the final route tile")
-  tap(road,10,9,city,37,17)
-  T.eq(drive({guard=true}),gate,"do not retry when a guard walks the player back")
-  tap("ROUTE_11",47,9,"ROUTE_11",59,9)
-  T.eq(drive(),"ROUTE_11_GATE_1F,ROUTE_11","cross a gate entirely on one route")
-  T.check(p.cellX==59 and p.cellY==9,"finish on the opposite side")
+  tap("ROUTE_8",10,9,"SAFFRON_CITY")
+  T.eq(drive(),"ROUTE_8_GATE,ROUTE_8,SAFFRON_CITY","town via a split route")
+  tap("ROUTE_8",10,9,"SAFFRON_CITY")
+  T.eq(drive({guard=true}),"ROUTE_8_GATE","a guard also interrupts a town trip")
 else
-  local road,city,gate="ROUTE_35","GOLDENROD_CITY","ROUTE_35_GOLDENROD_GATE"
-  tap(road,9,29,city,20,6)
-  T.eq(drive(),gate..","..city,"cross both carpets from Route 35")
-  T.check(world.map.id==city and p.cellX==20 and p.cellY==6,"reach the tapped city tile")
-  tap(city,20,6,road,9,29)
-  T.eq(drive(),gate..","..road,"return through the door in the opposite direction")
-  T.check(world.map.id==road and p.cellX==9 and p.cellY==29,"rebase a negative neighbor offset")
-  tap(road,10,29,city,21,6)
-  T.eq(drive({battle=true,hold=true}),gate..","..city,"a battle on approach retains the gate route")
-  T.check(p.cellX==21 and p.cellY==6,"a battle preserves the final destination")
-  tap(road,9,29,city,20,6)
-  T.eq(drive({rerouted=true}),gate,"an unexpected landing cancels the command")
-  tap(road,9,29,city,0,0)
-  T.eq(drive(),"","an impassable target never starts the gate crossing")
-  T.check(p.cellX==9 and p.cellY==29,"stay put for an unreachable target")
-  tap("ROUTE_31",7,6,"VIOLET_CITY",37,24)
-  T.eq(drive(),"ROUTE_31_VIOLET_GATE,VIOLET_CITY","cross a westbound gate")
-  T.check(p.cellX==37 and p.cellY==24,"preserve the target across a horizontal gate")
+  tap("ROUTE_35",9,29,"GOLDENROD_CITY")
+  T.eq(drive(),"ROUTE_35_GOLDENROD_GATE,GOLDENROD_CITY","town via a connecting gate")
+  tap("ROUTE_35",9,29,"GOLDENROD_CITY")
+  T.eq(drive({rerouted=true}),"ROUTE_35_GOLDENROD_GATE","check the exact town gate landing")
 end
 T.eq(#run.errors,0,"no error in walk hooks")
 run.release()
-T.finish("Legacy Explorer gates")
+T.finish("Legacy Explorer and Travel gates")

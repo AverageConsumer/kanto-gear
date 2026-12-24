@@ -29,17 +29,18 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     return id
   end
 
+  local function ensureAtlas(data)
+    local maps=compat.isGen2() and data.gen2Maps or data.maps
+    if not maps or not maps[session.mapId] then return false end
+    if not atlas or atlas.maps~=maps then atlas=Journey.index(maps,sectionKey) end
+    return true
+  end
+
   function display.journeyDestination(point)
     local data=session.game and session.game.data
-    if not point or not data or not assist("area_map") then return end
-    local second=compat.isGen2()
-    local maps=second and data.gen2Maps or data.maps
-    if not maps or not maps[session.mapId] then return end
-    if not atlas or atlas.maps~=maps then
-      atlas=Journey.index(maps,sectionKey)
-    end
+    if not point or not data or not assist("area_map") or not ensureAtlas(data) then return end
     local key=point.walkId or point.id
-    if second then key=data.gen2Landmarks.landmarks[point.landmark or key]
+    if compat.isGen2() then key=data.gen2Landmarks.landmarks[point.landmark or key]
     elseif not display.gen3 then key=sectionKey(key) end
     local section=atlas.sections[key]
     if not section then return end
@@ -170,6 +171,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
   end
   function display.beginJourney(dest,gym,selection)
     if not dest or gym and not dest.gym or not gym and dest.here and not dest.point then return end
+    if not ensureAtlas(session.game.data) then return end
     selection=selection or display.journeyDefaults()
     display.endJourney()
     display.closeExplorerControls()
@@ -195,6 +197,11 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     if not t then return end
     local e=t.expected
     if not e or e.to~=payload.mapId or t.hops>=96 then return display.endJourney() end
+    local gate=t.gateWarp
+    if t.armedGate or gate and not field.gateEntered(gate,payload) then return display.endJourney() end
+    local leg=gate and gate.touch
+    t.gateTarget,t.arrival=leg and leg.gateTarget,leg and leg.arrival
+    t.gateWarp,t.gatePath=nil,nil
     reset(t)
     t.via,t.nextVia=t.nextVia,nil
     t.visits[e.key]=(t.visits[e.key] or 0)+1
@@ -205,7 +212,10 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     field.pauseForBattle(true)
     field.startEncounter(payload)
     local t=walk.trip
-    if t then reset(t); t.idle,t.scope,t.expected=0,nil,nil end
+    if t then
+      reset(t)
+      t.idle,t.scope,t.expected,t.armedGate,t.gatePath=0,nil,nil,nil,nil
+    end
   end)
   mod.events:on("battle.ended",function(payload)
     display.cancelEscape()
@@ -232,11 +242,11 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
 
   local function retry(t,reason)
     reset(t)
-    t.expected,t.nextVia=nil,nil
+    t.expected,t.nextVia,t.armedGate=nil,nil,nil
     t.idle=-8
     t.failures=t.failures+1
     if t.failures<3 then return end
-    if t.via then
+    if t.via and not t.gateTarget then
       t.skip[t.via.edge.key]=true
       t.via,t.failures=nil,0
       return
@@ -369,6 +379,10 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
         or display.overlayHidden then return display.endJourney() end
     if session.battle or game.battle or display.gen3 and game.phase~="field" then t.menu=nil;return end
     if session.page~="LOCAL" or not display.explorer.mapFull then return display.endJourney() end
+    if t.gateWarp then
+      if field.gateCancelled(t.gateWarp,game) then display.endJourney() end
+      return
+    end
     if display.gen3 then
       local world=session.game.world
       if not world or not world.map or world.map.id~=session.mapId then display.gen3.syncScreens() end
@@ -398,9 +412,14 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
       return
     end
     if not field.settled(t) then return end
+    if t.gatePath then
+      if not field.onGatePath(t.gatePath,p) then return display.endJourney() end
+      t.gatePath=nil
+      reset(t)
+    end
     t.scope=nil
     if t.target.id==session.mapId and not t.target.gym and not t.target.point then return display.endJourney("ARRIVED") end
-    if transport.fly(t,atlas) then return end
+    if not t.gateTarget and transport.fly(t,atlas) then return end
     if display.caveMask() then
       local api=display.gen3Field or mod.world
       if t.used=="FLASH" or not api or not api.useFieldAction or not api:useFieldAction("flash") then
@@ -448,7 +467,8 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
         mod.input:tap(game,"a")
         return
       end
-      t.expected,t.nextVia=g.edge,g.via
+      if g.through and not field.transitionReady(world,g) then return retry(t) end
+      field.expectExit(t,g)
       if g.dir then t.token=mod.input:press(game,g.dir) end
       return
     end
@@ -459,7 +479,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
       return
     end
     field.repel(world,step)
-    if not step.next and g.edge and g.edge.warp then t.expected,t.nextVia=g.edge,g.via end
+    if not step.next and g.edge and g.edge.warp then field.expectExit(t,g) end
     t.token=mod.input:press(game,step.dir)
   end
 end

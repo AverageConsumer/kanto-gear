@@ -204,14 +204,7 @@ return function(Journey, compat, display, session, THEME)
     return compat.isGen2() and data.gen2Maps or data.maps
   end
 
-  local function isGate(def)
-    if not def then return false end
-    if display.gen3 then return def.mapType==8 end
-    if compat.isGen2() then return def.environment=="GATE" end
-    return def.tileset=="GATE" or def.tileset=="FOREST_GATE"
-  end
-
-  local function gateGoal(goals,world,width,row,landing,nextTouch)
+  local function doorway(world,row)
     local dir,door=move.transition(world,row.x,row.y)
     -- Some double doors have two landing cells but only one usable
     -- entrance. Check the live collision rules before routing to either.
@@ -220,13 +213,27 @@ return function(Journey, compat, display, session, THEME)
     elseif not compat.isGen2() and not dir and not world.map:isWarpTileCell(row.x,row.y) then
       return
     end
-    local x,y=row.x,row.y+(door and 1 or 0)
+    return row.x,row.y+(door and 1 or 0),dir,door
+  end
+
+  -- A local tap and an atlas leg both become the same pair of door
+  -- commands. Keep the final point in its own coordinate system.
+  local function crossing(gate,id,exit,target)
+    local scale=display.gen3 and 1 or 2
+    target.arrival=exit.destWarp
+    return {overview={mapId=id,width=gate.width*scale,height=gate.height*scale},
+      x=exit.x,y=exit.y,gateTarget=target}
+  end
+
+  local function gateGoal(goals,world,width,row,landing,nextLeg)
+    local x,y,dir,door=doorway(world,row)
+    if not x then return end
     goals[y*width+x]={x=x,y=y,cost=0,warp=not door,dir=dir,door=door,
-      through=nextTouch,landing=landing}
+      edge=Journey.edge(session.mapId,nextLeg.overview.mapId,nil,row),through=nextLeg,landing=landing}
     goals.minimum=0
   end
 
-  local function gateExits(world,target)
+  local function gateExits(world,width,target)
     local maps=gateMaps()
     local def=maps[session.mapId]
     local goals={left=0,top=0}
@@ -234,35 +241,28 @@ return function(Journey, compat, display, session, THEME)
     local landing=maps[dest].warps[target.arrival]
     for _,row in ipairs(def.warps or {}) do
       if row.destWarp==target.arrival and (row.destMap==dest or row.destMap=="LAST_MAP") then
-        gateGoal(goals,world,world.map.widthCells or def.width,row,landing,target)
+        gateGoal(goals,world,width,row,landing,target)
       end
     end
     return goals
   end
 
-  local function gateEntries(world,touch,remote,reachable)
+  local function gateEntries(world,o,edge,remote,reachable)
     local maps=gateMaps()
-    local edge,o=touch.edge,touch.overview
     local id=remote and edge.id or session.mapId
     local source=maps and maps[id]
     local goals={left=0,top=0}
     if not source or not source.warps then return goals end
-    if display.gen3 and source.mapType~=1 and source.mapType~=2 and source.mapType~=3 then return goals end
-    local checked={}
+    local checked,connects={},false
     for _,row in ipairs(source.warps) do
-      local gate=maps[row.destMap]
-      local entry=isGate(gate) and gate.warps and gate.warps[row.destWarp]
-      if entry then
+      local gate=Journey.gate(maps,id,row)
+      if gate then
         for _,exit in ipairs(gate.warps) do
-          local dest=exit.destMap=="LAST_MAP" and id or exit.destMap
+          local arrival,dest=Journey.gateExit(maps,id,row,exit)
           local localExit=dest==session.mapId
           local nextMap=edge and dest==edge.id
-          local outside=(localExit and not remote or nextMap) and maps[dest]
-          local arrival=outside and outside.warps and outside.warps[exit.destWarp]
-          -- Two halves of one door never constitute a passage. Require
-          -- the outdoor endpoint to point back to this same building.
-          if arrival and arrival.destMap==row.destMap and (dest~=id or
-              math.abs(arrival.x-row.x)+math.abs(arrival.y-row.y)>1) then
+          if arrival and (localExit and not remote or nextMap) then
+            if nextMap then connects=true end
             local x=arrival.x+(nextMap and edge.x or 0)
             local y=arrival.y+(nextMap and edge.y or 0)
             if checked[arrival]==nil then checked[arrival]=reachable(x,y,nextMap) or false end
@@ -278,14 +278,11 @@ return function(Journey, compat, display, session, THEME)
                   end
                 end
               else
-                local scale=display.gen3 and 1 or 2
                 local target={overview={mapId=dest,width=nextMap and edge.w or o.width,
-                  height=nextMap and edge.h or o.height},arrival=exit.destWarp,
+                  height=nextMap and edge.h or o.height},
                   x=goal.x-(nextMap and edge.x or 0),y=goal.y-(nextMap and edge.y or 0)}
                 if localExit and edge then target.rejoin=edge.id end
-                gateGoal(goals,world,o.width,row,entry,{
-                  overview={mapId=row.destMap,width=gate.width*scale,height=gate.height*scale},
-                  x=exit.x,y=exit.y,gateTarget=target})
+                gateGoal(goals,world,o.width,row,Journey.landing(maps,row),crossing(gate,row.destMap,exit,target))
               end
               break
             end
@@ -293,7 +290,7 @@ return function(Journey, compat, display, session, THEME)
         end
       end
     end
-    return goals
+    return goals,connects
   end
 
   local function destinations(atlas,t,world,p,id,w,h,water)
@@ -315,20 +312,42 @@ return function(Journey, compat, display, session, THEME)
       return f and f(x,y)
     end
     local function warp(row)
-      local dir,door=move.transition(world,row.x,row.y)
-      return row.x,row.y+(door and 1 or 0),dir,door
+      return doorway(world,row)
     end
     return Journey.goals(atlas,id,t.target,w,h,t.skip,t.visits,landing,warp,t.via),o
   end
 
-  return function(atlas,t,world,p,yieldWork)
+  -- A detail-map cell uses exactly the same coordinate space and terrain
+  -- search as a precise Explorer tap once it is in the loaded neighborhood.
+  local function nearby(t,id,w,h,p)
+    if t.gateTarget or t.via then return end
+    local dest=t.target
+    local point=dest.point
+    if not point or point.kind~="cell" then return end
+    local o={mapId=id,width=w,height=h,drawTerrain=true}
+    local r={overview=o,sx=p.cellX,sy=p.cellY,x=point.x,y=point.y,arrival=t.arrival}
+    if dest.id==id then return r end
+    display.connections.refresh(o)
+    for _,edge in ipairs(o.neighbors or {}) do
+      if edge.id==dest.id then
+        r.edge,r.x,r.y=edge,point.x+edge.x,point.y+edge.y
+        return r
+      end
+    end
+  end
+
+  local function plan(atlas,t,world,p,yieldWork,regional)
     local id=session.mapId
     local w,h,step,water,hop=(display.gen3 and gen3 or legacy)(world,p,id)
-    local touch=t.touch
+    local touch=t.touch or not regional and nearby(t,id,w,h,p)
     local goals,o,reason
     local localStep=step
     local sx,sy=p.cellX,p.cellY
-    if touch then
+    local request=touch or t
+    if request.gateTarget then
+      goals=gateExits(world,w,request.gateTarget)
+      o={mapId=id,width=w,height=h}
+    elseif touch then
       o,sx,sy=touch.overview,touch.sx,touch.sy
       local edge=touch.edge
       if edge then
@@ -356,16 +375,14 @@ return function(Journey, compat, display, session, THEME)
               level=C.elevationOn(edge.def,x-edge.x,y-edge.y)
             end
             -- Budget Cut and Rock Smash like local actions. Once across,
-            -- Explorer replans on the live map before it can issue input.
+            -- replan on the live map before issuing input.
             local ok,z,action=cross(fx,fy,x,y,dir,level,afloat or board)
             return ok,z,ok and board and "SURF" or action
           end
           return localStep(fx,fy,x,y,dir,level)
         end
       end
-      if touch.gateTarget then
-        goals=gateExits(world,touch.gateTarget)
-      elseif touch.read then
+      if touch.read then
         goals=display.travelTargets.goals(touch.read,o)
         w,h=o.width,o.height
         goals.left,goals.top=0,0
@@ -417,20 +434,24 @@ return function(Journey, compat, display, session, THEME)
       end
     end
     local node,goal=search()
-    if not node and touch and not touch.visible and not o.cave and not touch.arrival
-        and not touch.gateTarget and not touch.goals and not touch.read and not touch.person then
+    local connects
+    local localTarget=touch and not touch.goals and not touch.read and not touch.person
+        or not touch and t.target.id==id
+    if not node and localTarget and goals.minimum and not request.visible and not o.cave
+        and not request.arrival and not request.gateTarget then
       local function landing(x,y,neighbor)
         local level
         if display.gen3 then
-          local C,e=display.gen3Field.Collision,touch.edge
+          local C,e=display.gen3Field.Collision,request.edge
           level=neighbor and C.elevationOn(e.def,x-e.x,y-e.y) or C.elevationAt(x,y)
         end
         local _,reachable=Journey.search(w,h,x,y,level,goals,enter,yieldWork,hop)
         return reachable
       end
-      local entrances=gateEntries(world,touch,false,landing)
-      if not entrances.minimum and touch.edge then
-        local approaches=gateEntries(world,touch,true,landing)
+      local entrances
+      entrances,connects=gateEntries(world,o,request.edge,false,landing)
+      if not entrances.minimum and request.edge then
+        local approaches=gateEntries(world,o,request.edge,true,landing)
         if #approaches>0 then
           local approach={left=goals.left,top=goals.top,minimum=0}
           for _,a in ipairs(approaches) do
@@ -457,11 +478,36 @@ return function(Journey, compat, display, session, THEME)
       end
     end
     diagnose=false
-    if goal and goal.via and not t.via and not touch and not display.gen3 and not compat.isGen2()
+    if goal and goal.via and not goal.via.next and not t.via then
+      local row,exit=goal.edge.warp,goal.via.edge.warp
+      local gate=Journey.gate(atlas.maps,id,row)
+      local arrival,dest=Journey.gateExit(atlas.maps,id,row,exit)
+      if gate and arrival and dest==goal.via.edge.to then
+        goal.landing=Journey.landing(atlas.maps,row)
+        goal.through=crossing(gate,row.destMap,exit,{overview={mapId=dest}})
+      end
+    end
+    if goal and goal.via and not goal.through and not t.via and not touch and not display.gen3 and not compat.isGen2()
         and session.game.data.tilesets and atlas.maps[goal.edge.to].tileset then
       local entry=goal.edge
       goal.via,reason=passageRoute(atlas,entry,t.skip,yieldWork,allowed,world)
       if not goal.via then return nil,nil,reason end
+    end
+    if touch and not t.touch and touch.edge then
+      if not node then
+        -- A distant connection (e.g. a cave) can still bypass a split
+        -- road. Never propose a gate whose far side just failed the search.
+        if connects then return end
+        return plan(atlas,t,world,p,yieldWork,true)
+      elseif not goal.through then
+        -- Travel owns the final point. Commit only up to the boundary,
+        -- then resolve the rest against the live field after map.entered.
+        local edge,n=touch.edge,node
+        while n.next and not move.inside(edge,n.next.x,n.next.y) do n=n.next end
+        if not n.next or n.next.dir~=edge.dir then return end
+        goal={x=n.x,y=n.y,dir=edge.dir,edge=Journey.edge(id,edge.id,edge.dir)}
+        n.next=nil
+      end
     end
     if goal then goal.overview=o end
     local function recheck(fx,fy,x,y,dir,level,g)
@@ -478,4 +524,5 @@ return function(Journey, compat, display, session, THEME)
     end
     return node,goal,nil,recheck
   end
+  return plan
 end

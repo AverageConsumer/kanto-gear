@@ -7,13 +7,51 @@ local function validWarp(w,maps)
   return w.x and w.y and maps[w.destMap] and w.destWarp~=-1 and w.destWarp~=255
 end
 
+function Journey.edge(id,dest,dir,w)
+  return {to=dest,from=id,dir=dir,warp=w,key=id.."/"..dest.."/"..(dir or w.x..","..w.y)}
+end
+
+-- All host map tables use one-based destination indices, including GBA.
+-- LAST_MAP means the outdoor side we actually entered from.
+function Journey.landing(maps,row,origin)
+  local id=row.destMap=="LAST_MAP" and origin or row.destMap
+  local def=maps[id]
+  return def and def.warps and def.warps[row.destWarp],id
+end
+
+local function outside(def)
+  -- The GBA compatibility layer can label even interiors as TOWN.
+  if def.mapType then return def.mapType==1 or def.mapType==2 or def.mapType==3 end
+  return def.environment=="TOWN" or def.environment=="ROUTE" or def.tileset=="OVERWORLD"
+end
+
+function Journey.gate(maps,from,row)
+  local source,gate=maps[from],maps[row.destMap]
+  if not gate or not gate.warps then return end
+  if gate.mapType then
+    if gate.mapType~=8 or not source or not outside(source) then return end
+  elseif gate.environment~="GATE" and gate.tileset~="GATE" and gate.tileset~="FOREST_GATE" then return end
+  if gate.warps[row.destWarp] then return gate end
+end
+
+-- Both ends must lead back to the same building. Two halves of a
+-- double door are one entrance, never a shortcut through a house.
+function Journey.gateExit(maps,from,row,exit,exitMap)
+  local arrival,dest=Journey.landing(maps,exit,from)
+  if arrival and maps[dest].mapType and not outside(maps[dest]) then return end
+  if arrival and arrival.destMap==(exitMap or row.destMap) and (dest~=from or
+      math.abs(arrival.x-row.x)+math.abs(arrival.y-row.y)>1) then
+    return arrival,dest
+  end
+end
+
 function Journey.index(maps, section)
   local atlas = {maps=maps, exits={}, incoming={}, sections={}, gyms={}}
   -- Gen 1 remembers the last outdoor map. Resolve a return only if
   -- exactly one outdoor warp at that index points back to this interior.
   local returns={}
   for id,def in pairs(maps) do
-    if def.tileset=="OVERWORLD" then
+    if not def.mapType and def.tileset=="OVERWORLD" then
       for i,w in ipairs(def.warps or {}) do
         if w.destMap then
           local key=w.destMap.."/"..i
@@ -28,7 +66,7 @@ function Journey.index(maps, section)
     local links = {}
     local function add(dest,dir,w)
       if not dest or not maps[dest] or dest==id then return end
-      local e = {to=dest, from=id, dir=dir, warp=w, key=id.."/"..dest.."/"..(dir or w.x..","..w.y)}
+      local e = Journey.edge(id,dest,dir,w)
       links[#links+1] = e
       local r = atlas.incoming[dest] or {}
       atlas.incoming[dest],r[#r+1] = r,e
@@ -38,8 +76,7 @@ function Journey.index(maps, section)
       dir = compass[dir] or compass[key]
       if dir then add(type(c)=="table" and (c.mapId or c.map) or c,dir) end
     end
-    local outdoor = #links>0 or def.environment=="TOWN" or def.environment=="ROUTE"
-      or def.tileset=="OVERWORLD" or def.mapType==1 or def.mapType==2 or def.mapType==3
+    local outdoor = outside(def) or not def.mapType and #links>0
     atlas.outdoor[id]=outdoor
     for _,w in ipairs(def.warps or {}) do
       if w.destMap=="LAST_MAP" and w.destWarp and w.x and w.y then
@@ -171,11 +208,8 @@ function Journey.passage(atlas,first,skip,reachable)
     for _,e in ipairs(atlas.exits[item.edge.to] or {}) do
       if e.warp and not skip[e.key] and (not reachable or exits[e.warp]) then
         if e.to==origin then
-          local def=atlas.maps[origin]
-          local idx=e.warp.destWarp
-          local back=idx and def.warps[idx+(def.mapType and 1 or 0)]
-          if back and back.destMap==e.from and back.x and back.y
-              and math.abs(first.warp.x-back.x)+math.abs(first.warp.y-back.y)>2 then
+          -- A multi-floor passage can return through another interior.
+          if Journey.gateExit(atlas.maps,origin,first.warp,e.warp,e.from) then
             local tail={edge=e}
             while item.parent do
               tail={edge=item.edge,next=tail}
@@ -221,6 +255,16 @@ function Journey.goals(atlas,id,target,w,h,skip,visits,landing,warp,via)
         elseif dist[id] and count==0 and (not cost or cost>dist[id]+2) then
           tail=Journey.passage(atlas,e,skip)
           if tail then cost=dist[id]+2 end
+        elseif cost and e.to~=target.id and Journey.gate(atlas.maps,id,e.warp) then
+          -- Bind the far door for a gate between different outdoor maps
+          -- just as we do for a split road. Do not bind a destination inside.
+          for _,out in ipairs(atlas.exits[e.to]) do
+            if out.warp and not skip[out.key] and dist[out.to] and dist[out.to]+1==dist[e.to]
+                and Journey.gateExit(atlas.maps,id,e.warp,out.warp) then
+              tail={edge=out}
+              break
+            end
+          end
         end
         if cost then
           local x,y,dir,door=warp(e.warp)

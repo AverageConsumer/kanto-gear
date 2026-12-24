@@ -45,34 +45,72 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
     a.Hud.update(game,1/60)
     a.syncScreens()
   end
-  local function travel(id,x,y,tx,ty,gate)
+  local function drive(regional)
+    local w=display.walk
+    for i=1,900 do
+      now=now+1/60
+      if regional then display.stepJourney(game) else display.stepWalk(game) end
+      game.input:step()
+      updateField()
+      if not w.node and not w.paused and not w.trip then break end
+    end
+    T.check(not w.node and not w.paused and not w.trip,"gate route terminates")
+  end
+  local function travel(regional,id,x,y,tx,ty,gate)
+    seen={}
     place(id,x,y)
     local l=maps[id].midLayout
     local o={mapId=id,width=l.trueWidth or l.width,height=l.trueHeight or l.height,drawTerrain=true}
     display.connections.refresh(o)
     local model={mapFull=true,overview=o,precise=true,
       walkLayout={left=0,top=0,tileSize=8,innerX=0,innerY=0,innerW=1024,innerH=1024}}
-    local w=display.walk
-    display.walkTo(model,4+tx*8,4+ty*8)
-    for i=1,900 do
-      now=now+1/60
-      display.stepWalk(game)
-      game.input:step()
-      updateField()
-      if not w.node and not w.paused then break end
+    if regional then
+      local opts=display.journeyDefaults()
+      opts.mode=display.explorerControls().mode
+      display.beginJourney({id=id,name=id,point={kind="cell",x=tx,y=ty}},false,opts)
+    else
+      display.walkTo(model,4+tx*8,4+ty*8)
     end
-    T.check(not w.node and not w.paused,"gate route terminates")
+    drive(regional)
     T.eq(table.concat(seen,","),gate..","..id,"enter the gate once and exit onto the original route")
     T.check(session.mapId==id and p.cellX==tx and p.cellY==ty,"reach the tapped tile")
   end
+  local id="FR_ROUTE_11"
   if a.hoenn then
-    -- The cycling road script controls the avatar briefly inside the gate.
-    local id=assert(({ruby="RU",sapphire="SA",emerald="EM"})[os.getenv("POKEPORT_VERSION")]).."_ROUTE110"
+    id=assert(({ruby="RU",sapphire="SA",emerald="EM"})[os.getenv("POKEPORT_VERSION")]).."_ROUTE110"
     display.gen3Field.Bag.add(a.session.bag,"MACH_BIKE",1)
     display.explorerControls().mode="bike"
-    travel(id,18,17,15,17,id.."_SEASIDE_CYCLING_ROAD_NORTH_ENTRANCE")
-  else
-    travel("FR_ROUTE_11",55,10,68,10,"FR_ROUTE_11_EAST_ENTRANCE_1F")
+  end
+  for _,regional in ipairs({false,true}) do
+    if a.hoenn then
+      -- The cycling road script controls the avatar briefly inside the gate.
+      travel(regional,id,18,17,15,17,id.."_SEASIDE_CYCLING_ROAD_NORTH_ENTRANCE")
+    else
+      travel(regional,id,55,10,68,10,id.."_EAST_ENTRANCE_1F")
+    end
+  end
+  -- The regional graph must resolve the same two doors even before a
+  -- destination is close enough for a local terrain search.
+  local Journey=dofile(path.."/features/journey.lua")
+  local atlas=display.travelAtlas()
+  local checked=0
+  for _,edge in ipairs(atlas.exits[id]) do
+    if edge.warp and edge.to==seen[1] then
+      local via=Journey.passage(atlas,edge,{})
+      local back=via and maps[id].warps[via.edge.warp.destWarp]
+      T.check(back and back.destMap==edge.to and back.x~=edge.warp.x,"return through the opposite GBA door")
+      checked=checked+1
+    end
+  end
+  T.eq(checked,2,"both sides of the gate are in the regional graph")
+  if not a.hoenn then
+    seen={}
+    place(id,55,10)
+    display.beginJourney({id="FR_ROUTE_12",name="Route 12"})
+    drive(true)
+    T.eq(table.concat(seen,","),"FR_ROUTE_11_EAST_ENTRANCE_1F,FR_ROUTE_11,FR_ROUTE_12",
+      "traverse the gate before crossing into the next route")
+    T.eq(session.mapId,"FR_ROUTE_12","arrive on Route 12")
   end
 end
 dofile(path.."/tests/gen3_fixture.lua")
