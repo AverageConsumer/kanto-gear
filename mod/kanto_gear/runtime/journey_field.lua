@@ -195,55 +195,105 @@ return function(Journey, compat, display, session, THEME)
     return Journey.passage(atlas,first,skip,reachable)
   end
 
-  -- Some Gen 2 neighbors share scenery but their only crossing is a
-  -- separate gate map. Consider just the two doors of that passage,
-  -- never an arbitrary interior or a detour around the region.
-  local function gateGoals(world,o,arrivals)
+  -- A gate can cross a map boundary (Johto and Kanto remakes), or
+  -- connect two separated parts of a single route (including LAST_MAP).
+  -- Keep only the next two doorways and the final tapped tile. Never
+  -- retain the rendered neighbor across a load or bind speculative maps.
+  local function gateMaps()
+    local data=session.game.data
+    return compat.isGen2() and data.gen2Maps or data.maps
+  end
+
+  local function isGate(def)
+    if not def then return false end
+    if display.gen3 then return def.mapType==8 end
+    if compat.isGen2() then return def.environment=="GATE" end
+    return def.tileset=="GATE" or def.tileset=="FOREST_GATE"
+  end
+
+  local function gateGoal(goals,world,width,row,landing,nextTouch)
+    local dir,door=move.transition(world,row.x,row.y)
+    -- Some double doors have two landing cells but only one usable
+    -- entrance. Check the live collision rules before routing to either.
+    if display.gen3 then
+      if not display.gen3Field.Collision.warpAt(row.x,row.y) then return end
+    elseif not compat.isGen2() and not dir and not world.map:isWarpTileCell(row.x,row.y) then
+      return
+    end
+    local x,y=row.x,row.y+(door and 1 or 0)
+    goals[y*width+x]={x=x,y=y,cost=0,warp=not door,dir=dir,door=door,
+      through=nextTouch,landing=landing}
+    goals.minimum=0
+  end
+
+  local function gateExits(world,target)
+    local maps=gateMaps()
+    local def=maps[session.mapId]
     local goals={left=0,top=0}
-    for _,row in ipairs(world.map.def.warps or {}) do
-      local nextTouch=arrivals[row.destMap]
-      local dest=nextTouch and session.game.data.gen2Maps[row.destMap]
-      local landing=dest and dest.warps and dest.warps[row.destWarp]
-      if landing and (not nextTouch.arrival or nextTouch.arrival==row.destWarp) then
-        local x,y=row.x,row.y
-        goals[y*o.width+x]={x=x,y=y,cost=0,warp=true,dir=move.transition(world,x,y),
-          through=nextTouch,landing=landing}
-        goals.minimum=0
+    local dest=target.overview.mapId
+    local landing=maps[dest].warps[target.arrival]
+    for _,row in ipairs(def.warps or {}) do
+      if row.destWarp==target.arrival and (row.destMap==dest or row.destMap=="LAST_MAP") then
+        gateGoal(goals,world,world.map.widthCells or def.width,row,landing,target)
       end
     end
     return goals
   end
 
-  local function gateEntries(world,touch,landing)
-    local maps=session.game.data.gen2Maps
-    local edge=touch.edge
-    local entries,checked={},{}
-    local dest=maps and maps[edge.id]
-    if not dest or not dest.warps then return {} end
-    for _,row in ipairs(world.map.def.warps or {}) do
-      local gate=maps and maps[row.destMap]
-      if gate and gate.environment=="GATE" and not entries[row.destMap] then
-        for _,exit in ipairs(gate.warps or {}) do
-          local arrival=exit.destMap==edge.id and dest.warps[exit.destWarp]
-          if arrival then
-            -- Reject unreachable taps before moving. Keep only local
-            -- coordinates, since the current neighbor view expires on warp.
-            local key=exit.destWarp
-            if checked[key]==nil then checked[key]=landing(arrival.x+edge.x,arrival.y+edge.y) or false end
-            local goal=checked[key]
+  local function gateEntries(world,touch,remote,reachable)
+    local maps=gateMaps()
+    local edge,o=touch.edge,touch.overview
+    local id=remote and edge.id or session.mapId
+    local source=maps and maps[id]
+    local goals={left=0,top=0}
+    if not source or not source.warps then return goals end
+    if display.gen3 and source.mapType~=1 and source.mapType~=2 and source.mapType~=3 then return goals end
+    local checked={}
+    for _,row in ipairs(source.warps) do
+      local gate=maps[row.destMap]
+      local entry=isGate(gate) and gate.warps and gate.warps[row.destWarp]
+      if entry then
+        for _,exit in ipairs(gate.warps) do
+          local dest=exit.destMap=="LAST_MAP" and id or exit.destMap
+          local localExit=dest==session.mapId
+          local nextMap=edge and dest==edge.id
+          local outside=(localExit and not remote or nextMap) and maps[dest]
+          local arrival=outside and outside.warps and outside.warps[exit.destWarp]
+          -- Two halves of one door never constitute a passage. Require
+          -- the outdoor endpoint to point back to this same building.
+          if arrival and arrival.destMap==row.destMap and (dest~=id or
+              math.abs(arrival.x-row.x)+math.abs(arrival.y-row.y)>1) then
+            local x=arrival.x+(nextMap and edge.x or 0)
+            local y=arrival.y+(nextMap and edge.y or 0)
+            if checked[arrival]==nil then checked[arrival]=reachable(x,y,nextMap) or false end
+            local goal=checked[arrival]
             if goal then
-              local x,y=goal.x-edge.x,goal.y-edge.y
-              entries[row.destMap]={
-                overview={mapId=row.destMap,width=gate.width*2,height=gate.height*2},
-                x=exit.x,y=exit.y,
-                gateTarget={overview={mapId=edge.id,width=edge.w,height=edge.h},arrival=key,x=x,y=y}}
+              if remote then
+                -- Reach the neighbor first. Its live field will select
+                -- the doorway, including any local actors or restrictions.
+                for _,d in ipairs({{1,0},{-1,0},{0,1},{0,-1}}) do
+                  local ax,ay=edge.x+row.x+d[1],edge.y+row.y+d[2]
+                  if move.inside(edge,ax,ay) then
+                    goals[#goals+1]={x=ax,y=ay,target=goal}
+                  end
+                end
+              else
+                local scale=display.gen3 and 1 or 2
+                local target={overview={mapId=dest,width=nextMap and edge.w or o.width,
+                  height=nextMap and edge.h or o.height},arrival=exit.destWarp,
+                  x=goal.x-(nextMap and edge.x or 0),y=goal.y-(nextMap and edge.y or 0)}
+                if localExit and edge then target.rejoin=edge.id end
+                gateGoal(goals,world,o.width,row,entry,{
+                  overview={mapId=row.destMap,width=gate.width*scale,height=gate.height*scale},
+                  x=exit.x,y=exit.y,gateTarget=target})
+              end
               break
             end
           end
         end
       end
     end
-    return gateGoals(world,touch.overview,entries)
+    return goals
   end
 
   local function destinations(atlas,t,world,p,id,w,h,water)
@@ -314,7 +364,7 @@ return function(Journey, compat, display, session, THEME)
         end
       end
       if touch.gateTarget then
-        goals=gateGoals(world,o,{[touch.gateTarget.overview.mapId]=touch.gateTarget})
+        goals=gateExits(world,touch.gateTarget)
       elseif touch.read then
         goals=display.travelTargets.goals(touch.read,o)
         w,h=o.width,o.height
@@ -367,12 +417,29 @@ return function(Journey, compat, display, session, THEME)
       end
     end
     local node,goal=search()
-    if not node and touch and touch.edge and compat.isGen2() and not touch.visible
-        and not touch.goals and not touch.read and world.map.def then
-      local entrances=gateEntries(world,touch,function(x,y)
-        local _,reachable=Journey.search(w,h,x,y,nil,goals,enter,yieldWork)
+    if not node and touch and not touch.visible and not o.cave and not touch.arrival
+        and not touch.gateTarget and not touch.goals and not touch.read and not touch.person then
+      local function landing(x,y,neighbor)
+        local level
+        if display.gen3 then
+          local C,e=display.gen3Field.Collision,touch.edge
+          level=neighbor and C.elevationOn(e.def,x-e.x,y-e.y) or C.elevationAt(x,y)
+        end
+        local _,reachable=Journey.search(w,h,x,y,level,goals,enter,yieldWork,hop)
         return reachable
-      end)
+      end
+      local entrances=gateEntries(world,touch,false,landing)
+      if not entrances.minimum and touch.edge then
+        local approaches=gateEntries(world,touch,true,landing)
+        if #approaches>0 then
+          local approach={left=goals.left,top=goals.top,minimum=0}
+          for _,a in ipairs(approaches) do
+            approach[(a.y-goals.top)*w+a.x-goals.left]={x=a.target.x,y=a.target.y,cost=0}
+          end
+          goals=approach
+          node,goal=search()
+        end
+      end
       if entrances.minimum then
         step=localStep
         goals,w,h=entrances,o.width,o.height

@@ -182,7 +182,7 @@ return function(assist, compat, display, mod, screenState, session)
       route.job,route.reason,route.enter=nil,reason,enter
       if node then
         route.node,route.x,route.y,route.dir=node,goal.x,goal.y,goal.dir
-        route.through,route.gateLanding=goal.through,goal.landing
+        route.through,route.gateLanding,route.door=goal.through,goal.landing,goal.door
         route.count=steps(node)
       end
       session.dirty=true
@@ -243,7 +243,7 @@ return function(assist, compat, display, mod, screenState, session)
     state.through,state.gateLanding,state.gateArmed=route.through,route.gateLanding,nil
     if route.through then
       state.edge=nil
-      state.finish=route.dir and {x=route.x,y=route.y,dir=route.dir} or nil
+      state.finish=route.dir and {x=route.x,y=route.y-(route.door and 1 or 0),dir=route.dir,door=route.door} or nil
     end
     state.request=route.touch
     state.node,state.enter,state.wait=node,route.enter,0
@@ -439,7 +439,7 @@ return function(assist, compat, display, mod, screenState, session)
     -- Keep the actual target rather than the doorway. The next search
     -- must start from the player's new position after an interruption.
     return {x=request.x,y=request.y,overview=request.overview,edge=request.edge,
-      nearby=request.nearby,gateTarget=request.gateTarget}
+      nearby=request.nearby,gateTarget=request.gateTarget,arrival=request.arrival}
   end
 
   -- The field can lock for a trainer approach or a wild encounter wipe
@@ -459,8 +459,12 @@ return function(assist, compat, display, mod, screenState, session)
       touch={x=state.tx,y=state.ty,edge=state.edge,visible=request.visible,
         overview=landing and {width=landing.w,height=landing.h} or request.overview,
         goals=request.goals,person=request.person,read=request.read}}
-    if state.through or request.gateTarget then
+    if state.through or request.gateTarget or request.arrival and not landing then
       saved.finish,saved.touch=nil,gateRequest(request)
+      if request.gateTarget and not started then
+        field.advance(state,state.player)
+        saved.gatePath=state.node
+      end
     end
     display.stopWalk()
     state.paused=saved
@@ -488,15 +492,33 @@ return function(assist, compat, display, mod, screenState, session)
     if mode~="active" or display.gen3 and display.gen3.Choice.active then saved.idle=0; return end
     if field.steering(game) then return display.stopWalk() end
     local world,p=available(game,true)
-    if p and p.moving and saved.arriving then saved.idle=0; return end
+    if p and p.moving and (saved.arriving or saved.gatePath) then saved.idle=0; return end
     if p and p.moving then return display.stopWalk() end
     if not p or not idle(world) or session.touchDown then saved.idle=0; return end
     if saved.phase=="pending" then
-      if not saved.text then return display.stopWalk() end
+      -- A gate's eligibility script can finish silently. A guard who
+      -- moves the player back must not trigger an automatic retry.
+      if saved.gatePath then
+        local n=saved.gatePath
+        while n and (p.cellX~=n.x or p.cellY~=n.y) do n=n.next end
+        if not n then return display.stopWalk() end
+      elseif not saved.text then return display.stopWalk() end
       saved.phase="return"
     end
     if saved.phase~="return" or not field.settled(saved) then return end
     local touch,finish=saved.touch,saved.finish
+    if touch.rejoin then
+      -- Gen 1 gates often exit on the original route just before the
+      -- connection. Rebuild the neighbor view after the warp.
+      local o=touch.overview
+      o.drawTerrain=true
+      Connections.refresh(o)
+      for _,n in ipairs(o.neighbors or {}) do
+        if n.id==touch.rejoin and Walk.inside(n,touch.x,touch.y) then touch.edge=n end
+      end
+      if not touch.edge then display.stopWalk();return field.blocked() end
+      touch.rejoin=nil
+    end
     if finish and finish.person then
       local person=Targets.current(world,finish.person)
       if not person then return display.stopWalk() end
@@ -597,7 +619,7 @@ return function(assist, compat, display, mod, screenState, session)
       runButton(game,false)
       local size=state.landing
       state.landing=nil
-      node=accept(search(world,p,{overview={width=size.w,height=size.h},x=state.tx,y=state.ty}))
+      node=accept(search(world,p,{overview={mapId=session.mapId,width=size.w,height=size.h},x=state.tx,y=state.ty}))
       if not node then return end
     end
     local finish = state.finish
@@ -657,7 +679,7 @@ return function(assist, compat, display, mod, screenState, session)
       runButton(game,false)
       state.replans=state.replans+1
       state.node={x=p.cellX,y=p.cellY}
-      local request=state.through and gateRequest(state.request) or
+      local request=(state.through or state.request.arrival) and gateRequest(state.request) or
         {overview=state.request.overview,x=state.tx,y=state.ty,edge=state.edge,visible=state.request.visible}
       state.through,state.gateArmed,state.finish=nil,nil,nil
       accept(search(world,p,request))
@@ -704,6 +726,8 @@ return function(assist, compat, display, mod, screenState, session)
   mod.events:on("screen.pushed",function(payload)
     local top=payload and payload.state
     if state.paused and state.paused.phase=="battle" then return end
+    if top and state.paused and state.paused.phase=="gate" and not display.gen3 and not compat.isGen2()
+        and getmetatable(top)==require("src.render.Transition") then return end
     if top and (state.node or state.paused) then
       if compat.isBattleScreen(top) then return field.pauseForBattle(true) end
       -- Gen 1 emits battle.ended before pushing its return fade.
@@ -727,14 +751,18 @@ return function(assist, compat, display, mod, screenState, session)
     display.stopWalk()
   end)
 
-  -- Gen 2 announces the resolved warp before fading out. A change to
+  -- The host announces the resolved warp before fading out. A change to
   -- either endpoint cancels the command, just like an unrelated warp.
   mod.events:on("player.warped",function(payload)
     local nextTouch,landing=state.through,state.gateLanding
     local warp=payload and payload.warp
     if not nextTouch or not state.gateArmed or not landing or not warp or payload.fromMap~=state.mapId
         or payload.toMap~=nextTouch.overview.mapId or payload.x~=landing.x or payload.y~=landing.y
-        or warp.x~=state.tx or warp.y~=state.ty then return display.stopWalk() end
+        or not display.gen3 and (warp.x~=state.tx or warp.y~=state.ty) then return display.stopWalk() end
+    -- Gen 3 reports destination coordinates in warp too, not the source.
+    if display.gen3 and (warp.map~=payload.toMap or warp.x~=landing.x or warp.y~=landing.y) then
+      return display.stopWalk()
+    end
     local saved={game=state.game,mapId=state.mapId,run=state.holdRun,phase="gate",
       arriving=true,wait=0,touch=nextTouch}
     display.stopWalk()

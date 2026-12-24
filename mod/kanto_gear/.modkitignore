@@ -37,7 +37,6 @@ tests/gen1_gifts_test.lua
 tests/gen1_passage_test.lua
 tests/gen1_rewards_test.lua
 tests/gen2_compat_test.lua
-tests/gen2_gate_test.lua
 tests/gen2_gifts_test.lua
 tests/gen2_pokegear_app_test.lua
 tests/gen2_rewards_test.lua
@@ -55,6 +54,7 @@ tests/gen3_encounters_test.lua
 tests/gen3_field_test.lua
 tests/gen3_fixture.lua
 tests/gen3_full_battle_test.lua
+tests/gen3_gate_test.lua
 tests/gen3_gifts_test.lua
 tests/gen3_inventory_projection_test.lua
 tests/gen3_level_up_test.lua
@@ -90,6 +90,7 @@ tests/i18n_test.lua
 tests/image_filter_test.lua
 tests/item_page_cases.lua
 tests/legacy_bag_test.lua
+tests/legacy_gate_test.lua
 tests/legacy_party_test.lua
 tests/legacy_pc_runtime_test.lua
 tests/legacy_save_test.lua
