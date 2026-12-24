@@ -5,6 +5,19 @@ return function(
   session
 )
   -- Game path [Gen 1/2/3]: terrain comes from Gen 1 tile atlases, Gen 2 native colored canvases or Gen 3 native tilesets; never rebuild the games camera.
+  local Cave = assert(load(mod:read("core/cave.lua"), "@kanto_gear/core/cave.lua"))()
+  local function caveMask()
+    return Cave.active(session.discoveryPolicy, session.game, displayRuntime.gen3) and Cave or nil
+  end
+
+  displayRuntime.caveMask = caveMask
+
+  local function liveMap()
+    if not session.localMap then return nil end
+    session.localMap.cave = caveMask()
+    return session.localMap
+  end
+
   local function loadLocalMap()
     if not assist("area_map") then
       if not Discovery.emptyMap or Discovery.emptyMap.mapId ~= session.mapId then
@@ -30,11 +43,11 @@ return function(
           markers[#markers + 1] = { kind = "warp", x = warp.x, y = warp.y }
         end
         session.localMap = { mapId = session.mapId, width = renderer.width, height = renderer.height,
-          rows = rows, markers = markers, drawTerrain = function(x, y, cellSize)
-            renderer:draw(x, y, cellSize)
+          rows = rows, markers = markers, drawTerrain = function(x, y, cellSize, frame)
+            renderer:draw(x, y, cellSize, frame)
           end }
       end
-      return session.localMap
+      return liveMap()
     end
     if not displayRuntime.nativeMap then
       displayRuntime.nativeMap = assert(load(mod:read("adapters/native_map.lua"),
@@ -45,11 +58,11 @@ return function(
       session.game and session.game.data, compat.isGen2())
     if type(session.localMap) == "table" then
       if detailed then
-        session.localMap.drawTerrain = session.localMap.drawTerrain or function(x, y, size) native:draw(x, y, size) end
+        session.localMap.drawTerrain = session.localMap.drawTerrain or function(x, y, size, frame) native:draw(x, y, size, frame) end
       else session.localMap.drawTerrain = nil end
-      return session.localMap
+      return liveMap()
     end
-    if session.localMap ~= nil then return session.localMap or nil end
+    if session.localMap == false then return nil end
     if not (mod.world and mod.world.mapOverview) then
       session.localMap = false
       return nil
@@ -57,9 +70,9 @@ return function(
     local overview = displayRuntime.perf:call("map_overview", mod.world.mapOverview, mod.world)
     session.localMap = overview and overview.rows and overview or false
     if session.localMap and detailed then
-      session.localMap.drawTerrain = function(x, y, size) native:draw(x, y, size) end
+      session.localMap.drawTerrain = function(x, y, size, frame) native:draw(x, y, size, frame) end
     end
-    return session.localMap or nil
+    return liveMap()
   end
 
   session.loadLocalMapImage = nil
@@ -198,11 +211,16 @@ return function(
     if not model or home and (not state.homeModel or model.page ~= displayRuntime.home.page) then return false end
     local pos = displayRuntime.localMapPosition()
     if not model.overview or not pos or pos.mapId ~= model.overview.mapId then return false end
+    local mask = caveMask()
+    local lightingChanged = model.overview.cave ~= mask
+    model.overview.cave = mask
+    local peopleChanged = not home and displayRuntime.refreshPeople(model,now)
     local key = home and THEME.hgss:homeMotionKey(model, pos)
       or not home and THEME.hgss:explorerMotionKey(model, pos)
     local terrain = model.overview.drawTerrain and displayRuntime.nativeMap
     local revision = terrain and terrain:revision() or ""
-    if not key or (key == state.key and revision == (state.terrainRevision or "")) then return false end
+    if not key or (not lightingChanged and not peopleChanged and key == state.key
+        and revision == (state.terrainRevision or "")) then return false end
     session.dirty = true
     return true
   end
@@ -213,6 +231,8 @@ return function(
     state.only = false
     -- Only a movement-only invalidation may reuse the existing page pixels.
     -- Periodic data updates, input, overlays and transitions still paint fully.
+    local controls=displayRuntime.walk.trip or displayRuntime.walk.options
+    if controls and controls.menu then return false end
     if not only or state.paintedPage ~= session.page or THEME.style ~= "hgss"
         or not state.paintedAt or now - state.paintedAt >= 0.5
         or session.touchDown or hgssRuntime.animation or displayRuntime.motion.started
@@ -247,17 +267,45 @@ return function(
     return true
   end
 
+  local function battleReady(row)
+    return not row.done and not row.missed and row.available~=false and not row.excluded
+      and not row.untracked and row.status~="LATER" and row.status~="MISSED" and row.status~="LOST"
+      and row.state~="done" and row.state~="later" and row.state~="unavailable"
+  end
+
+  -- Ghosts belong to the neighboring map. Resolve their own checklist
+  -- once per painted connection, without adding rows to the local totals.
+  function displayRuntime.neighborTrainer(n,id,index)
+    local policy=session.discoveryPolicy
+    if not n.painted or not policy.trainers then return end
+    if not n.trainers or n.trainerPolicy~=policy.signature then
+      n.trainers,n.trainerPolicy={},policy.signature
+      if not displayRuntime.knownMap(n.id) then return end
+      for _,row in ipairs(areaData({n.id},true).sections[1].rows) do
+        if (not row.mapId or row.mapId==n.id) and battleReady(row) and Discovery.row(policy,row,1,true) then
+          if row.id then n.trainers[row.id]=true end
+          if row.index then n.trainers[row.index]=true end
+        end
+      end
+    end
+    return n.trainers[id] or n.trainers[index]
+  end
+
   function displayRuntime.explorerModel(overview, mapOnly)
     local explorer = displayRuntime.explorer
+    if not mapOnly and explorer.mapFull and session.page=="LOCAL" and assist("area_map") then
+      displayRuntime.explorerControls()
+    end
     local now, id = love.timer.getTime(), overview.mapId or session.mapId
     local snapshot
     if session.page == "LOCAL" then
       snapshot = explorer.mapSnapshot
       if not snapshot or snapshot.mapId ~= id then
-        displayRuntime.clearExplorerSnapshot()
+        displayRuntime.clearExplorerSnapshot(not snapshot)
         snapshot = { mapId = id, actors = {} }
         explorer.mapSnapshot = snapshot
       end
+      if overview == session.localMap then displayRuntime.connections.refresh(overview) end
     end
     local player = displayRuntime.localMapPosition(id)
     local guideEnabled, areaEnabled = assist("guide"), assist("area")
@@ -447,7 +495,12 @@ return function(
     for i = #gifts, 1, -1 do
       if gifts[i].available then table.insert(wild, 1, gifts[i]) else wild[#wild + 1] = gifts[i] end
     end
-    local mapItems = Discovery.filter(allItems, function(row) return not row.outsideMap and (not row.remote or row.entrance) end)
+    -- An indoor reward belongs in the guide. Never put its ball or its
+    -- detail hit target on an outdoor door in the walking view.
+    local showEntrances = not mapOnly and not explorer.mapFull and explorer.view=="items"
+    local mapItems = Discovery.filter(allItems, function(row)
+      return not row.outsideMap and (not row.remote or showEntrances and row.entrance)
+    end)
     for _, row in ipairs(wild) do
       local def = session.game.data.pokemon and session.game.data.pokemon[row.species] or {}
       local types = (assist("dex_types") or row.caught) and (row.types or def.types or {}) or {}
@@ -477,9 +530,19 @@ return function(
     end
     if not mapOnly and explorer.selected and not selected then explorer.selected = nil end
 
-    local markers, selectedMarker = {}, nil
+    local markers, selectedMarker, escalators = {}, nil, {}
     for _, marker in ipairs(overview.markers or {}) do
-      if marker.kind == "warp" then markers[#markers + 1] = marker end
+      if marker.kind == "warp" then
+        local exit, _, escalator
+        if not mapOnly and explorer.mapFull and not overview.cave then
+          exit, _, escalator = displayRuntime.exitDirection(id,marker.x,marker.y)
+        end
+        if escalator then
+          escalators[#escalators+1] = {kind="escalator",x=marker.x,y=marker.y}
+        end
+        markers[#markers + 1] = (exit or escalator) and {kind="warp",x=marker.x,y=marker.y,
+          exit=exit,escalator=escalator} or marker
+      end
     end
     for _, row in ipairs(cached.fruits) do
       row.picked = displayRuntime.fruitTrees.picked(session.game.save, row.tree)
@@ -509,7 +572,7 @@ return function(
     for _, row in ipairs(allTrainers) do
       if row.mapVisible ~= false and row.x ~= nil and row.y ~= nil then
         local marker = { kind = "trainer", x = row.x, y = row.y,
-          actor = row.actor or row,
+          actor = row.actor or row, battleReady = battleReady(row),
           state = row.missed and "missed" or row.done and "beaten" or "open",
           source = row }
         markers[#markers + 1] = marker
@@ -541,12 +604,28 @@ return function(
         tostring(explorer.mapZoom), tostring(selectedMarker and selectedMarker.source.key) }
       for _, marker in ipairs(markers) do
         mapCacheKeys[#mapCacheKeys + 1] = table.concat({ marker.kind, tostring(marker.x),
-          tostring(marker.y), tostring(marker.state), tostring(marker.found),
-          tostring(marker.scanned), tostring(marker.picked) }, ":")
+          tostring(marker.y), tostring(marker.state), tostring(marker.found), tostring(marker.exit),
+          tostring(marker.scanned), tostring(marker.picked), tostring(marker.escalator) }, ":")
       end
     end
+    local sites
+    if not mapOnly and explorer.mapFull and not overview.disabled and not overview.cave then
+      local def = definitions and definitions[id]
+      if def and displayRuntime.LocationPreview.outdoor(def,
+          displayRuntime.gen3 and 3 or compat.isGen2() and 2 or 1) then
+        local gen = displayRuntime.gen3 and 3 or compat.isGen2() and 2 or 1
+        sites = displayRuntime.walkSites(def, displayRuntime.sectionName, function(dest)
+          return definitions[dest] and not displayRuntime.LocationPreview.outdoor(definitions[dest],gen)
+        end)
+      end
+    end
+    if #escalators>0 then
+      sites=sites or {}
+      for _,s in ipairs(escalators) do sites[#sites+1]=s end
+    end
     local model = {
-      view = view, selected = selected, rows = rows,
+      view = view, selected = selected, rows = rows, sites = sites, snap = true,
+      readTile = displayRuntime.readTile,
       total = #source, page = explorer.page, pages = pages, perPage = perPage,
       route = areaName(overview.mapId or session.mapId),
       subarea = displayRuntime.sectionName(overview.mapId or session.mapId,
@@ -556,7 +635,9 @@ return function(
       image = session.loadLocalMapImage(overview, rows_, width, height, density),
       player = player, mapSnapshot = snapshot, mapCacheKey = mapCacheKeys and table.concat(mapCacheKeys, "/"),
       markers = markers, selectedMarker = selectedMarker,
+      playerSize = displayRuntime.gen3 and 16 or nil,
       mapFull = explorer.mapFull == true,
+      walk = explorer.mapFull and displayRuntime.walk or nil,
       mapZoom = explorer.mapZoom or 1,
       filters = filters,
       detailPage = explorer.detailPage, detailRows = detailRows,
@@ -582,9 +663,19 @@ return function(
       period = guide.timed ~= false and guide.time or nil,
       trainerIcon = allTrainers[1],
       drawPlayer = function(player, x, y, tileSize)
+        if displayRuntime.gen3 and not mapOnly and displayRuntime.gen3:drawExplorerSprite(
+            render.G,nil,player.facing,x,y-tileSize/2,tileSize) then return end
         compat.drawMapMarker(x, y, tileSize / 16, true, player.facing)
       end,
       drawTrainer = function(marker, x, y, tileSize)
+        if displayRuntime.gen3 and not mapOnly and marker.actor and displayRuntime.gen3:drawExplorerSprite(
+            render.G,marker.actor,marker.actor.facing,x,y-tileSize/2,tileSize,
+            marker.state~="open" and {0.45,0.45,0.45,1} or nil) then return end
+        if displayRuntime.gen3 and marker.kind=="person" then
+          -- Tall GBA frames must leave their head inside the touch target.
+          return displayRuntime.gen3:drawActor(render.G,marker.actor,x,y-tileSize/2,
+            tileSize/16,false,marker.state~="open" and {0.45,0.45,0.45,1} or nil,tileSize+4)
+        end
         return compat.drawMapActor(marker.actor, x, y, tileSize / 16, true,
           marker.state ~= "open" and { 0.45, 0.45, 0.45, 1 } or nil)
       end,
@@ -600,6 +691,7 @@ return function(
           uncaught and { 0.52, 0.52, 0.52, 1 } or nil)
       end,
     }
+    if not mapOnly then displayRuntime.refreshPeople(model,love.timer.getTime()) end
     explorer.renderModel, explorer.renderData = model, cached
     explorer.renderOverview, explorer.renderKey = overview, renderKey
     return model

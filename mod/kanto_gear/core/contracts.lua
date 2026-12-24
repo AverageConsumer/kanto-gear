@@ -90,7 +90,8 @@ local function prepareBattleSnapshot(a, b, state, data, ownsMoveFocus)
   if a and b then
     for slot = 1, 4 do
       local before, after = (a.moves or {})[slot] or {}, (b.moves or {})[slot] or {}
-      if before.pp ~= after.pp or before.disabled ~= after.disabled
+      if before.type ~= after.type or before.effectiveness ~= after.effectiveness
+          or before.pp ~= after.pp or before.disabled ~= after.disabled
           or before.disabledReason ~= after.disabledReason then return true end
     end
   end

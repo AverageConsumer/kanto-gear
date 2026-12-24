@@ -171,7 +171,12 @@ return function(THEME, display, header, render, screenState, session)
   function display.drawNoticeShade()
     local shade = state.shade
     if not shade then
-      if allowed() then THEME.hgss:noticeShadeHandle(27, false) end
+      if allowed() then
+        -- Explorer repaints from row 24 down while walking. Keep the
+        -- closed grip on the fixed header, clear of the scrolling map.
+        local explorer = session.page == "LOCAL"
+        THEME.hgss:noticeShadeHandle(explorer and 21 or 27, false, explorer)
+      end
       return
     end
     if shade.height <= 0 then return end

@@ -45,7 +45,12 @@ return function(
       tostring(session.partyActionSlot), tostring(displayRuntime.localSummary),
       tostring(displayRuntime.localSummary and displayRuntime.localSummary.page),
       tostring(displayRuntime.nativeSummary and displayRuntime.nativeSummary.page), tostring(session.page), tostring(mode),
-      tostring(session.page == "MAP" and displayRuntime.regionCursor.fly), tostring(session.page == "MAP" and session.mapId),
+      tostring(session.page == "MAP" and displayRuntime.regionCursor.fly),tostring(displayRuntime.travelPreview),
+      -- A stick gesture belongs to the field until lift, even across a
+      -- continuous connection. Every other screen change still invalidates it.
+      tostring(displayRuntime.walk.stick and displayRuntime.walk.stick.localMap.overview.mapId
+        or (session.page == "MAP" or session.page == "LOCAL") and session.mapId),
+      tostring(session.page == "LOCAL" and displayRuntime.explorer.mapFull),
       tostring(displayRuntime.touchChoice and displayRuntime.touchChoice.page),
       tostring(session.page == "PSS" and (displayRuntime.pss.state .. ":"
         .. tostring(displayRuntime.pss.inUse) .. ":" .. tostring(displayRuntime.pss.selected)
@@ -72,16 +77,117 @@ return function(
     return displayRuntime.touchGuard
   end
 
-  function displayRuntime.dispatchTouchTap(fn, x, y)
+  function displayRuntime.dispatchTouchTap(fn, x, y, down)
     -- Pointer hooks can run between the regular 50ms snapshots. Never send
     -- an old "advance" action to a battle that has already reached its menu.
     if battleState() then displayRuntime.perf:call("battle_snapshot", refreshBattle) end
     displayRuntime.motion.started, displayRuntime.motion.cached = nil, nil
     displayRuntime.touchDispatch = true
-    fn(x, y)
+    fn(x, y, down)
     displayRuntime.touchDispatch = false
     displayRuntime.syncCompanionDetails()
     displayRuntime.syncTouchGuard()
+  end
+
+  -- Save the tile under the finger before the camera follows the next step.
+  -- The avatar and current goal stop travel. Let guide tabs open immediately.
+  local function redirect(x, y, guard)
+    local down = { epoch = guard.epoch, at = love.timer.getTime(),
+      x=x/THEME.hgssScale, y=y/THEME.hgssScale }
+    displayRuntime.beginMapDrag(down, x, y)
+    local drag, model = down.localMap, displayRuntime.explorer.renderModel
+    if drag then
+      local action, slot = THEME.hgss:explorerHit(x / THEME.hgssScale, y / THEME.hgssScale, model)
+      if drag.onPlayer and (not action or action=="player_scan") then
+        displayRuntime.stopWalk()
+        down.stopOnly = true
+        return down
+      end
+      if drag.panOnly and not action then
+        displayRuntime.stopWalk()
+        down.stopOnly = true
+        return down
+      end
+      if action == "person" or not drag.onPlayer and
+          (not action or action == "marker" and model.markers[slot].kind == "warp") then
+        down.redirect = drag.target
+        if action == "person" then
+          down.person, drag.noAim = model.markers[slot], true
+        end
+        return down
+      end
+    end
+    displayRuntime.stopWalk()
+    if model and y >= 170 and THEME.hgss:explorerHit(x / THEME.hgssScale, y / THEME.hgssScale, model) then
+      return
+    end
+    down.blockedUntilRelease = true
+    return down
+  end
+
+  -- Own the complete gesture, even if a map change or battle intervenes.
+  local function journeyPointer(action,x,y,guard)
+    local walk=displayRuntime.walk
+    local down,t=session.touchDown,walk.trip or walk.options
+    local owned=down and down.journey
+    if not owned and (down or not t or action~="down" and action~="tap") then return end
+    local now=love.timer.getTime()
+    local mode,top=screenState()
+    local visible=t and THEME.style=="hgss" and session.page=="LOCAL" and displayRuntime.explorer.mapFull
+      and not session.battle and not session.pendingFly and not session.pendingAction
+      and not session.fieldChoice and not session.moveInfo and not session.radarOpen
+      and not displayRuntime.nativeHandoff and (mode=="active" or displayRuntime.journeyDialogue(mode,top))
+    local column,index
+    if visible and x and y then
+      local model=displayRuntime.explorer.renderModel
+      if t.explorer and mode=="active" and model and model.optionsRight
+          and x>=5 and x<model.optionsRight and y>=29 and y<47 then
+        column=-1
+      elseif not t.explorer or t.open or mode=="textbox" then
+        column,index=THEME.hgss:journeyHit(t,x,y)
+        -- A map gesture should work on its first try, even with a picker open.
+        if t.explorer and mode=="active" and y<170 and (not column or column==0) then
+          if not owned and guard:allow(now) then
+            displayRuntime.closeExplorerControls()
+            session.dirty=true
+          end
+          column=nil
+        end
+      end
+    end
+    if owned then
+      if action=="up" or action=="cancel" then
+        session.touchDown=nil
+        session.dirty=true
+        if action=="up" and t==owned and index~=0 and column==down.column and index==down.index
+            and t.menu==down.menu and guard:allow(now,down.epoch) then
+          displayRuntime.chooseJourney(t,column,index)
+        end
+      end
+      return true
+    end
+    if not column then return end
+    if index==0 then
+      if action=="down" then session.touchDown={blockedUntilRelease=true} end
+      return true
+    end
+    if not guard:allow(now) then
+      if action=="down" then session.touchDown={blockedUntilRelease=true} end
+    elseif action=="tap" then
+      displayRuntime.chooseJourney(t,column,index)
+    else
+      session.touchDown={journey=t,column=column,index=index,menu=t.menu,epoch=guard.epoch,
+        x=x/THEME.hgssScale,y=y/THEME.hgssScale,at=now}
+      session.dirty=true
+    end
+    return true
+  end
+
+  local function takeOverRoute(mode)
+    if mode~="active" or session.battle then return end
+    local walk=displayRuntime.walk
+    if walk.trip then displayRuntime.endJourney() end
+    if walk.paused and walk.paused.phase=="return" then displayRuntime.stopWalk() end
   end
 
   local function touchEvent(value, sourceWidth, sourceHeight)
@@ -94,6 +200,7 @@ return function(
       sx, sy = value:match("^(%d+),(%d+)$")
       x, y, action = tonumber(sx), tonumber(sy), "tap"
     end
+    if session.battle and (action=="down" or action=="tap") then displayRuntime.cancelEscape() end
     -- The topmost card owns its whole gesture before page controls, Notes,
     -- long-press detection or legacy coordinate quantization can see it.
     local noticeX = x and x * 240 / (sourceWidth or WIDTH)
@@ -128,6 +235,12 @@ return function(
       end
       return
     end
+    if journeyPointer(action,mapX,mapY,guard) then return end
+    if displayRuntime.travelPreview and session.page=="MAP" and screenState()=="active"
+        and not session.battle and not session.pendingFly and not session.pendingAction
+        and not session.fieldChoice and not displayRuntime.displaySetupModal then
+      return displayRuntime.travelPointer(action,mapX,mapY,guard)
+    end
     if action == "down" and x then
       session.textSpeedReleasePending = false
       holdTextSpeed(false)
@@ -136,6 +249,11 @@ return function(
         return
       end
       local mode, top = screenState()
+      takeOverRoute(mode)
+      if displayRuntime.walk.node and mode == "active" then
+        session.touchDown = redirect(mapX, mapY, guard)
+        if session.touchDown then return end
+      end
       local speed = not (session.battle and currentBattleUIMode() == "info") and textTouch(top) == "speed"
       session.touchDown = { x = x, y = y,
         epoch = guard.epoch,
@@ -162,6 +280,19 @@ return function(
           or (emptyHome and hy >= 30 and "__empty" or nil)
       end
       session.touchDown.homeHelp = displayRuntime.homeHelpActive()
+      if mode == "active" and session.page == "LOCAL" then
+        displayRuntime.beginMapDrag(session.touchDown, mapX, mapY)
+        local drag = session.touchDown.localMap
+        if drag then
+          local hit, slot = THEME.hgss:explorerHit(mapX / THEME.hgssScale, mapY / THEME.hgssScale,
+            displayRuntime.explorer.renderModel)
+          if hit == "label" then session.touchDown.blockedUntilRelease = true
+          elseif hit == "person" then
+            drag.person, drag.noAim, drag.onPlayer = displayRuntime.explorer.renderModel.markers[slot], true, false
+          elseif hit == "recenter" then session.touchDown.localMap = nil
+          else drag.noAim = hit ~= nil end
+        end
+      end
       if mode == "active" and not session.battle and session.page == "STORE" and THEME.style == "hgss"
           and displayRuntime.home.storeView == "apps" and not displayRuntime.home.storeConfirm
           and not displayRuntime.home.storeReceived then
@@ -178,6 +309,9 @@ return function(
       if mode == "active" and not session.battle and session.page == "MAP" and THEME.style == "hgss"
           and not session.pendingFly and not session.pendingAction and not session.fieldChoice then
         local model = displayRuntime.regionMapModel()
+        -- Native menus can cover MAP. Only an atlas gesture may reserve
+        -- the confirmation strip on release, including a drag into it.
+        session.touchDown.regionMap = true
         if model.pick and displayRuntime.RegionPage.inside(model, mapX, mapY) then
           session.touchDown.mapModel, session.touchDown.mapX, session.touchDown.mapY = model, mapX, mapY
           displayRuntime.RegionPage.select(displayRuntime.regionCursor, model, mapX, mapY)
@@ -188,7 +322,20 @@ return function(
       if speed then holdTextSpeed(true) end
       session.dirty = true
     elseif (action == "move" or action == "moved") and x and session.touchDown then
+      if session.touchDown.localMap and displayRuntime.updateWalkAim(love.timer.getTime(), mapX, mapY) then return end
+      if session.touchDown.redirect then
+        local drag = session.touchDown.localMap
+        if (mapX - drag.x)^2 + (mapY - drag.y)^2 >= (session.touchDown.person and 100 or 36) then
+          session.touchDown.redirect = nil
+          displayRuntime.stopWalk()
+          displayRuntime.dragLocalMap(session.touchDown, mapX, mapY)
+        end
+        return
+      end
       session.touchDown.currentX, session.touchDown.currentY = x, y
+      if session.touchDown.localMap and guard:allow(love.timer.getTime(), session.touchDown.epoch) then
+        displayRuntime.dragLocalMap(session.touchDown, mapX, mapY)
+      end
       if session.touchDown.storeView and guard:allow(love.timer.getTime(), session.touchDown.epoch) then
         displayRuntime.dragStoreScroll(session.touchDown, mapY)
       end
@@ -198,6 +345,9 @@ return function(
         session.dirty = true
       end
     elseif action == "cancel" then
+      if displayRuntime.walk.stick or displayRuntime.walk.aim or session.touchDown and session.touchDown.redirect then
+        displayRuntime.stopWalk()
+      end
       session.textSpeedReleasePending = false
       holdTextSpeed(false)
       session.touchDown = nil
@@ -207,6 +357,12 @@ return function(
       -- Some hosts report down/tap/up for one gesture. Only its up may commit.
       if session.touchDown or not guard:allow(love.timer.getTime()) then return end
       local mode, top = screenState()
+      takeOverRoute(mode)
+      if displayRuntime.walk.node and mode == "active" then
+        local down = redirect(mapX, mapY, guard)
+        if down and down.redirect then displayRuntime.walkTo(down.redirect, mapX, mapY, false, false, down.person) end
+        if down then return end
+      end
       if not (session.battle and currentBattleUIMode() == "info") and textTouch(top) == "speed" then
         holdTextSpeed(true)
         session.textSpeedReleasePending = true
@@ -215,6 +371,24 @@ return function(
       end
     elseif action == "up" and x and session.touchDown then
       local down = session.touchDown
+      if displayRuntime.walk.aim then return displayRuntime.finishWalkAim(love.timer.getTime(), mapX, mapY) end
+      if down.redirect then
+        session.touchDown = nil
+        local drag = down.localMap
+        if guard:allow(love.timer.getTime(), down.epoch)
+            and (mapX - drag.x)^2 + (mapY - drag.y)^2 < (down.person and 100 or 36) then
+          displayRuntime.walkTo(down.redirect, drag.x, drag.y,
+            displayRuntime.Home.longPress(love.timer.getTime() - down.at, 0, 0), false, down.person)
+        else
+          displayRuntime.stopWalk()
+        end
+        return
+      end
+      if displayRuntime.walk.stick then
+        displayRuntime.stopWalk()
+        session.touchDown, session.dirty = nil, true
+        return
+      end
       local dx, dy = x - down.x, y - down.y
       session.touchDown = nil
       session.dirty = true
@@ -223,6 +397,9 @@ return function(
         holdTextSpeed(false)
         return
       end
+      if down.localMap and displayRuntime.dragLocalMap(down, mapX, mapY) then return end
+      if down.stopOnly then return end
+      if down.localMap and displayRuntime.releasePlayer(down) then return end
       if down.storeView then
         displayRuntime.dragStoreScroll(down, mapY)
         return
@@ -232,8 +409,7 @@ return function(
         Page.select(state, down.mapModel, mapX, mapY)
         return
       end
-      if down.mapConfirm or session.page == "MAP" and THEME.style == "hgss"
-          and displayRuntime.RegionPage.confirmHit(mapX, mapY) then
+      if down.regionMap and (down.mapConfirm or displayRuntime.RegionPage.confirmHit(mapX, mapY)) then
         if session.page == "MAP" and down.mapConfirm and displayRuntime.RegionPage.confirmHit(mapX, mapY)
             and math.abs(dx) < 12 and math.abs(dy) < 12 then
           displayRuntime.dispatchTouchTap(tap, x, y)
@@ -269,7 +445,7 @@ return function(
           and (math.abs(dx) >= 12 or math.abs(dy) >= 12) then
         return
       elseif down.input then
-        displayRuntime.dispatchTouchTap(tap, x, y)
+        displayRuntime.dispatchTouchTap(tap, x, y, down)
       end
       mod.log:info("touch up x=%d y=%d", x, y)
     end

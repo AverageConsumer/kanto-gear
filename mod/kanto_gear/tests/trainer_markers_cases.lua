@@ -75,6 +75,21 @@ return function(T, display, runtime, gen, up)
   adapter:drawActor(g, actor, 36, 126, 2, false, nil, 40)
   T.eq(drawn[4], 106, "detail portrait fits inside its 44px circle")
   T.eq(drawn[7], 1.25, "detail portrait respects its 40px content limit")
+  local reads = 0
+  local padded = {getViewport=function() return 16,32,16,32 end}
+  local data = {getPixel=function(_,x,y)
+    reads = reads+1
+    return 1,1,1,(x>=17 and x<29 and y>=42 and y<62) and 1 or 0
+  end}
+  sprites.getDraw = function() return {image=image,imageData=data,quads={[2]=padded}} end
+  T.check(adapter:drawExplorerSprite(g,actor,"right",50,80,14),"fit a padded walking sprite")
+  T.eq(drawn[3],50,"sprite pivots around the target column")
+  T.eq(drawn[4],80,"sprite pivots around the target row")
+  T.eq(drawn[6],-.7,"fit the occupied height and preserve facing")
+  T.eq(drawn[8],7,"center the visible pixels even with uneven horizontal padding")
+  T.eq(drawn[9],20,"ignore the empty space above the head")
+  adapter:drawExplorerSprite(g,actor,"right",52,80,14)
+  T.eq(reads,16*32,"measure the pose once across redraws")
   sprites.getDraw = function() return nil end
   T.eq(adapter:drawActor(g, actor, 0, 0, 1, true), false, "pending native texture does not crash rendering")
   sprites.getDraw = function(id) fetched = id; return {image=image,quads={[2]=quad},width=16,height=32} end

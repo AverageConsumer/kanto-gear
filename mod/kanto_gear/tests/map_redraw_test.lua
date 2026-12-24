@@ -58,6 +58,12 @@ end
 local unchangedPixels = 0
 local updateMapRefresh = display.updateMapRefresh
 local theme = up(drawContents, "THEME").hgss
+local gripBottom
+local handle = theme.noticeShadeHandle
+theme.noticeShadeHandle = function(self,y,open,onHeader)
+  if not open and up(compose,"page")=="LOCAL" then gripBottom=y+(onHeader and 2 or 1) end
+  return handle(self,y,open,onHeader)
+end
 display.updateMapRefresh = function(time)
   local due = time + .000001 >= display.mapRefresh.nextAt
   local pos = due and display.localMapPosition()
@@ -91,8 +97,32 @@ local function walk(page)
     full - beforeFull, partial - beforePartial, painted))
 end
 walk("LOCAL")
+T.check(gripBottom and gripBottom < display.explorer.renderModel.walkLayout.innerY,
+  "the closed notification grip stays above the map-only repaint")
+theme.noticeShadeHandle = handle
 T.eq(padCalls, 0, "disabled shortcuts enumerate no controllers over 600 frames")
 local opts = run.loader.modOptions.kanto_gear
+do
+  local previous = opts.info_level
+  opts.info_level = "enhanced"
+  world.dark, world.map.def = true, { palette = "PALETTE_DARK" }
+  up(compose, "dirty", true); now = now + .04; frame()
+  T.check(overview.cave, "Guide limits visibility when the field is dark")
+  local before = full + partial
+  if generation == 2 then world.flashUsed = true else world.dark = false end
+  now = now + .04; frame()
+  T.eq(overview.cave, nil, "Flash clears the mask even without movement")
+  T.check(full + partial > before, "Flash redraws a stationary map")
+  world.dark, world.flashUsed = true, false
+  now = now + .04; frame()
+  T.check(overview.cave, "returning darkness restores the mask")
+  opts.info_level = "spoiler"
+  up(compose, "dirty", true); now = now + .04; frame()
+  T.eq(overview.cave, nil, "Everything retains the full view without Flash")
+  world.dark, world.map.def, world.flashUsed = nil, nil, nil
+  opts.info_level = previous
+  up(compose, "dirty", true); now = now + .04; frame()
+end
 local poll = up(input, "pollScreenSwap")
 opts.screen_swap = true; padDown = true
 T.eq(poll(), true, "enabled controller shortcut still responds")

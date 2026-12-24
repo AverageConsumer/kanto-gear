@@ -10,6 +10,16 @@ _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
   local refresh = up(compose, "refreshBattle")
   local tap = up(up(compose, "touchEvent"), "tap")
   local H = up(display.drawContents, "THEME").hgss
+  -- The unified move catalog can supply PSYCHIC_TYPE for both cards.
+  local function card(id) return { move = { id = display.gen3.Moves.constName(id) } } end
+  local cards = display.moveSelectionModel({
+    newMoveId = display.gen3.Moves.constName(94), -- Psychic
+    items = { card(93), card(33) }, -- Confusion, Tackle
+  })
+  local psychic = H:typeColor("PSYCHIC")
+  T.eq(H:typeColor(cards.newMove.type), psychic, "new Psychic card uses the Psychic palette")
+  T.eq(H:typeColor(cards.moves[1].type), psychic, "learned Confusion uses the Psychic palette")
+  T.check(H:typeColor(cards.moves[2].type) ~= psychic, "Tackle remains distinct from Psychic")
   local api = up(display.saveHome, "mod")
   local Summary = require("src.ui.game3.summary_menu")
   local Screens = require("src.ui.game3.screens")

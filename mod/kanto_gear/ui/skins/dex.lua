@@ -581,6 +581,122 @@ return function(H, ui, K)
     end
   end
 
+  local destinationLabels={person="GO TALK",item="GO PICK UP",sign="READ SIGN",cell="PLAN TRIP"}
+  local function travelButton(self,x,w,label,enabled,primary)
+    local pressed=self:beginPress(x,182,w,28,enabled)
+    if enabled then
+      self:v4Button(x,182,w,28,K.rampOf(primary and (cg(self) and hex("1ea5d8") or hex("3878d0"))
+        or hex("526980")),{radius=5,lip=3,chamfer=5})
+    else self:v4Window(x,182,w,28) end
+    self:partyInfoCentered(self:fitPartyInfo(translate(label),w-12),x+4,182,w-8,enabled and 25 or 28,
+      enabled and WHITE or self.colors.mutedInk)
+    self:endPress(pressed)
+  end
+
+  -- Stable descriptors let pointer-down and pointer-up compare the exact
+  -- same choice. The confirmation buttons match the detail map below.
+  local departureKeys={
+    {field="mode",row=1,index=1,x=12,y=47,w=105},
+    {field="mode",row=1,index=2,x=123,y=47,w=105},
+    {field="mode",row=1,index=3,x=12,y=73,w=105},
+    {field="mode",row=1,index=4,x=123,y=73,w=105},
+    {field="textSpeed",row=2,index=1,x=12,y=122,w=68},
+    {field="textSpeed",row=2,index=2,x=86,y=122,w=68},
+    {field="textSpeed",row=2,index=3,x=160,y=122,w=68},
+  }
+  function H:departureHit(x,y,view)
+    if y>=182 and y<210 then
+      if x>=6 and x<72 then return "back" end
+      if x>=78 and x<234 then return "start" end
+    end
+    if y>=153 and y<176 and x>=6 and x<234 then return "encounters" end
+    if view and view.menu==3 then
+      local index=self:encounterHit(view,x,y,148)
+      if index and index>0 then return index end
+      return
+    end
+    for _,b in ipairs(departureKeys) do
+      if x>=b.x and x<b.x+b.w and y>=b.y and y<b.y+22 then return b end
+    end
+  end
+  local function departureModes(self,view)
+    local c=self.colors
+    local accents={hex("20795c"),hex("386cba")}
+    for i=1,2 do
+      local y=i==1 and 29 or 105
+      self:v4Window(6,y,228,i==1 and 71 or 43,{shadow=false})
+      local ink=self.dark and (i==1 and hex("64dfaa") or hex("80caff")) or accents[i]
+      self:withoutShadow(self.partyInfoCentered,self,translate(view.controls[i].label),12,y,216,i==1 and 18 or 17,ink,0)
+    end
+    for _,b in ipairs(departureKeys) do
+      local option=view.controls[b.row].choices[b.index]
+      local selected=option[2]==view[b.field]
+      local pressed=self:beginPress(b.x,b.y,b.w,22,not selected)
+      if selected then
+        local color=accents[b.row]
+        self:v4Key(b.x,b.y,b.w,22,{cap=color,lip=mix(color,c.outline,.4),hi=mix(color,WHITE,.3)})
+      else self:v4Key(b.x,b.y,b.w,22) end
+      local caption=self:fitPartyInfo(translate(option[1]),b.w-8)
+      self:withoutShadow(self.partyInfoCentered,self,caption,b.x+4,b.y,b.w-8,19,selected and WHITE or c.ink,0)
+      self:endPress(pressed)
+    end
+  end
+  function H:departure(view)
+    local open=view.menu==3
+    if open then self:encounterPanel(view,148) else departureModes(self,view) end
+    local pressed=self:beginPress(6,153,228,23,true)
+    self:v4Key(6,153,228,23)
+    local color=self.dark and hex("ffac86") or hex("b24830")
+    local value="MANUAL"
+    for _,choice in ipairs(view.controls[3].choices) do
+      if choice[2]==view.encounters then value=choice[1] end
+    end
+    local title=self:fitPartyInfo(translate("ENCOUNTERS"),105)
+    local caption=self:fitPartyInfo(translate(value),84)
+    local tw,cw=K.infoInkWidth(self,title),K.infoInkWidth(self,caption)
+    local x=floor((240-tw-cw-25)/2)
+    self:withoutShadow(self.partyInfoCentered,self,title,x,153,tw,20,color,0)
+    self:withoutShadow(self.partyInfoCentered,self,caption,x+tw+11,153,cw,20,self.colors.ink,0)
+    local cx=x+tw+cw+20
+    for k=0,3 do
+      local cy=153+(open and 8+k or 11-k)
+      R(cx-k,cy,2,2,color);R(cx+k,cy,2,2,color)
+    end
+    self:endPress(pressed)
+    travelButton(self,6,66,"BACK",true,false)
+    travelButton(self,78,156,"START",true,true)
+  end
+
+  function H:travelDetail(view)
+    local colors,G=self.colors,ui.graphics
+    self:v4Window(6,29,228,147)
+    if view.overview then
+      local l=self:mapOverview(view.overview,6,29,228,147,{
+        focus=view.focus,full=true,cellSize=view.size,borderless=true,
+        drawTrainer=view.drawTrainer,markers=view.markers})
+      view.frame=l
+      if view.point and l then
+        local p=view.point
+        G.setScissor(l.innerX,l.innerY,l.innerW,l.innerH)
+        local x,y=l.left+p.x*l.tileSize,l.top+p.y*l.tileSize
+        local s=l.tileSize
+        for _,a in ipairs({0,1}) do for _,b in ipairs({0,1}) do
+          local cx,cy=x+a*(s-2),y+b*(s-2)
+          R(cx-1-3*a,cy-1,7,4,colors.outline)
+          R(cx-1,cy-1-3*b,4,7,colors.outline)
+          R(cx-3*a,cy,5,2,hex("ffdc48"))
+          R(cx,cy-3*b,2,5,hex("ffdc48"))
+        end end
+        G.setScissor()
+      end
+    else
+      self:partyInfoCentered(translate("MAP PREVIEW UNAVAILABLE"),8,30,224,146,colors.mutedInk)
+    end
+    travelButton(self,6,66,"BACK",true,false)
+    travelButton(self,78,156,view.point and destinationLabels[view.point.kind] or view.hint or "TAP A DESTINATION",
+      view.point~=nil,true)
+  end
+
   function H:regionMap(model)
     local G, colors = ui.graphics, self.colors
     bezel(self, 7, 32, 226, 178)
@@ -631,17 +747,23 @@ return function(H, ui, K)
       G.setScissor()
     end
     -- area / fly plate (12..228 × 157..186)
-    local pressed = self:beginPress(12, 157, 216, 29, model.canFly == true)
-    if model.canFly then
-      self:v4Button(12, 157, 216, 29, K.rampOf(cg(self) and hex("1ea5d8") or hex("3878d0")), { radius = 5, lip = 3, chamfer = 5 })
-    else
-      self:v4Window(12, 157, 216, 29)
+    local function plate(x,w,action)
+      local enabled = action ~= nil or model.canFly == true
+      local pressed = self:beginPress(x,157,w,29,enabled)
+      if enabled then
+        self:v4Button(x,157,w,29,K.rampOf(cg(self) and hex("1ea5d8") or hex("3878d0")),
+          { radius = 5, lip = 3, chamfer = 5 })
+      else self:v4Window(x,157,w,29) end
+      self:partyInfoCentered(self:fitPartyInfo(model.area or "",w-14),x+5,158,w-10,13,enabled and WHITE or colors.ink)
+      self:partyInfoCentered(self:fitPartyInfo(translate(action or model.status or ""),w-14),
+        x+5,170,w-10,13,enabled and WHITE or colors.green)
+      self:endPress(pressed)
     end
-    local ink = model.canFly and WHITE or colors.ink
-    self:partyInfoCentered(self:fitPartyInfo(model.area or "", 196), 18, 158, 204, 13, ink)
-    self:partyInfoCentered(self:fitPartyInfo(translate(model.status or ""), 196), 18, 170, 204, 13,
-      model.canFly and WHITE or colors.green)
-    self:endPress(pressed)
+    local dest = model.walkTarget
+    if dest and dest.detail and not dest.here then
+      plate(12,106,"PLAN TRIP")
+      plate(122,106,"DETAIL MAP")
+    else plate(12,216,dest and (dest.detail and "DETAIL MAP" or "PLAN TRIP")) end
     -- MAP | FLY
     local mapP = self:beginPress(12, 190, 104, 18, model.fly == true)
     self:endPress(mapP)

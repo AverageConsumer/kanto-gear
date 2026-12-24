@@ -108,6 +108,17 @@ return function(ui)
       [3] = { x = 6, y = 166, w = 112, h = 44, color = "amber" },
       [4] = { x = 122, y = 166, w = 112, h = 44, color = "blue" },
     },
+    -- GEAR's four move cards (runtime/battle_touch.lua hit-tests the same grid)
+    battleMoveRects = {
+      [1] = { x = 6, y = 33, w = 112, h = 80 },
+      [2] = { x = 122, y = 33, w = 112, h = 80 },
+      [3] = { x = 6, y = 118, w = 112, h = 80 },
+      [4] = { x = 122, y = 118, w = 112, h = 80 },
+    },
+    -- Center in the gap between the player (ends at 92) and the foe
+    -- (starts at 148, or 136 for a wild encounter). Leave room for the halo.
+    battleActionRect = { x = 101, y = 5, w = 38, h = 21 },
+    battleWildActionRect = { x = 95, y = 5, w = 38, h = 21 },
   }
 
   function H:setVariant(dark)

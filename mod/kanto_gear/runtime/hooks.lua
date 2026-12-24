@@ -30,7 +30,11 @@ return function(
   mod.hooks:wrap("input.step", function(next, stepGame, dt)
     local measured = displayRuntime.perf:start()
     if stepGame == displayRuntime.sourceGame and displayRuntime.phone then displayRuntime.phone:step(dt) end
-    if moduleShown() then return next(stepGame, dt) end
+    if moduleShown() then
+      displayRuntime.stopWalk()
+      if displayRuntime.walk.trip then displayRuntime.endJourney() end
+      return next(stepGame, dt)
+    end
     if stepGame == displayRuntime.sourceGame then displayRuntime.syncCompanionDetails() end
     if stepGame == displayRuntime.sourceGame and displayRuntime.levelUp:scan(session.game.save,
         session.game.stack and session.game.stack:top()) then session.dirty = true end
@@ -63,6 +67,13 @@ return function(
       mod.log:info("overlay %s",
         displayRuntime.overlayHidden and "hidden" or "shown")
     end
+    if displayRuntime.travelPreview and (session.page~="MAP" or not session.active) then
+      displayRuntime.closeTravelPreview()
+    end
+    if displayRuntime.walk.trip or displayRuntime.walk.untilTime then displayRuntime.stepJourney(stepGame) end
+    if displayRuntime.walk.node or displayRuntime.walk.stick or displayRuntime.walk.paused
+        or displayRuntime.walk.preview and displayRuntime.walk.preview.job then displayRuntime.stepWalk(stepGame) end
+    if session.battle then displayRuntime.stepEncounter(stepGame) end
     if closingPanel then hgssRuntime.beginAnimation(closingPanel) end
     if stepGame == displayRuntime.sourceGame then displayRuntime.observeBagInput() end
     local downstream = displayRuntime.perf:start()
@@ -487,6 +498,12 @@ return function(
   -- Game path [Gen 1/2]: the legacy navigation hook remaps their menu grid; native Gen 3 navigation is handled by its presentation adapter.
   mod.hooks:wrap("battle.move_grid_navigation", function(next, state)
     if next(state) == true then return true end
+    -- Gen 2 widens the battlefield but still draws a vertical move list.
+    -- Only Gear's own battle menus need grid input there.
+    if compat.isGen2() then
+      return bottomOwnsBattleUI(customBattleLayout(), session.active,
+        hasDisplay(), session.displayReady, state, session.battle)
+    end
     return not displayRuntime.gen3 and companionMoveGrid(state)
   end)
 
@@ -687,6 +704,7 @@ return function(
     displayRuntime.perf:call("notes_flush", displayRuntime.notes.flush, displayRuntime.notes)
     if displayRuntime.notes:takeChanged() then session.dirty = true end
     displayRuntime.updateHomeLongPress(now)
+    if session.touchDown and session.touchDown.localMap then displayRuntime.updateWalkAim(now) end
     -- Installed Stamps prepares in short, throttled slices during normal play.
     -- Menus, battles and loading retain priority over album preparation.
     local stamps = displayRuntime.achievements

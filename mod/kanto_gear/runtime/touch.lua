@@ -20,7 +20,7 @@ return function(
     end
   end
 
-  local function tap(x, y)
+  local function tap(x, y, down)
     if displayRuntime.noticeTap and displayRuntime.noticeTap(x, y) then return end
     if session.battle and currentBattleUIMode() == "info" then
       tapBattle(x, y)
@@ -316,9 +316,8 @@ return function(
     end
     if THEME.style == "hgss" and displayRuntime.home.activeApp
         and y < HEADER and x < 22
-        and not (session.page == "LOCAL" and (displayRuntime.explorer.selected
-          or displayRuntime.explorer.view
-          or displayRuntime.explorer.mapFull)) then
+        and not (session.page == "LOCAL" and (displayRuntime.explorer.locationPreview or not displayRuntime.explorer.mapFull)) then
+      if session.page == "LOCAL" then displayRuntime.stopWalk() end
       session.page, displayRuntime.home.activeApp, session.dirty = "HOME", nil, true
       return
     end
@@ -355,16 +354,43 @@ return function(
       end
       local overview = loadLocalMap()
       if not overview then return end
-      local model = displayRuntime.explorerModel(overview)
+      local painted = displayRuntime.explorer.renderModel
+      -- Refreshing the data cache here can discard the painted layout
+      -- between two quick gestures before the next draw.
+      local model = painted and painted.mapFull and painted.walkLayout
+        and displayRuntime.explorer.mapFull and painted.overview == overview
+        and painted.mapZoom == displayRuntime.explorer.mapZoom and painted
+        or displayRuntime.explorerModel(overview)
+      -- Target the first contact in map coordinates, even if the thumb
+      -- drifts over a tile boundary before lifting.
+      local drag = down and down.localMap
+      if drag then
+        if drag.overview ~= overview or not model.mapFull then return end
+        x, y = drag.x / THEME.hgssScale, drag.y / THEME.hgssScale
+      end
       local action, slot = THEME.hgss:explorerHit(x, y, model)
+      if drag and drag.person then
+        -- Do not retarget A to whoever replaced the original person while held.
+        displayRuntime.walkTo(drag.target, drag.x, drag.y, false, false, drag.person)
+        return
+      elseif drag and action=="person" then return end
+      if displayRuntime.walk.node then
+        displayRuntime.stopWalk()
+        return
+      end
       if action == "wild" or action == "items" or action == "trainers" then
+        displayRuntime.stopWalk()
+        displayRuntime.explorer.mapFull = false
         displayRuntime.explorer.view = action
         displayRuntime.explorer.selected, displayRuntime.explorer.page,
           displayRuntime.explorer.detailPage = nil, 1, 1
-      elseif action == "map_toggle" then
-        displayRuntime.explorer.mapFull = not displayRuntime.explorer.mapFull
-      elseif action == "zoom_out" or action == "zoom_in" then
-        displayRuntime.adjustExplorerZoom(action == "zoom_in" and 1 or -1)
+      elseif action == "map_toggle" or action == "recenter" or action == "show_target" then
+        displayRuntime.stopWalk()
+        local e = displayRuntime.explorer
+        e.mapFull, e.selected, e.view, e.page = true, nil, nil, 1
+        if action == "show_target" then
+          displayRuntime.focusTarget(model)
+        end
       elseif action == "next" or action == "prev" then
         local direction = action == "next" and 1 or -1
         displayRuntime.requestPageMotion(direction)
@@ -384,14 +410,25 @@ return function(
         displayRuntime.explorer.scanFrame = 0
         displayRuntime.explorer.scanStarted = love.timer.getTime()
         displayRuntime.explorer.scanHintSeen = true
+      elseif action == "person" and model.mapFull then
+        displayRuntime.walkTo(model, x*THEME.hgssScale, y*THEME.hgssScale,
+          false, false, model.markers[slot])
       elseif action == "marker" and model.markers[slot]
           and model.markers[slot].source then
+        displayRuntime.stopWalk()
         displayRuntime.explorer.view = model.markers[slot].kind == "trainer"
           and "trainers" or model.markers[slot].kind == "fruit" and "fruit"
           or model.markers[slot].kind == "pokemon" and "wild" or "items"
         displayRuntime.explorer.selected = model.markers[slot].source.key
         displayRuntime.explorer.detailPage = 1
         displayRuntime.explorer.mapFull = false
+      elseif model.mapFull and (not action or action == "marker" and model.markers[slot].kind == "warp") then
+        if drag then
+          displayRuntime.walkTo(drag.target,
+            drag.x, drag.y, displayRuntime.Home.longPress(love.timer.getTime() - down.at, 0, 0))
+        elseif painted and painted.overview == overview and painted.mapZoom == model.mapZoom then
+          displayRuntime.walkTo(painted, x * THEME.hgssScale, y * THEME.hgssScale)
+        end
       elseif action == "locate" and model.selected and model.selected.remote then
         displayRuntime.openExplorerLocation(model.selected)
       elseif action == "row" and model.rows[slot] then
@@ -524,6 +561,7 @@ return function(
     if view == "wild" then
       return y >= 140 and ((pages or 1) > 1 and "page" or "scope") or nil
     end
+    if (view == "items" or view == "trainers") and y >= 140 and (pages or 1) > 1 then return "page" end
   end
   assert(displayRuntime.explorerSwipeTarget("wild", false, 160, 1) == "scope"
       and displayRuntime.explorerSwipeTarget("wild", false, 160, 2) == "page"

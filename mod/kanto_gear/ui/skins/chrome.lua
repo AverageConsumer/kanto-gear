@@ -231,7 +231,8 @@ return function(H, ui, K)
     return entry[1], entry[2], entry[3]
   end
 
-  function H:headerBar(title, back, paged, contentOffsetY)
+  local nicknameHeader
+  function H:headerBar(title, back, paged, contentOffsetY, nicknameGender)
     contentOffsetY = contentOffsetY or 0
     local tok, colors = self.tok, self.colors
     local acc, accS, well = self:v4HeaderAccent()
@@ -248,11 +249,12 @@ return function(H, ui, K)
         ART(BACK, 10, 7, { ["#"] = acc.M })
         left = 26
       end
-      local tabW = (back and 138 or 112) - left
+      local tabW = (back and 138 or nicknameGender and 124 or 112) - left
       for y = 0, 20 do
         R(left, y, tabW + (20 - y), 1, y < 1 and acc.L or (y % 2 == 1 and acc.M or accS))
         R(left + tabW + (20 - y), y, 2, 1, acc.Hi)
       end
+      if nicknameGender then return nicknameHeader(self, title, nicknameGender, left, tabW + 8, 0) end
       local shown = self:fitLabel(title, paged and tabW - 22 or tabW - 14)
       if paged or back then
         if paged then ART(CHEV_L, left + 5 - pulse, 8, { ["#"] = WHITE }) end
@@ -292,6 +294,7 @@ return function(H, ui, K)
     RR(left, 3, wellW, 17, 3, acc.D)
     RR(left + 1, 4, wellW - 2, 15, 2, well)
     R(left + 3, 18, wellW - 6, 1, acc.M)
+    if nicknameGender then return nicknameHeader(self, title, nicknameGender, left, wellW, 1) end
     local inner = paged and wellW - 22 or wellW - 8
     local shown = self:fitLabel(title, inner)
     if paged then
@@ -346,7 +349,7 @@ return function(H, ui, K)
   end
   K.periodIcon = periodIcon
 
-  local function clockTextBounds(value, metrics, advance, height)
+  local function headerTextBounds(value, metrics, advance, height)
     local cursor, left, top, right, bottom = 0, math.huge, math.huge, -1, -1
     for _, ch in ipairs(ui.glyphs(value)) do
       local bounds = metrics and metrics[ch]
@@ -359,6 +362,33 @@ return function(H, ui, K)
     end
     if right < 0 then return 0, 0, 0, 0 end
     return left, top, right - left + 1, bottom - top + 1
+  end
+  function K.infoInkWidth(self,value)
+    local shown=self.v4Cased and self:v4Cased(value) or value
+    local _,_,width=headerTextBounds(shown,ui.smallFontMetrics,self:partyInfoWidth(value),9)
+    return width
+  end
+
+  -- Keep the symbol visible even when the translated prompt is truncated.
+  local nicknameSymbols = {
+    male = { ".....####", ".......##", "......#.#", "..##.#..#", ".#..#....",
+      "#....#...", "#....#...", ".#..#....", "..##....." },
+    female = { "..###..", ".#...#.", "#.....#", ".#...#.", "..###..",
+      "...#...", ".#####.", "...#...", "...#..." },
+  }
+  nicknameHeader = function(self, title, gender, left, width, top)
+    local symbol = nicknameSymbols[gender]
+    local shown = self:fitLabel(title, width - 24)
+    local bearing, dy, w, h = headerTextBounds(shown, ui.fontMetrics,
+      self:labelWidth(shown), ui.font and ui.font:getHeight() or 15)
+    local shadow = self.textShadow ~= false and not self.shadowSuspended and 1 or 0
+    local total = 13 + 4 + w + shadow
+    local x = left + floor((width - total) / 2)
+    RR(x, top + 4, 13, 13, 3, hex("101c30"))
+    ART(symbol, x + (13 - #symbol[1]) / 2, top + 6,
+      { ["#"] = gender == "male" and hex("64c8ff") or hex("ff94b8") })
+    self:label(shown, x + 17 - bearing, top + floor((21 - h - shadow) / 2) - dy, WHITE)
+    return x, total
   end
 
   local function clockPeriod(period)
@@ -375,7 +405,7 @@ return function(H, ui, K)
     local icon, iconTop, iconHeight = clockPeriod(period)
     -- Cached frames can outlive a blink phase; keep the time readable at rest.
     if cg(self) then
-      local bearing, top, w, h = clockTextBounds(value, ui.fontMetrics,
+      local bearing, top, w, h = headerTextBounds(value, ui.fontMetrics,
         self:labelWidth(value), ui.font and ui.font:getHeight() or 12)
       local shadow = self.textShadow ~= false and not self.shadowSuspended and 1 or 0
       w, h = w + shadow, h + shadow
@@ -396,7 +426,7 @@ return function(H, ui, K)
     -- Advances include the digit's trailing blank column. Center the actual
     -- painted group, keeping the suffix and icon gaps independent of bearings.
     local dw = max(0, lcdWidth(digits) - 1)
-    local sl, st, sw, sh = clockTextBounds(suffix, ui.smallFontMetrics,
+    local sl, st, sw, sh = headerTextBounds(suffix, ui.smallFontMetrics,
       self:partyInfoWidth(suffix), ui.smallFont and ui.smallFont:getHeight() or 10)
     local suffixX = dw + 3
     local textWidth = dw + (sw > 0 and 3 + sw or 0)
@@ -772,9 +802,10 @@ return function(H, ui, K)
     GRASS = "70c048", ICE = "68c8d0", FIGHTING = "c03028", POISON = "a040a0",
     GROUND = "d8b058", FLYING = "a890f0", PSYCHIC = "f85888", BUG = "a8b820",
     ROCK = "b8a038", GHOST = "705898", DRAGON = "7038f8", DARK = "705848",
-    STEEL = "b8b8d0", FAIRY = "ee99ac",
+    STEEL = "b8b8d0", FAIRY = "ee99ac", STELLAR = "40b5a5",
   }
   for key, value in pairs(TYPE) do TYPE[key] = hex(value) end
+  TYPE.PSYCHIC_TYPE = TYPE.PSYCHIC
   function H:typeColor(typeId)
     return TYPE[tostring(typeId or "NORMAL"):upper()] or TYPE.NORMAL
   end

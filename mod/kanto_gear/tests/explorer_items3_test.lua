@@ -42,6 +42,12 @@ _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
     local overview = {mapId=id,width=80,height=80,markers={},rows={}}
     for i=1,80 do overview.rows[i]=string.rep(".",80) end
     local model = display.explorerModel(overview)
+    T.check(model.mapFull,"walking view starts on the map")
+    for _,marker in ipairs(model.markers) do
+      T.check(not marker.entrance,"indoor rewards never become pickups on an outdoor door")
+    end
+    display.explorer.mapFull = false
+    model = display.explorerModel(overview)
     T.eq(model.total,5,"native city, indoor rewards and bonus all appear in Explorer")
     T.eq(model.itemsText,"4/4","native Explorer matches the reported completed stamp")
     T.eq(model.itemProgress.optional,1,"native missing event ticket never inflates required total")

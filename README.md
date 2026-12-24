@@ -68,7 +68,7 @@ contest, Frontier and other native screens remain on the game screen.
 
 | App | What it does |
 | --- | --- |
-| **Explorer** | A detailed local map with three zoom levels, encounters, trainers, items and hidden finds. “Here” prioritizes catches you can make now; “All” helps plan the rest of the location. Trainer positions stay still for inspection while your player and camera keep moving. |
+| **Explorer** | A live local map with touch navigation. Open Wild, Trainers or Items below the map to see your progress. “Here” prioritizes catches you can make now. “All” helps plan the rest of the location. |
 | **Map** | Browse the region, inspect places and select an available Fly destination with a movable cursor and a separate confirmation button. |
 | **Party** | Check HP, status, experience, types, held items and moves. Inspect full partner summaries and give or take held items where the game supports them. |
 | **Bag** | Browse pockets, inspect items and use the actions available in the current context, including Use, Give and Toss. A recent-item shortcut stays available while you still own that item. |
@@ -95,6 +95,59 @@ information settings.
 Installing Pokégear or PokéNav also offers optional widgets that open an
 individual card or main-menu feature directly. Add them from Home's Widgets
 tab; each shortcut respects the game's device and feature unlocks.
+
+### Walking with one hand
+
+Explorer opens on the map. Tap an open tile to walk there, even on a
+visible neighboring route. Gear can take you through a gate on the way.
+Taps on blocked tiles can land on a nearby open tile. Drag the map to
+look around. The dots show the remaining path.
+Hold briefly on the map to preview the path and step count. Once the
+magnifier appears, slide to pick an exact tile and lift to go there.
+In dark caves you can only target visible tiles and the magnifier stays off.
+Tap another open tile to change destination mid-step. Tap your character
+or the same destination to stop after this step, or take over with the D-pad.
+Tap the location name to choose walking, running or cycling. In walking
+mode, hold a destination for about half a second and lift your thumb to
+run for one trip. The game or a compatible mod decides when you can run.
+
+The map stays expanded when you enter a building.
+In the field guide, tap the map to close the panel. The Map
+button in a local trainer or item detail previews a path to the target
+without moving your character. Tap the crosshair to return to your position.
+
+For precise control, start a drag on your character and hold in the direction
+you want to move. Drag farther to run, ease back to walk and lift to stop.
+This also works for walking across map edges.
+To talk or inspect something in front of you, hold your character still and
+lift. A short tap still scans when you have the Itemfinder.
+Tap a person on the walking map to approach, face them and press A once,
+including across a counter. The route can adjust if they take a few steps.
+Use the guide tabs for trainer details and items inside buildings. Door
+symbols mark transitions. Tap a door to enter or the exit mat to leave,
+even when you're already standing on it. Tap the steps to ride an escalator.
+
+### Planning a trip
+
+On the region map, select a town or route and choose **Plan Trip**. Where
+**Detail Map** is available, you can look inside a building and choose a
+tile, person, item or sign before setting off. If you choose a person,
+Gear starts the conversation and leaves the first line for you to read.
+
+Review your choices before departure. You can travel on foot, use a bike,
+or allow Fly to shorten the trip when available. Change your choices on
+the way. Explorer and Travel each remember the last choices you made in
+that playthrough.
+
+Both use the game's movement rules and can use available field moves
+such as Surf, Cut and Rock Smash. You handle trainer battles and story
+choices. Gear can resume after a battle, but a knockout ends the trip.
+You may need to take over for puzzles, story events or unusual terrain.
+
+Encounter handling starts on **Manual**. You can let Gear try to flee from
+ordinary wild battles, use Repels from your Bag, or do both. Enable
+**Stop if uncaught** to take over when you encounter a species you still
+need. Repels are consumed and can prevent encounters before they begin.
 
 ### Notifications
 
@@ -143,6 +196,10 @@ Choose what Gear reveals under **Options → Discovery**:
 | **Everything** | All information, including hidden items, unvisited locations, future tasks, genes and egg contents. This does not unlock anything in the game. |
 | **Custom** | Start from your current preset and choose individual information switches in Exploration, Pokédex, Battle, Partner Data and Stamps. Each switch has an explanation and applies across apps, widgets and battle views. |
 
+In dark caves, **Guide** and **Custom** with the live map enabled show up to
+three tiles around you until you use Flash. **Everything** keeps the entire
+map visible. **Vanilla** keeps the live map off.
+
 Native menus also gain matching touch pages for shops, PC storage and item
 storage, dialogue choices, naming, move learning, PP recovery, saving and game
 options. Gen 2 Pokégear and the Gen 3 PokéNav menu have companion controls.
@@ -171,6 +228,16 @@ Friendly and opposing targets have explicit labels. Empty PP and unavailable
 moves are marked, and touch feedback only plays when a control can act.
 Specialized, tutorial and native online flows retain the original controls
 when Gear cannot safely take ownership.
+
+In Gen 3, **Gear** and **Full Gear** show live battle types. Move cards warn
+when a move has a quarter of its PP or less. With compatible versions of
+[WoobleDex](https://github.com/poooooby/national_dex_gen3) or
+[Galar Rising](https://github.com/poooooby/max-raids), open Fight and tap the
+special action above the moves to preview it. Tap again to cancel or choose
+a move to confirm. The installed mods decide which actions are available.
+Dynamax takes priority when offered. Max Raids keep their own controls.
+Gear pauses [OmniUI](https://github.com/1Jamie/omni_ui)'s battle overlay
+while it controls the menus. All three mods are optional.
 
 <p align="center">
   <img src="screenshots/4.0-battle-root-cgear-dark.png" width="49%" alt="C-Gear battle command screen">
@@ -327,8 +394,9 @@ and released under the [MIT License](LICENSE). Spanish was contributed by
 and Brazilian Portuguese by [**Solid One (@leomontenegro6)**](https://github.com/leomontenegro6),
 with translation assistance from Gemini.
 Special thanks to [@Rocky5150](https://github.com/Rocky5150) for extensive device testing.
-Thanks to [@poooooby](https://github.com/poooooby) for WoobleSpritePack
-support in Gen 1 and 2.
+Thanks to [Wooble (@poooooby)](https://github.com/poooooby) for WoobleSpritePack
+support in Gen 1 and 2 and the [Gear Link](https://github.com/poooooby/gear-link)
+battle extensions adapted for Kanto Gear.
 
 Font credits:
 

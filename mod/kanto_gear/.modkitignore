@@ -5,6 +5,7 @@ tests/achievements_test.lua
 tests/auto_battle_screen_test.lua
 tests/bag_actions_gen3_cases.lua
 tests/bag_runtime_test.lua
+tests/battle_extensions_test.lua
 tests/battle_modes_test.lua
 tests/calendar_runtime_test.lua
 tests/compat_test.lua
@@ -19,7 +20,9 @@ tests/display_scaling_runtime_test.lua
 tests/display_scaling_test.lua
 tests/display_setup_model_test.lua
 tests/display_setup_runtime_test.lua
+tests/emerald_encounters_test.lua
 tests/emerald_item_pc_test.lua
+tests/emerald_journey_test.lua
 tests/emerald_native_test.lua
 tests/emerald_runtime_test.lua
 tests/emerald_summary_test.lua
@@ -31,11 +34,13 @@ tests/explorer_snapshot3_test.lua
 tests/front_art_test.lua
 tests/fruit_trees_test.lua
 tests/gen1_gifts_test.lua
+tests/gen1_passage_test.lua
 tests/gen1_rewards_test.lua
 tests/gen2_compat_test.lua
 tests/gen2_gifts_test.lua
 tests/gen2_pokegear_app_test.lua
 tests/gen2_rewards_test.lua
+tests/gen3_battle_extensions_test.lua
 tests/gen3_battle_hints_test.lua
 tests/gen3_battle_presentation_test.lua
 tests/gen3_controls_test.lua
@@ -49,6 +54,7 @@ tests/gen3_encounters_test.lua
 tests/gen3_field_test.lua
 tests/gen3_fixture.lua
 tests/gen3_full_battle_test.lua
+tests/gen3_gate_test.lua
 tests/gen3_gifts_test.lua
 tests/gen3_inventory_projection_test.lua
 tests/gen3_level_up_test.lua
@@ -84,6 +90,7 @@ tests/i18n_test.lua
 tests/image_filter_test.lua
 tests/item_page_cases.lua
 tests/legacy_bag_test.lua
+tests/legacy_gate_test.lua
 tests/legacy_party_test.lua
 tests/legacy_pc_runtime_test.lua
 tests/legacy_save_test.lua
@@ -180,3 +187,4 @@ tests/unified_handoff_test.lua
 tests/unified_naming_test.lua
 tests/unified_summary_test.lua
 tests/v4_stamp_test.lua
+tests/walk_runtime_test.lua

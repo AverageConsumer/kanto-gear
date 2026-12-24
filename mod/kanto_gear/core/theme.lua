@@ -156,7 +156,7 @@ local TYPE_LABELS = {
   NORMAL = true, FIGHTING = true, FLYING = true, POISON = true, GROUND = true,
   ROCK = true, BUG = true, GHOST = true, STEEL = true, FIRE = true,
   WATER = true, GRASS = true, ELECTRIC = true, PSYCHIC = true, ICE = true,
-  DRAGON = true, DARK = true, FAIRY = true,
+  DRAGON = true, DARK = true, FAIRY = true, STELLAR = true,
 }
 
 local function localizedType(theme, id, prefix)

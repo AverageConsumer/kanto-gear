@@ -631,7 +631,7 @@ function love.load()
   local legacyNaming = screen == "legacy_naming"
   local legacyLevelUp = screen == "legacy_level_up"
   local legacyMoveNew = screen == "legacy_move_new"
-  local legacyMoveForget = screen == "legacy_move_forget"
+  local legacyMoveForget = screen == "legacy_move_forget" or screen == "legacy_move_forget_psychic"
   local legacyMoveInfo = screen == "legacy_move_info"
   local legacyEnemyInfo = screen == "legacy_enemy_info"
   local legacyEnemyProfile = screen == "legacy_enemy_profile"
@@ -790,7 +790,7 @@ function love.load()
     or screen == "battle_targets" and "CHOOSE TARGET" or startMenu and "CHOOSE ACTION"
     or pokenavMenu and "POKéNAV"
     or pokegearScreen and "POKéGEAR"
-    or legacyNaming and "NAME INPUT"
+    or legacyNaming and (os.getenv("KANTO_GEAR_PREVIEW_NICKNAME_TITLE") or "NAME INPUT")
     or legacyLevelUp and "LEVEL UP"
     or legacyMoveNew and "NEW MOVE"
     or legacyMoveForget and "FORGET MOVE"
@@ -863,7 +863,7 @@ function love.load()
       and not battleBag and not battleBagTransition
       and not battleSpecial then
     local headerOffset = summary and -1 or 0
-    if not (legacyMoveInfo or legacyPcRoot or pokedexHabitat
+    if not (legacyMoveInfo or legacyPcRoot or screen == "storage_grid" or pokedexHabitat
         or pokedexMoves or pokedexProfile or memo or memoTransition
         or moves or movesTransition or summary
         or transition and transitionProgress >= 0.42) then
@@ -886,7 +886,8 @@ function love.load()
         and not trainerScreen
         and not trainerSteps and not tools and not settings and not swapMode and not noticeHistory and (summary or moves or memo or memoTransition
         or movesTransition or transition and transitionProgress >= 0.42
-        or not context) or toolsScreen and toolPages > 1), headerOffset)
+        or not context) or toolsScreen and toolPages > 1), headerOffset,
+      legacyNaming and os.getenv("KANTO_GEAR_PREVIEW_NICKNAME_GENDER"))
     if context then
       local left, width = 26, 112
       assert(math.abs(titleX - left - (width - titleWidth - (titleX - left)))
@@ -1123,6 +1124,9 @@ function love.load()
     theme:detailChevron(222, 41, colors.green)
 
     local overview, markers = routeOverview(), nil
+    if os.getenv("KANTO_GEAR_PREVIEW_DARK_CAVE") == "1" then
+      overview.cave = assert(loadfile(root .. "/mod/kanto_gear/core/cave.lua"))()
+    end
     if itemMap then
       markers = {}
       for _, item in ipairs(items) do
@@ -1301,6 +1305,14 @@ function love.load()
           if uncaught then love.graphics.setShader() end
         end,
       }
+      if explorerMap and os.getenv("KANTO_GEAR_PREVIEW_WALK") == "1" then
+        local node = { x = explorerModel.player.x, y = explorerModel.player.y }
+        explorerModel.walk = { node = node }
+        for i = 1, 9 do
+          node.next = { x = node.x + (i <= 5 and 1 or 0), y = node.y + (i > 5 and 1 or 0) }
+          node = node.next
+        end
+      end
       theme:explorer(explorerModel)
       if explorerTrainerDetail then
         local first, second = theme:splitPartyInfo(selected.label, 75)
@@ -1333,9 +1345,10 @@ function love.load()
         end
         return false
       end
-      softAssert(theme:explorerHit(211 * sx, 40 * sx,
-        explorerModel) == "map_toggle",
-        "Explorer map expand control is always interactive")
+      if not explorerMap then
+        softAssert(theme:explorerHit(223 * sx, 39 * sx, explorerModel) == "recenter",
+          "Explorer guide has a return-to-player control")
+      end
       local visibleItems = 0
       for _, row in ipairs(itemRows) do
         if enhanced or row.kind ~= "hidden" or row.done then
@@ -1346,14 +1359,9 @@ function love.load()
           == #(overview.markers or {}) + visibleItems + #trainerRows + (fruitCase and 2 or 0),
         "Explorer only reveals hidden-item markers in spoiler mode")
       if explorerMap then
-        softAssert(theme:explorerHit(20 * sx, 61 * sx,
-            explorerModel) == (explorerModel.mapZoom > 1 and "zoom_out" or nil)
-          and theme:explorerHit(73 * sx, 61 * sx,
-            explorerModel) == (explorerModel.mapZoom < 3 and "zoom_in" or nil)
-          and theme:explorerHit(120 * sx, 61 * sx,
-            explorerModel) == nil
-          and theme:explorerHit(210 * sx, 61 * sx,
-            explorerModel) == nil
+        softAssert(theme:explorerHit(40 * sx, 190 * sx, explorerModel) == "wild"
+          and theme:explorerHit(120 * sx, 190 * sx, explorerModel) == "trainers"
+          and theme:explorerHit(200 * sx, 190 * sx, explorerModel) == "items"
           and (not explorerModel.canScan
             or actionIsReachable("player_scan")),
           "Explorer fullscreen tools are interactive without map click-through")
@@ -1366,8 +1374,8 @@ function love.load()
           and theme:explorerHit(50 * sx, 170 * sx, explorerModel) == "row"
           and theme:explorerHit(219 * sx, 146 * sx, explorerModel)
             == (explorerModel.pages > 1 and "next" or nil)
-          and mapMarkerIsReachable("item")
-          and mapMarkerIsReachable("trainer")
+          and theme:explorerHit(120 * sx, 128 * sx, explorerModel) == "trainers"
+          and theme:explorerHit(200 * sx, 128 * sx, explorerModel) == "items"
           and (not explorerModel.canScan
             or actionIsReachable("player_scan")),
           "Explorer gallery and map markers are interactive")
@@ -1619,6 +1627,15 @@ function love.load()
         { name = "CAUDA CHICOTE", type = "NORMAL", typeLabel = "NORMAL", ppText = "30/30", powerText = "--", accuracyText = "100" },
         { name = "ONDA DE TROVÃO", type = "ELECTRIC", typeLabel = "ELÉTRICO", ppText = "20/20", powerText = "--", accuracyText = "100" },
       }
+    end
+    local extension = os.getenv("KANTO_GEAR_PREVIEW_EXTENSION")
+    if extension then
+      mon.actionButton = { label = extension, type = "STELLAR", armed = true,
+        wild = os.getenv("KANTO_GEAR_PREVIEW_BATTLE") == "wild" }
+      mon.moves[1].category, mon.moves[2].category = "SPECIAL", "PHYSICAL"
+      mon.moves[1].name = "GIGAVOLT HAVOC"
+      mon.moves[1].type = "ELECTRIC"
+      mon.moves[4].disabled, mon.moves[4].disabledLabel = true, "NO Z-MOVE"
     end
     for _, move in ipairs(mon.moves) do move.typeLabel = labelTheme:typeName(move.type) end
     return mon
@@ -1925,8 +1942,8 @@ function love.load()
       theme:pcNotice({ kind = "pokemon", lines = { "BILL'S PC", "ACCESSED." }, now = 1 })
     else
       local SP = assert(loadfile(root .. "/mod/kanto_gear/ui/pages/storage.lua"))()
-      local items = SP.box({ primary = { label = "WITHDRAW", value = 1 }, cancel = { label = "CANCEL", value = 2 },
-        capacity = 20, name = "BOX 3", monAt = function(slot) return slot <= 7 and slot or nil end,
+      local items = SP.box({ primary = { label = translate("WITHDRAW"), value = 1 }, cancel = { label = translate("CANCEL"), value = 2 },
+        capacity = 20, name = format("BOX %d", 3), monAt = function(slot) return slot <= 7 and slot or nil end,
         enabled = function() return true end })
       local model = { name = nil, entries = {} }
       for i, item in ipairs(items) do
@@ -2101,8 +2118,16 @@ function love.load()
         choices = { "YES", "NO" },
         drawPokemon = function(x, y, size) drawPortrait(slot, x, y, size, false) end })
     elseif legacyMoveForget then
+      if screen == "legacy_move_forget_psychic" then
+        local function psychic(name, power, pp)
+          return { name = name, type = "PSYCHIC_TYPE", typeLabel = labelTheme:typeName("PSYCHIC_TYPE"),
+            ppText = pp, powerText = power, accuracyText = "100", available = true }
+        end
+        newMove = psychic("PSYCHIC", "90", "10/10")
+        mon.moves[2] = psychic("CONFUSION", "50", "25/25")
+      end
       for _, move in ipairs(mon.moves) do move.available = true end
-      MovePage.draw(theme, { newMove = newMove, moves = mon.moves, details = true, newLabel = "NEW" })
+      MovePage.draw(theme, { newMove = newMove, moves = mon.moves, details = true, newLabel = translate("NEW") })
     else
       theme:battleMoveInfoBody(newMove,
         theme:moveHasStab(mon, newMove))
@@ -2222,7 +2247,8 @@ function love.load()
     items[#items + 1] = { label = "abc", action = "case" }
     items[#items + 1] = { label = "DEL", action = "delete" }
     items[#items + 1] = { label = "OK", action = "confirm" }
-    theme:naming(Naming.model(gen1 and "RED" or "GOLD", items, 8, 3,
+    theme:naming(Naming.model(os.getenv("KANTO_GEAR_PREVIEW_NICKNAME_TITLE") and "Leoncio"
+      or gen1 and "RED" or "GOLD", items, 8, 3,
       os.getenv("KANTO_GEAR_PREVIEW_KEYBOARD") or "qwerty"))
   elseif legacyLevelUp then
     local levelModel = { name = gen1 and "TAUROS" or "FERALIGATR",
@@ -2364,7 +2390,7 @@ function love.load()
         { key = "battle_view", label = "BATTLE VIEW", value = "COMPANION", raw = "standard", choices = { { "COMPANION", "standard" }, { "INFO", "info" }, { "GEAR", "gear" }, { "FULL GEAR", "full" } } },
         { key = "auto_battle_screen", label = "AUTO BATTLE SCREEN", value = "ON", raw = true, choices = { { "OFF", false }, { "ON", true } } },
         { key = "caught_icon", label = "CAUGHT ICON", value = "ON", raw = true, choices = { { "OFF", false }, { "ON", true } } },
-        { key = "type_hints", label = "TYPE HINTS", value = "ON", raw = true, choices = { { "OFF", false }, { "ON", true } } },
+        { key = "type_hints", label = "TYPE MATCHUPS", value = "ON", raw = true, choices = { { "OFF", false }, { "ON", true } } },
       },
       notifications = {
         { key = "notice_shiny", label = "SHINY HUNT", value = "WITH SOUND", raw = "full",
@@ -2386,7 +2412,7 @@ function love.load()
         { action = "reset_options", label = "RESET OPTIONS", value = "TAP AGAIN", description = "Tap again to reset every option." },
       },
     })[which] or {
-      { key = "info_level", label = "INFO", value = "ENHANCED", raw = "enhanced", choices = { { "VANILLA", "purist" }, { "MORE", "enhanced" }, { "ALL", "spoiler" } } },
+      { key = "info_level", label = "INFO", value = "ENHANCED", raw = "enhanced", choices = { { "VANILLA", "purist" }, { "ENHANCED", "enhanced" }, { "SPOILERS", "spoiler" } } },
     }
     local info = assert(loadfile(root .. "/mod/kanto_gear/core/settings_info.lua"))()
     for _, row in ipairs(rows) do row.info = info.help[row.key or row.action] or row.info end
@@ -3320,10 +3346,25 @@ function love.load()
       if subject == player then drawPortrait(slot, x, y, size, fainted)
       else drawPortrait(gen1 and 4 or 2, x, y, size, fainted) end
     end
+    if os.getenv("KANTO_GEAR_PREVIEW_LIVE_TYPES") == "1" then
+      player.types, enemy.types = { "WATER", "ICE" }, { "PSYCHIC" }
+      mon.moves[1].pp, mon.moves[1].maxPp, mon.moves[1].ppText = 3, 15, "3/15"
+    else
+      player.types = nil
+    end
+    if mon.actionButton then
+      player.types = { "WATER", "ICE", "FAIRY" }
+      player.mark = { label = "TERA", type = "STELLAR" }
+      enemy.mark = { label = "DYNAMAX" }
+      player.chips = { { text = "ATK 2x", up = true }, { text = "SPD 0.5x" } }
+      enemy.chips = { { text = "DEF 1.5x", up = true }, { text = "ATK 2x", up = true },
+        { text = "SPD 0.5x" }, { text = "EVA 2x", up = true } }
+      enemy.name = "LONG OPPONENT"
+    end
     if screen == "battle_full_moves" then
       theme:battleFullStatuses(player, enemy, portrait, playerTeam, enemyTeam)
       for _, move in ipairs(mon.moves) do move.available = true end
-      mon.moves[4].disabled, mon.moves[4].disabledLabel = true, "NO PP"
+      mon.moves[4].disabled, mon.moves[4].disabledLabel = true, mon.actionButton and "NO Z-MOVE" or "NO PP"
       mon.details = true
       mon.types = { "WATER" }
       mon.moves[1].effectiveness, mon.moves[2].effectiveness, mon.moves[3].effectiveness = 20, 5, 10

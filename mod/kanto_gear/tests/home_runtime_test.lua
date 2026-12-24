@@ -439,10 +439,13 @@ tap(5, 5)
 T.eq(page(), "HOME", "Map header back returns Home")
 
 T.check(display.openHomeApp("explorer"), "Explorer opens from Home")
-display.explorer.view = "wild"
+T.check(display.explorer.mapFull and not display.explorer.view, "Explorer starts on the live map")
+-- This Home fixture has no terrain. The walking suite exercises the actual tab hit.
+display.explorer.view, display.explorer.mapFull = "wild", false
 tap(5, 5)
 T.eq(page(), "LOCAL", "Explorer back closes its internal view first")
 T.eq(display.explorer.view, nil, "Explorer internal view closes")
+T.check(display.explorer.mapFull, "back restores walking view")
 T.eq(home.activeApp, "explorer", "Explorer remains open after internal back")
 tap(5, 5)
 T.eq(page(), "HOME", "Explorer root back returns Home")

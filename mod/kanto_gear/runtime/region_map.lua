@@ -195,7 +195,7 @@ return function(
         or (index >= 46 and index < 94 and region == "kanto")
       local x, y = mapPoint(entry)
       if sameRegion and x and y then
-        points[#points + 1] = { id = flyIds[id] or id, region = region,
+        points[#points + 1] = { id = flyIds[id] or id, landmark = id, region = region,
           name = tostring(entry.name or entry.label or id):gsub("<LF>", " "):gsub("\n", " "),
           x = (x - 20) / 0.75, y = (y - (compat.isGen2() and 20 or 22)) / 0.75,
           flyPoint = flyIds[id] ~= nil, flyable = eligible[id] ~= nil }
@@ -225,6 +225,17 @@ return function(
   function displayRuntime.tapRegionMap(x, y)
     local model = displayRuntime.regionMapModel()
     if not model.pick then return end
+    local state, Page = displayRuntime.regionCursor, displayRuntime.RegionPage
+    local hx, hy = x * THEME.hgssScale, y * THEME.hgssScale
+    if state.selected and not state.fly and Page.confirmHit(hx,hy) then
+      local dest = displayRuntime.journeyDestination(Page.target(state,model))
+      if dest and dest.detail and (dest.here or hx>=122) then
+        displayRuntime.openTravelPreview(dest)
+      elseif dest and (not dest.detail or hx<118) then
+        displayRuntime.openDeparture(dest)
+      end
+      return
+    end
     local action, target = displayRuntime.RegionPage.tap(displayRuntime.regionCursor, model,
       x * THEME.hgssScale, y * THEME.hgssScale, canFly())
     if action == "fly" then displayRuntime.flyRegionTarget(target) end
@@ -242,6 +253,16 @@ return function(
 
   local function drawMap()
     if THEME.style == "hgss" then
+      local detail=displayRuntime.prepareTravelPreview()
+      if detail then
+        header(THEME.hgss:fitPartyInfo(detail.name,112),true,false)
+        render.G.push()
+        render.G.scale(1/THEME.hgssScale,1/THEME.hgssScale)
+        if detail.departure then THEME.hgss:departure(detail)
+        else THEME.hgss:travelDetail(detail) end
+        render.G.pop()
+        return
+      end
       local model = displayRuntime.regionMapModel()
       local state, Page = displayRuntime.regionCursor, displayRuntime.RegionPage
       header(THEME:translate("MAP"), true, false)
@@ -251,6 +272,7 @@ return function(
         local available = canFly()
         model.status = Page.status(state, target, available)
         model.interactive, model.fly = true, state.fly == true
+        if state.selected and not state.fly then model.walkTarget = displayRuntime.journeyDestination(target) end
         model.canFly = Page.ready(state, target, available)
         if session.touchDown and session.touchDown.mapModel and displayRuntime.touchGuard:allow(love.timer.getTime(), session.touchDown.epoch) then
           model.preview = { Page.preview(session.touchDown.mapPointerX or session.touchDown.mapX,

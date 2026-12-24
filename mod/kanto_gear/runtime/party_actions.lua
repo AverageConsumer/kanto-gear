@@ -65,6 +65,10 @@ return function(
     elseif id == "achievements" then
       local state = displayRuntime.achievements
       state.view, state.page, state.selected = "goals", 1, nil
+    elseif id == "explorer" then
+      displayRuntime.stopWalk()
+      local e = displayRuntime.explorer
+      e.mapFull, e.view, e.selected, e.page, e.detailPage = true, nil, nil, 1, 1
     elseif id == "pokedex" then
       displayRuntime.pokedex.view, displayRuntime.pokedex.page = "index", 1
       displayRuntime.pokedex.habitatPage = 1

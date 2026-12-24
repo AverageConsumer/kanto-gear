@@ -99,8 +99,7 @@ return function(
     local overview = loadLocalMap()
     if THEME.style == "hgss" then
       header(THEME:translate("EXPLORER"),
-        displayRuntime.explorer.selected ~= nil
-          or displayRuntime.explorer.mapFull
+        not displayRuntime.explorer.mapFull
           or displayRuntime.home.activeApp ~= nil, false)
       render.G.push()
       render.G.scale(1 / THEME.hgssScale, 1 / THEME.hgssScale)
@@ -182,6 +181,9 @@ return function(
         box("fill", px, py, 1, 1, THEME.localMap.playerCore)
         box("fill", px + direction[1] * 2,
             py + direction[2] * 2, 1, 1, THEME.localMap.player)
+      end
+      if overview.cave then
+        overview.cave.shade(box, focusX and focusY and pos, left, top, density * scale, 2, 20, 156, 106)
       end
       render.G.setScissor()
       button(134, 22, 22, 16, session.localMapZoom .. "x", false)

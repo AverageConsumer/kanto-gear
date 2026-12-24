@@ -3,7 +3,9 @@ return function(
   customBattleLayout, displayRuntime, hgssRuntime, inlineDisplay, inverted, mod,
   moveGridLayout, render, session, usePalette
 )
-  function displayRuntime.clearExplorerSnapshot()
+  function displayRuntime.clearExplorerSnapshot(keepWalk)
+    if displayRuntime.connections then displayRuntime.connections.release(session.localMap) end
+    if not keepWalk and displayRuntime.stopWalk then displayRuntime.stopWalk() end
     local preview = displayRuntime.explorer.locationPreview
     if preview and preview.locationImage then preview.locationImage:release() end
     if preview and preview.locationRenderer then preview.locationRenderer:release() end
@@ -11,12 +13,14 @@ return function(
     local snapshot = displayRuntime.explorer.mapSnapshot
     if not snapshot then return end
     if snapshot.canvas then snapshot.canvas:release() end
+    if snapshot.terrain then snapshot.terrain:release() end
     displayRuntime.explorer.mapSnapshot = nil
     displayRuntime.explorer.renderModel = nil
   end
 
-  local function invalidateLocalMap(preserveSnapshot)
-    if not preserveSnapshot then displayRuntime.clearExplorerSnapshot() end
+  local function invalidateLocalMap(preserveSnapshot, keepWalk)
+    if preserveSnapshot then displayRuntime.connections.release(session.localMap)
+    else displayRuntime.clearExplorerSnapshot(keepWalk) end
     if displayRuntime.nativeMap then displayRuntime.nativeMap:release() end
     if session.localMapImage and session.localMapImage.release then session.localMapImage:release() end
     session.localMap, session.localMapImage = nil, nil
@@ -24,8 +28,8 @@ return function(
     displayRuntime.mapRefresh.homeModel = nil
     displayRuntime.home.widgetCache = nil
     displayRuntime.explorer.selected, displayRuntime.explorer.page,
-      displayRuntime.explorer.data, displayRuntime.explorer.mapFull,
-      displayRuntime.explorer.mapZoom = nil, 1, nil, false, 1
+      displayRuntime.explorer.data, displayRuntime.explorer.mapFull = nil, 1, nil, true
+    displayRuntime.explorer.view = nil
   end
 
   displayRuntime.displayBridge = {}

@@ -27,7 +27,12 @@ local function interaction(run, display)
   local function input(action,x,y)
     touch(("%s,%d,%d"):format(action,x,y),240,216)
   end
-  local function settle() display.syncTouchGuard(); now=now+1 end
+  local function settle()
+    if display.touchGuard.pending then
+      hook(run,"input.step")(function() end,display.sourceGame,1/60)
+    end
+    display.syncTouchGuard(); now=now+1
+  end
   local fly,calls,received=display.flyRegionTarget,0
   display.flyRegionTarget=function(selected)
     calls=calls+1;received=selected
@@ -61,6 +66,33 @@ local function interaction(run, display)
   up(tap,"page","MAP",true); settle(); display.regionCursor.fly=false
   settle(); input("tap",70,70); input("tap",120,170)
   T.eq(calls,1,"browse taps cannot fly")
+  local resolve,begin,preview=display.journeyDestination,display.beginJourney,display.openTravelPreview
+  local walks={}
+  display.journeyDestination=function() return {id="TOWN",detail=true,name="Town"} end
+  local selected
+  display.beginJourney=function(_,_,settings) walks[#walks+1]="town"; selected=settings end
+  display.openTravelPreview=function() walks[#walks+1]="detail" end
+  settle(); input("down",120,170); input("up",120,170)
+  T.eq(#walks,0,"gap between actions stays inert")
+  settle(); input("down",57,170); input("up",57,170)
+  T.check(display.travelPreview and display.travelPreview.departure and #walks==0,
+    "selecting the town only opens departure options")
+  settle(); input("down",130,196); input("move",40,165); input("up",130,196)
+  T.eq(#walks,0,"dragging off Start cannot set out")
+  settle(); input("tap",40,196)
+  T.check(not display.travelPreview and display.regionCursor.selected,"back keeps the selected town")
+  settle(); input("tap",57,170)
+  settle(); input("tap",166,63); input("tap",198,133)
+  input("tap",120,164); input("tap",170,99); input("tap",120,128)
+  input("down",130,196); input("tap",130,196)
+  T.eq(#walks,0,"duplicate tap waits for release")
+  input("up",130,196)
+  T.check(selected and selected.mode=="bike" and selected.textSpeed=="fast","both choices reach the journey")
+  T.check(selected and selected.encounters=="both" and selected.stopUncaught,
+    "encounter policy and uncaught exception reach the journey")
+  settle(); input("down",179,170); input("up",179,170)
+  T.eq(table.concat(walks,","),"town,detail","walking and preview are separate actions in browse mode")
+  display.journeyDestination,display.beginJourney,display.openTravelPreview=resolve,begin,preview
   display.regionCursor.fly=true; settle(); input("tap",70,70)
   target.flyable=false; input("tap",120,170)
   T.eq(calls,1,"a revoked visit disables the button before dispatch")

@@ -73,19 +73,18 @@ return function(
       return
     end
     if session.page == "LOCAL" and THEME.style == "hgss"
-        and (displayRuntime.explorer.selected
-          or displayRuntime.explorer.view
-          or displayRuntime.explorer.mapFull) then
+        and (displayRuntime.explorer.locationPreview or not displayRuntime.explorer.mapFull) then
       local explorer = displayRuntime.explorer
       if explorer.locationPreview then
         local preview = explorer.locationPreview
         if preview.locationImage then preview.locationImage:release() end
         if preview.locationRenderer then preview.locationRenderer:release() end
         explorer.locationPreview = nil
-      elseif explorer.mapFull then explorer.mapFull = false
-      elseif explorer.selected then
-        explorer.view, explorer.selected, explorer.detailPage = nil, nil, 1
-      else explorer.view, explorer.page = nil, 1 end
+      elseif explorer.selected and explorer.view ~= "fruit" then
+        explorer.selected, explorer.detailPage = nil, 1
+      else
+        explorer.mapFull, explorer.view, explorer.selected, explorer.page = true, nil, nil, 1
+      end
       session.dirty = true
       return
     end

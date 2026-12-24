@@ -76,6 +76,10 @@ return function(mod)
     areaName, assist, compat, displayRuntime, drawSprite, guideData,
     hasItemfinder, hgssRuntime, localMapGrid, mod, render, screenState,
     session)
+  install("runtime/walk", assist, compat, displayRuntime, mod, screenState, session)
+  install("runtime/journey", assist, compat, displayRuntime, mod, screenState, session,
+    THEME, textTouch, locationEntry, dialogueChoice, canFly, flyTargets)
+  install("runtime/travel_preview", displayRuntime, compat, session, THEME, mod, render, areaName, assist)
   install("runtime/social",
     THEME, areaName, color, compat, displayRuntime, header,
     mod, render, screenState, session)
@@ -101,6 +105,8 @@ return function(mod)
     session, text)
   install("runtime/modules", THEME, displayRuntime, mod, session)
   mod.exports.modules = displayRuntime.gearModules.exports
+  install("runtime/battle_extensions", displayRuntime, mod, session)
+  mod.exports.battleUi = displayRuntime.battleExtensions.exports
   install("runtime/store",
     THEME, areaName, assist, compactSteps, compat, displayRuntime,
     drawSprite, header, loadLocalMap, partyData, render, session)

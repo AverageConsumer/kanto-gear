@@ -73,6 +73,60 @@ T.eq(display.localMapPosition().x, 2, "older hosts fall back to logical cells")
 world.player.px, world.player.py = 36, 52
 local rows = {} for i = 1, 36 do rows[i] = string.rep(" ", 40) end
 local overview = { mapId = "FIX_ROUTE", width = 40, height = 36, rows = rows, markers = {} }
+do
+  local H, frame = theme.hgss, {x=0,y=0,w=160,h=100}
+  local npc = {moving=true,targetX=21,targetY=16}
+  local walker = {kind="person",x=20,y=16,npc=npc,previous={x=19,y=16,expires=.18}}
+  local opts = {markers={walker},walking=true,full=true,cellSize=16,focus=walker}
+  local layout = H.mapLayout(overview,0,0,frame.w,frame.h,opts)
+  local function hit(x)
+    return H:mapMarkerAt(layout.left+(x+.5)*layout.tileSize,layout.top+16.5*layout.tileSize,overview,frame,opts)
+  end
+  T.eq(hit(21),1,"catch the next step of a moving person")
+  T.eq(hit(19),1,"allow a late tap on the last displayed step")
+  opts.markers[2]={kind="person",x=21,y=16}
+  T.eq(hit(21),2,"visible neighbour wins over another NPC's step")
+  opts.markers[2]=nil
+  opts.player={x=19,y=16}
+  T.eq(hit(19),nil,"the old cell cannot steal a player touch")
+  opts.player=nil
+  now=.2
+  T.eq(hit(19),nil,"the old cell returns to normal walking")
+  now=0
+end
+do
+  local cave = assert(loadfile(path .. "/core/cave.lua"))()
+  local player, marker = { x = 20, y = 16 }, { x = 24, y = 16, kind = "trainer" }
+  local frame = { x = 0, y = 0, w = 160, h = 100 }
+  local opts = { player = player, markers = { marker }, focus = marker }
+  overview.cave = cave
+  local H = theme.hgss
+  local layout = H.mapLayout(overview, 0, 0, frame.w, frame.h, opts)
+  T.eq(layout.left + (player.x + .5) * 8, 80, "darkness keeps the camera on the player")
+  T.eq(H:mapMarkerAt(107, 50, overview, frame, opts), nil, "hidden marker cannot be hit from the light")
+  marker.x = 23
+  T.eq(H:mapMarkerAt(108, 50, overview, frame, opts), nil, "black pixels cannot select a nearby marker")
+  T.eq(H:mapMarkerAt(107, 50, overview, frame, opts), 1, "last lit pixel remains interactive")
+  T.eq(cave.visible(layout, nil, 80, 50), false, "an unknown position cannot reveal the map")
+  player.x, player.y = 20.25, 16.75
+  opts.full = true
+  for zoom = 1, 3 do
+    opts.zoom = zoom
+    layout = H.mapLayout(overview, 0, 0, frame.w, frame.h, opts)
+    local shaded = {}
+    cave.shade(function(_, x, y, w, h)
+      for py = math.max(2, y), math.min(97, y + h - 1) do
+        for px = math.max(2, x), math.min(157, x + w - 1) do shaded[py * 160 + px] = true end
+      end
+    end, player, layout.left, layout.top, layout.tileSize, 2, 2, 156, 96)
+    local match = true
+    for py = 2, 97 do for px = 2, 157 do
+      if cave.visible(layout, player, px, py) == (shaded[py * 160 + px] == true) then match = false end
+    end end
+    T.check(match, "lit pixels and marker hits agree at zoom " .. zoom)
+  end
+  overview.cave = nil
+end
 local model = display.explorerModel(overview)
 now = 0.1
 world.player.px = 40
@@ -488,11 +542,38 @@ do
   theme.hgss:mapOverview(map, 7, 53, 226, 84, opts)
   T.eq(draws, 3, "intentional zoom change redraws the map once")
   T.eq(snapshot.canvas, canvas, "zoom reuses the same viewport allocation")
+  -- The game already supplies night palettes. The Explorer tint must only
+  -- touch terrain, even when the map and actors share a cached snapshot.
+  local terrainTarget, actorTarget, actorShader, markerDraws = nil, nil, nil, 0
+  map.drawTerrain = function() terrainTarget = love.graphics.getCanvas() end
+  opts.mapInk = {}
+  opts.markers = { {kind="trainer", x=25, y=19, state="open"} }
+  opts.drawTrainer = function()
+    actorTarget, actorShader = love.graphics.getCanvas(), love.graphics.getShader()
+    markerDraws = markerDraws+1
+  end
+  theme.hgss:mapOverview(map, 7, 53, 226, 84, opts)
+  local terrain = snapshot.terrain
+  T.check(terrain and terrain ~= canvas and terrainTarget == terrain, "tint uses the terrain surface only")
+  T.eq(terrain:getWidth(),452,"small cells average four terrain samples per map pixel")
+  T.eq(terrain:getHeight(),168,"only the current viewport is sampled at double resolution")
+  T.check(actorTarget == canvas and not actorShader, "trainer keeps its native palette")
+  theme.hgss:mapOverview(map, 7, 53, 226, 84, opts)
+  T.eq(markerDraws, 1, "unchanged actors stay cached with the finished map")
+  T.eq(snapshot.terrain,terrain,"repeated draws keep the terrain allocation")
+  T.eq(love.graphics.getCanvas(), target, "terrain pass restores the original canvas")
+  opts.cellSize = 16
+  theme.hgss:mapOverview(map, 7, 53, 226, 84, opts)
+  T.check(terrain.released,"native cell size releases the doubled surface")
+  terrain = snapshot.terrain
+  T.eq(terrain:getWidth(),226,"native-size cells retain original pixel edges")
   theme.hgss:mapOverview(map, 7, 53, 226, 138, opts)
+  T.check(terrain.released, "resizing releases the previous terrain surface")
   T.check(canvas.released, "resizing the viewport releases its old allocation")
   display.explorer.mapSnapshot = snapshot
   display.clearExplorerSnapshot()
   T.check(snapshot.canvas.released, "closing/reopening releases the viewport cache")
+  T.check(snapshot.terrain.released, "closing releases the terrain surface")
   love.graphics.setCanvas()
 end
 -- The corner portrait clips in physical pixels and preserves its parent clip.

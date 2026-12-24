@@ -362,6 +362,11 @@ assert(not prepareBattleSnapshot({}, {})
                               { itemTitle = "POKE BALLS" }),
        "battle focus sync")
 
+assert(prepareBattleSnapshot({ moves = { { pp = 5 } } }, { moves = { { pp = 5, type = "FAIRY" } } })
+       and prepareBattleSnapshot({ moves = { { effectiveness = 10 } } }, { moves = { { effectiveness = 20 } } })
+       and not prepareBattleSnapshot({ moves = { { type = "FAIRY" } } }, { moves = { { type = "FAIRY" } } }),
+       "a late type or matchup change refreshes the move card once")
+
 assert(categorizedBag({ __pocketIndex = 1 })
        and categorizedBag({ modernBag = {} })
        and not categorizedBag({ screenId = "BagMenu" }),

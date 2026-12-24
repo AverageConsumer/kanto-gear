@@ -109,12 +109,12 @@ return function(
     local dark = selected and not disabled
     box("fill", x, y, 76, 53, disabled and render.PAPER or dark and render.DARK or render.MID)
     outline(x, y, 76, 53, disabled and render.DARK or render.INK)
-    text(fit(THEME:moveName(move, session.game and session.game.data), 10),
+    text(fit(move.extCard and move.extCard.name or THEME:moveName(move, session.game and session.game.data), 10),
          x + 4, y + 4, dark and render.PAPER or render.INK)
     text(unavailable and fit(THEME:translate(unavailable), 10, false)
          or THEME:format("PP %d/%d", move.pp or 0, move.maxPp or 0),
          x + 4, y + 19, dark and render.PAPER or render.DARK)
-    text(fit(THEME:typeName(move.type, mod.content), 7), x + 4, y + 34,
+    text(fit(THEME:typeName(move.extCard and move.extCard.type or move.type, mod.content), 7), x + 4, y + 34,
          dark and render.PAPER or render.DARK)
     if assist("type_hints") then
       text(effectLabel(move.effectiveness), x + 56, y + 34,
@@ -132,12 +132,12 @@ return function(
     local dark = selected and not disabled
     box("fill", 8, y, 144, 27, disabled and render.PAPER or dark and render.DARK or render.MID)
     outline(8, y, 144, 27, disabled and render.DARK or render.INK)
-    text(fit(THEME:moveName(move, session.game and session.game.data), 11),
+    text(fit(move.extCard and move.extCard.name or THEME:moveName(move, session.game and session.game.data), 11),
          12, y + 3, dark and render.PAPER or render.INK)
     text(unavailable and fit(THEME:translate(unavailable), 8, false)
          or THEME:format("PP %d/%d", move.pp or 0, move.maxPp or 0),
          88, y + 3, dark and render.PAPER or render.DARK)
-    text(fit(THEME:typeName(move.type, mod.content), 7), 12, y + 15,
+    text(fit(THEME:typeName(move.extCard and move.extCard.type or move.type, mod.content), 7), 12, y + 15,
          dark and render.PAPER or render.DARK)
     if assist("type_hints") then
       text(effectLabel(move.effectiveness), 110, y + 15,
@@ -148,24 +148,75 @@ return function(
     end
   end
 
+  -- Mod path [Gen 3]: what a battle extension's move screen is handed
+  -- (runtime/battle_extensions.lua registerMoveScreen; one table, refilled per draw):
+  --   key        what its active(ctx) answered
+  --   H          the skin (THEME.hgss): its colours, fonts, buttons, clock, wantAmbient
+  --   full       FULL GEAR (status cards over four keys) or GEAR (team strip over four cards)
+  --   mon        the move view (mon.moves[slot], mon.actionButton, mon.moveIndex, mon.types)
+  --   playerTeam, enemyTeam  the team strip's balls
+  --   cards      the four card rects in the canvas's 240 x 216, where taps land
+  --   actionRect the action button's rect (over the strip's VS)
+  --   focus      the slot the game's cursor is on, or nil
+  --   width, height  the canvas
+  -- and the Gear's own pieces: screen:drawStatus() (the strip, and in FULL GEAR the status
+  -- cards), screen:drawCard(slot), screen:drawActionButton(), screen:stab(move).
+  local moveScreen = { width = 240, height = 216 }
+  function moveScreen:drawStatus()
+    local H = self.H
+    if self.full then
+      H:battleFullStatuses(hgssRuntime.battleStatus("player"), hgssRuntime.battleStatus("enemy"),
+        hgssRuntime.battlePortrait, self.playerTeam, self.enemyTeam, nil, hgssRuntime.battleStatuses())
+    else
+      H:battleTeamStrip(self.playerTeam, self.enemyTeam, true)
+    end
+  end
+  function moveScreen:drawCard(slot)
+    if self.full then self.H:battleFullMoveCard(self.mon, slot) else self.H:battleMoveSlot(self.mon, slot) end
+  end
+  function moveScreen:drawActionButton() self.H:battleActionButton(self.mon.actionButton) end
+  function moveScreen:stab(move) return self.H:moveHasStab(self.mon, move) end
+
+  local function extensionMoves(mon, playerTeam, enemyTeam)
+    local current = session.battle.moveScreen
+    local ext = displayRuntime.battleExtensions
+    if not (current and ext and ext.drawMoveScreen) then return false end
+    local H, full = THEME.hgss, bottomBattleHud()
+    local screen = moveScreen
+    screen.H, screen.full, screen.mon = H, full, mon
+    screen.playerTeam, screen.enemyTeam = playerTeam, enemyTeam
+    screen.cards = full and H.fullBattleActions or H.battleMoveRects
+    screen.actionRect = enemyTeam.wild and H.battleWildActionRect or H.battleActionRect
+    screen.focus = (not full or H.nativeFocus) and mon.moveIndex or nil
+    local drawn = ext.drawMoveScreen(current, screen, render.G, H)
+    if drawn then return true end
+    -- (a screen that failed part-way: the page under the Gear's own again)
+    if drawn == false then H:battleBackdrop() end
+    return false
+  end
+
   local function drawMoves()
     if THEME.style == "hgss" then
       local mon = hgssRuntime.battleMon()
       local playerTeam, enemyTeam = hgssRuntime.battleTeams()
       render.G.push()
       render.G.scale(1 / THEME.hgssScale, 1 / THEME.hgssScale)
-      if bottomBattleHud() then
-        THEME.hgss:battleFullStatuses(hgssRuntime.battleStatus("player"),
-          hgssRuntime.battleStatus("enemy"), hgssRuntime.battlePortrait,
-          playerTeam, enemyTeam, nil, hgssRuntime.battleStatuses())
-        THEME.hgss:battleFullMoves(mon)
-      else
-        THEME.hgss:battleMoves(mon, playerTeam, enemyTeam)
+      if not extensionMoves(mon, playerTeam, enemyTeam) then
+        if bottomBattleHud() then
+          THEME.hgss:battleFullStatuses(hgssRuntime.battleStatus("player"),
+            hgssRuntime.battleStatus("enemy"), hgssRuntime.battlePortrait,
+            playerTeam, enemyTeam, nil, hgssRuntime.battleStatuses())
+          THEME.hgss:battleFullMoves(mon)
+        else
+          THEME.hgss:battleMoves(mon, playerTeam, enemyTeam)
+        end
       end
       render.G.pop()
       return
     end
     header(THEME:translate("MOVES"), true)
+    local action = session.battle.actionButtons and session.battle.actionButtons[1]
+    if action then button(104, 1, 54, 17, action.label, action.armed) end
     local grid = companionMoveGrid(battleState())
     for i = 1, 4 do
       local move = session.battle.moves[i]

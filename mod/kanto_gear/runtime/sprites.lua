@@ -346,6 +346,22 @@ return function(
     return live and live.isEgg == true or false
   end
 
+  -- The pack owns the atlas and caches opaque bounds. Center the visible
+  -- frame, even when its transparent margins differ on opposite sides.
+  local function drawPackIcon(mon, x, y, size, brightness)
+    local frames, image, cell, bounds = displayRuntime.iconArt(mon, 0)
+    if not (frames and frames.full and image and cell and cell > 0) then return false end
+    local left, top, w, h = 0, 0, cell, cell
+    if bounds and bounds.w > 0 and bounds.h > 0 then
+      left, top, w, h = bounds.x, bounds.y, bounds.w, bounds.h
+    end
+    local scale = size / math.max(w, h)
+    color({ brightness, brightness, brightness, 1 })
+    render.G.draw(image, frames.full, x + (size - w * scale) / 2 - left * scale,
+      y + (size - h * scale) / 2 - top * scale, 0, scale, scale)
+    return true
+  end
+
   -- Game path [Gen 1/2/3]: Gen 3 has native icon/front-pic readers, Gen 2 has category/egg icons, Gen 1 has its own silhouette table.
   function compat.drawPokemonIcon(mon, x, y, size, brightness)
     mon = mon and (mon.source or mon)
@@ -382,6 +398,10 @@ return function(
           y + (size - fh * scale) / 2, 0, scale, scale)
       end
       return true
+    end
+    if not isEgg and displayRuntime.iconArt then
+      local ok, drawn = pcall(drawPackIcon, mon, x, y, size, brightness or 1)
+      if ok and drawn then return true end
     end
     if data.gen2Icons then
       name = isEgg and "ICON_EGG"

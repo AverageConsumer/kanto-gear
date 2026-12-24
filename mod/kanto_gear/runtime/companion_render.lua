@@ -179,7 +179,10 @@ return function(
   displayRuntime.drawContents = function()
     displayRuntime.mapRefresh.paintedPage = nil
     displayRuntime.mapRefresh.only = false
-    if session.page ~= "LOCAL" then displayRuntime.clearExplorerSnapshot() end
+    if session.page ~= "LOCAL" then
+      displayRuntime.closeExplorerControls()
+      displayRuntime.clearExplorerSnapshot()
+    end
     displayRuntime.backgroundDim = 0
     displayRuntime.nativeHandoff = false
     render.G.setCanvas(session.canvas)
@@ -236,6 +239,8 @@ return function(
       if session.battle and currentBattleUIMode() == "info" then
         blocked = session.touchDown and not displayRuntime.touchGuard:allow(love.timer.getTime(), session.touchDown.epoch)
       end
+      if session.battle and session.battle.inputHold and session.battle.prompt == "moves"
+          and not session.moveInfo then blocked = true end
       pressTouch = displayRuntime.pressTouch(mode, choice, session.touchDown, owned, blocked)
       THEME.hgss:setTouch(pressTouch and pressTouch.x,
         pressTouch and pressTouch.y, not session.pendingFly and not session.pendingAction)
@@ -289,7 +294,21 @@ return function(
         THEME.hgss:loadingOverlay("LOADING AREA", love.timer.getTime())
         render.G.pop()
       else
-        drawDim(fade, mode == "textbox" and textPrompt(top))
+        local travel=displayRuntime.journeyDialogue(mode,top)
+        drawDim(fade, not travel and mode == "textbox" and textPrompt(top))
+        if travel then
+          local t,h=displayRuntime.walk.trip or displayRuntime.walk.options,THEME.hgss
+          local touch=session.touchDown
+          local pressed=touch and touch.journey==t and not displayRuntime.noticeShadeActive()
+            and displayRuntime.touchGuard:allow(love.timer.getTime(),touch.epoch)
+          render.G.push()
+          render.G.scale(1/THEME.hgssScale,1/THEME.hgssScale)
+          h:setTouch(pressed and touch.x,pressed and touch.y,pressed)
+          h:journeyTray(t)
+          h:setTouch(nil,nil,false)
+          if textPrompt(top) and not t.menu then h:v4AdvanceArrow(116,153) end
+          render.G.pop()
+        end
         if mode == "loading" then
           box("fill", 27, 57, 106, 30, render.DARK)
           outline(27, 57, 106, 30, render.PAPER)

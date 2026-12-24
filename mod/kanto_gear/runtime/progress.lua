@@ -475,7 +475,7 @@ return function(
       if model.area and model.area.current and assist("guide") then
         displayRuntime.openHomeApp("explorer")
         local explorer = displayRuntime.explorer
-        explorer.view, explorer.page, explorer.selected = "wild", 1, nil
+        explorer.view, explorer.page, explorer.selected, explorer.mapFull = "wild", 1, nil, false
         explorer.filters.wildScope = "ROUTE"
         explorer.data = nil
       end

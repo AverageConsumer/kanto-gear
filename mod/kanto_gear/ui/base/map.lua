@@ -69,6 +69,7 @@ return function(H, ui, draw)
   end
 
   local function mapTileSize(baseWidth, baseHeight, innerW, innerH, opts)
+    if opts.cellSize then return opts.cellSize end
     if not opts.full then return 8 end
     local zoom = math.max(1, math.min(3, tonumber(opts.zoom) or 1))
     local fit = math.min(innerW / baseWidth, innerH / baseHeight)
@@ -79,6 +80,8 @@ return function(H, ui, draw)
   end
 
   local function explorerMapFocus(model)
+    if model.walk and model.walk.focus then return model.walk.focus end
+    if model.walk and model.walk.node then return model.player end
     local marker = model.selectedMarker
     return marker and (marker.kind == "trainer" or marker.kind == "fruit" or marker.gift)
       and marker or model.player
@@ -105,24 +108,39 @@ return function(H, ui, draw)
       tonumber(overview.height) or height / density)
     local tileSize = mapTileSize(baseWidth, baseHeight, innerW, innerH, opts)
     local scale = tileSize / density
-    local focus = opts.focus or opts.player or {}
+    local focus = (overview.cave and opts.player) or opts.focus or opts.player or {}
     local focusX = (tonumber(focus.x) or (overview.width or 1) / 2) * density
       + density / 2
     local focusY = (tonumber(focus.y) or (overview.height or 1) / 2) * density
       + density / 2
-    local left = math.floor(innerX + (innerW - width * scale) / 2 + 0.5)
-    local top = math.floor(innerY + (innerH - height * scale) / 2 + 0.5)
-    if width * scale > innerW then
-      left = math.floor(innerX + innerW / 2 - focusX * scale + 0.5)
-      left = math.max(innerX + innerW - width * scale, math.min(innerX, left))
+    local neighbors = opts.cellSize and not overview.cave and overview.neighbors
+    if neighbors then
+      -- Project a pan into the nearest real map. Decorative border tiles
+      -- never become a focus or a destination. Follow subcell motion across
+      -- the seam without clamping the player to the old map's edge.
+      local fx,fy = focusX/density,focusY/density
+      local nearest,dx,dy
+      local function consider(x,y,w,h)
+        local cx = math.max(x, math.min(x+w,fx))
+        local cy = math.max(y, math.min(y+h,fy))
+        local d = (cx-fx)^2+(cy-fy)^2
+        if not nearest or d<nearest then nearest,dx,dy = d,cx,cy end
+      end
+      consider(0,0,baseWidth,baseHeight)
+      for _,n in ipairs(neighbors) do consider(n.x,n.y,n.w,n.h) end
+      focusX,focusY = dx*density,dy*density
     end
-    if height * scale > innerH then
-      top = math.floor(innerY + innerH / 2 - focusY * scale + 0.5)
-      top = math.max(innerY + innerH - height * scale, math.min(innerY, top))
+    local function origin(start,span,extent,center)
+      local offset = math.floor(start+span/2-center*scale+.5)
+      if neighbors then return offset end
+      if extent*scale <= span then return math.floor(start+(span-extent*scale)/2+.5) end
+      return math.max(start+span-extent*scale,math.min(start,offset))
     end
+    local left = origin(innerX,innerW,width,focusX)
+    local top = origin(innerY,innerH,height,focusY)
     return { rows = rows, width = width, height = height, density = density,
       innerX = innerX, innerY = innerY, innerW = innerW, innerH = innerH,
-      scale = scale, left = left, top = top, tileSize = density * scale }
+      neighbors = neighbors, scale = scale, left = left, top = top, tileSize = density * scale }
   end
 
   local function mapMotionKey(layout, player)
@@ -140,7 +158,7 @@ return function(H, ui, draw)
     local layout = mapLayout(model.overview, 7, model.mapFull and 72 or 53,
       226, model.mapFull and 138
         or model.view == "wild" and model.selected and 42 or 84, {
-        player = player, focus = model.selectedMarker
+        player = player, focus = model.walk and model.walk.focus or model.selectedMarker
           and model.selectedMarker.kind == "trainer" and model.selectedMarker or player,
         full = model.mapFull, zoom = model.mapZoom,
       })
@@ -160,6 +178,30 @@ return function(H, ui, draw)
     return #keys > 0 and "HOME:" .. table.concat(keys, "/") or nil
   end
 
+  -- The camera can move without rebaking the terrain. Draw the remaining
+  -- steps over that cached layer, below the player and inside its clip.
+  local function trail(layout, walk, colors)
+    local route = walk and (walk.aim or walk.preview or walk.trip or walk)
+    if not route or not route.node then return end
+    local step = route.node.next
+    local size = layout.tileSize
+    while step do
+      local w = step.next and (size >= 9 and 4 or 3) or 8
+      local x = math.floor(layout.left + (step.x + 0.5) * size - w/2 + 0.5)
+      local y = math.floor(layout.top + (step.y + 0.5) * size - w/2 + 0.5)
+      if step.next then
+        box("fill", x, y, w, w, colors.outline)
+        box("fill", x+1, y+1, w-2, w-2, colors.white)
+      else
+        box("fill", x+1, y, 6, 8, colors.outline)
+        box("fill", x, y+1, 8, 6, colors.outline)
+        box("fill", x+1, y+1, 6, 6, colors.greenLight)
+        box("fill", x+3, y+3, 2, 2, colors.outline)
+      end
+      step = step.next
+    end
+  end
+
   function H:mapOverview(overview, x, y, w, h, opts)
     opts = opts or {}
     local G, colors = ui.graphics, self.colors
@@ -172,12 +214,13 @@ return function(H, ui, draw)
     if snapshot then
       local layout = mapLayout(overview, x, y, w, h, opts)
       if not layout then return nil end
-      local key = table.concat({ tostring(opts.cacheKey), x, y, w, h,
-        layout.left, layout.top, layout.tileSize }, ":")
+      local key = table.concat({ tostring(opts.cacheKey), tostring(opts.mapInk), x, y, w, h,
+        layout.left, layout.top, layout.tileSize, tostring(layout.neighbors) }, ":")
       if not snapshot.canvas or snapshot.canvasKey ~= key then
         if not snapshot.canvas or snapshot.canvas:getWidth() ~= w + 1
             or snapshot.canvas:getHeight() ~= h + 1 then
           if snapshot.canvas then snapshot.canvas:release() end
+          if snapshot.terrain then snapshot.terrain:release(); snapshot.terrain = nil end
           -- Keep the panel's one-pixel shadow inside the cached viewport.
           snapshot.canvas = G.newCanvas(w + 1, h + 1)
           snapshot.canvas:setFilter("nearest", "nearest")
@@ -189,8 +232,23 @@ return function(H, ui, draw)
         G.setBlendMode("alpha"); G.clear(0, 0, 0, 0)
         local live = {}
         for k, v in pairs(opts) do if k ~= "snapshot" then live[k] = v end end
+        -- Native maps can apply their own palette shader. Grade the resolved
+        -- terrain once, before the actors and items enter the cached view.
+        if opts.mapInk then
+          -- At eight pixels per tile, nearest sampling drops three of
+          -- every four source pixels. Resolve the visible terrain at 2x
+          -- and average each 2x2 block before adding crisp live markers.
+          local factor = layout.tileSize < 16 and 2 or 1
+          if not snapshot.terrain or snapshot.terrain:getWidth() ~= w*factor then
+            if snapshot.terrain then snapshot.terrain:release() end
+            snapshot.terrain = G.newCanvas(w*factor, h*factor)
+            snapshot.terrain:setFilter(factor==2 and "linear" or "nearest", "nearest")
+          end
+          live.terrain, live.terrainScale = snapshot.terrain, factor
+        end
         -- Player motion must not rebake a stationary camera's terrain/NPC layer.
         live.drawPlayer = nil
+        live.baking = true
         live.retainFrame = nil
         local ok, err = pcall(self.mapOverview, self, overview, 0, 0, w, h, live)
         G.setCanvas(previous)
@@ -209,15 +267,21 @@ return function(H, ui, draw)
       if opts.drawPlayer and player and player.x ~= nil and player.y ~= nil then
         G.setBlendMode("alpha")
         G.setScissor(layout.innerX, layout.innerY, layout.innerW, layout.innerH)
+        trail(layout, opts.walk, colors)
         opts.drawPlayer(player,
           math.floor(layout.left + (player.x + 0.5) * layout.tileSize + 0.5),
           math.floor(layout.top + player.y * layout.tileSize + 0.5) + layout.tileSize,
           layout.tileSize)
       end
+      if overview.cave then
+        G.setScissor(layout.innerX, layout.innerY, layout.innerW, layout.innerH)
+        overview.cave.shade(box, player, layout.left, layout.top, layout.tileSize,
+          layout.innerX, layout.innerY, layout.innerW, layout.innerH)
+      end
       G.pop()
       return layout
     end
-    if not opts.retainFrame then self:panel(x, y, w, h, false) end
+    if not opts.retainFrame and not opts.borderless then self:panel(x, y, w, h, false) end
     local layout = mapLayout(overview, x, y, w, h, opts)
     if not layout then return nil end
     local rows, width, height, density = layout.rows, layout.width,
@@ -228,11 +292,31 @@ return function(H, ui, draw)
     local focus = opts.player or {}
 
     G.setScissor(innerX, innerY, innerW, innerH)
+    if opts.terrain then
+      G.push("all")
+      G.setCanvas(opts.terrain)
+      local factor = opts.terrainScale
+      G.setScissor(innerX*factor,innerY*factor,innerW*factor,innerH*factor)
+      G.scale(factor,factor)
+      G.clear(0, 0, 0, 0)
+    end
     box("fill", innerX, innerY, innerW, innerH,
       self:mapColor(overview, 1, 1, density, 1))
     if overview.drawTerrain then
       color({ 1, 1, 1, 1 })
-      overview.drawTerrain(left, top, layout.tileSize)
+      overview.drawTerrain(left, top, layout.tileSize, layout.neighbors and layout)
+      if layout.neighbors then
+        local size = layout.tileSize
+        for i=#layout.neighbors,1,-1 do
+          local n = layout.neighbors[i]
+          local nx,ny = left+n.x*size,top+n.y*size
+          if nx<innerX+innerW and ny<innerY+innerH and nx+n.w*size>innerX and ny+n.h*size>innerY then
+            n.painted = false
+            color({1,1,1,1})
+            n:draw(nx,ny,size)
+          end
+        end
+      end
     elseif opts.image then
       color({ 1, 1, 1, 1 })
       G.draw(opts.image, left, top, 0, scale, scale)
@@ -245,6 +329,17 @@ return function(H, ui, draw)
               row:sub(column, column)))
         end
       end
+    end
+
+    if opts.terrain then
+      G.pop()
+      G.push("all")
+      G.setShader(opts.mapInk)
+      G.setBlendMode("alpha", "premultiplied")
+      G.setColor(1, 1, 1, 1)
+      local ratio = 1/opts.terrainScale
+      G.draw(opts.terrain,0,0,0,ratio,ratio)
+      G.pop()
     end
 
     local tileSize = layout.tileSize
@@ -262,13 +357,23 @@ return function(H, ui, draw)
     end
     local markers = opts.markers or overview.markers or {}
     for index, marker in ipairs(markers) do
-      if mapMarkerVisible(marker, opts.visible) then
+      local n = marker.neighbor
+      if mapMarkerVisible(marker, opts.visible) and (not n or layout.neighbors and n.painted
+          and left+(marker.x+0.5)*tileSize >= innerX-10 and left+(marker.x+0.5)*tileSize < innerX+innerW+10
+          and top+(marker.y+0.5)*tileSize >= innerY-10 and top+(marker.y+0.5)*tileSize < innerY+innerH+10) then
         local mx, my, anchorX, anchorY = tile(marker)
         if opts.selected == marker or opts.selected == index then
           tileFrame(mx, my, marker.kind == "trainer" and colors.blueLight
             or colors.amberLight)
         end
-        if marker.kind == "trainer" or marker.gift then
+        if marker.entrance or marker.kind=="warp" and opts.borderless and not marker.exit and not marker.escalator then
+          -- Small door frame, distinct from a pickup even at eight pixels.
+          local x,y=anchorX-4,anchorY-4
+          box("fill",x,y,8,8,colors.outline)
+          box("fill",x+1,y+1,6,6,colors.white)
+          box("fill",x+2,y+2,4,5,colors.outline)
+          box("fill",x+4,y+4,1,1,colors.white)
+        elseif marker.kind == "trainer" or marker.kind == "person" or marker.gift then
           if opts.drawTrainer then
             opts.drawTrainer(marker, anchorX, my + tileSize, tileSize)
           end
@@ -332,7 +437,17 @@ return function(H, ui, draw)
             box("fill", ballX + 3 * unit, ballY + 3 * unit, unit, unit,
               shine)
           end
-        elseif marker.kind == "warp" then
+        elseif marker.kind=="sign" then
+          box("fill",anchorX-1,anchorY,3,5,colors.outline)
+          box("fill",anchorX-5,anchorY-4,11,7,colors.outline)
+          box("fill",anchorX-4,anchorY-3,9,5,colors.amberLight)
+          box("fill",anchorX-2,anchorY-1,5,1,colors.outline)
+        elseif marker.escalator then
+          box("fill", anchorX-4, anchorY-4, 8, 8, colors.outline)
+          for j=0,2 do
+            box("fill", anchorX-3+j*2, anchorY+1-j*2, 2, 2+j*2, colors.white)
+          end
+        elseif marker.kind == "warp" and not marker.exit then
           box("fill", mx, my, tileSize, tileSize, colors.outline)
           local inset = math.max(1, math.floor(tileSize / 4))
           local inner = math.max(1, tileSize - inset * 2)
@@ -341,11 +456,15 @@ return function(H, ui, draw)
       end
     end
 
+    if not opts.baking then trail(layout, opts.walk, colors) end
     if focus.x ~= nil and focus.y ~= nil then
       local _, py, anchorX = tile(focus)
       if opts.drawPlayer then
         opts.drawPlayer(focus, anchorX, py + tileSize, tileSize)
       end
+    end
+    if overview.cave and not opts.baking then
+      overview.cave.shade(box, opts.player, left, top, tileSize, innerX, innerY, innerW, innerH)
     end
     G.setScissor()
     return layout
@@ -358,20 +477,55 @@ return function(H, ui, draw)
         or y < layout.innerY or y >= layout.innerY + layout.innerH then
       return nil
     end
+    local cave = overview.cave
+    if cave and not cave.visible(layout, opts and opts.player, x, y) then return nil end
+    local playerDistance
+    if opts.walking and opts.player and opts.player.x and opts.player.y then
+      local px=layout.left+(opts.player.x+.5)*layout.tileSize
+      local py=layout.top+(opts.player.y+.5)*layout.tileSize
+      playerDistance=(x-px)^2+(y-py)^2
+    end
+    -- A thumb may land just ahead of a walker or on the sprite's last
+    -- displayed cell. Only use those cells if no visible marker was hit.
+    local fallback, fallbackDistance
+    local function stepHit(index, marker, cx, cy)
+      if not cx or not cy or math.abs(cx-marker.x)+math.abs(cy-marker.y)~=1 then return end
+      local px=layout.left+(cx+.5)*layout.tileSize
+      local py=layout.top+(cy+.5)*layout.tileSize
+      local d=(x-px)^2+(y-py)^2
+      if d<=math.max(7,layout.tileSize*.55)^2 and (not fallbackDistance or d<fallbackDistance)
+          and (not playerDistance or playerDistance>math.max(10,layout.tileSize*.65)^2 and d<playerDistance)
+          and (not cave or cave.visible(layout,opts.player,px,py)) then
+        fallback, fallbackDistance = index, d
+      end
+    end
     local best, distance
     for index, marker in ipairs((opts and opts.markers)
         or overview.markers or {}) do
-      if mapMarkerVisible(marker, opts and opts.visible) then
+      -- A neighboring sprite is a travel target. Only live local IDs
+      -- may claim a conversation or an entry in the local item guide.
+      if not marker.neighbor and mapMarkerVisible(marker, opts and opts.visible) then
         local mx = layout.left + (marker.x + 0.5) * layout.tileSize
         local my = layout.top + (marker.y + 0.5) * layout.tileSize
         local d = (x - mx) ^ 2 + (y - my) ^ 2
-        local radius = math.max(12, layout.tileSize)
-        if d <= radius ^ 2 and (not distance or d < distance) then
-          best, distance = index, d
+        local radius = opts and opts.full and math.max(5, layout.tileSize * 0.6) or math.max(12, layout.tileSize)
+        local person = opts and opts.walking and marker.kind=="person"
+        if person then radius = math.max(11, layout.tileSize*.8) end
+        if mx>=layout.innerX and mx<layout.innerX+layout.innerW
+            and my>=layout.innerY and my<layout.innerY+layout.innerH
+            and (not cave or cave.visible(layout, opts and opts.player, mx, my)) then
+          if d <= radius ^ 2 and (not distance or d < distance or d==distance and marker.entrance)
+              and (not person or not playerDistance or d < playerDistance) then
+            best, distance = index, d
+          elseif person and not best then
+            local npc, previous = marker.npc, marker.previous
+            if npc and npc.moving then stepHit(index,marker,npc.targetX,npc.targetY) end
+            if previous and self:clock()<previous.expires then stepHit(index,marker,previous.x,previous.y) end
+          end
         end
       end
     end
-    return best
+    return best or fallback
   end
 
   local fruitShape = { { 3, 1 }, { 3, 3 }, { 2, 3 }, { 1, 5 },
@@ -396,7 +550,8 @@ return function(H, ui, draw)
     local mapY = model.mapFull and 72 or 53
     local mapH = model.mapFull and 138
       or model.view == "wild" and model.selected and 42 or 84
-    self:mapOverview(model.overview, mapX, mapY, mapW, mapH, {
+    model.walkLayout = self:mapOverview(model.overview, mapX, mapY, mapW, mapH, {
+      walk = model.walk,
       retainFrame = retained,
       snapshot = model.mapSnapshot, cacheKey = model.mapCacheKey,
       image = model.image, player = model.player, markers = model.markers,
@@ -765,7 +920,7 @@ return function(H, ui, draw)
       if layout then
         local px = layout.left + (model.player.x + 0.5) * layout.tileSize
         local py = layout.top + (model.player.y + 0.5) * layout.tileSize
-        local radius = math.max(12, layout.tileSize)
+        local radius = model.mapFull and math.max(5, layout.tileSize * 0.6) or math.max(12, layout.tileSize)
         if (x - px) ^ 2 + (y - py) ^ 2 <= radius ^ 2 then
           return "player_scan"
         end

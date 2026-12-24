@@ -5,10 +5,21 @@ return function(Gen3, copy)
     speed = "speed", specialAttack = "spAtk", specialDefense = "spDef" }
   local geneticFields = { "hp", "atk", "def", "spe", "spa", "spd" }
   local statusNames = { "PSN", "PAR", "SLP", "FRZ", "BRN", [7] = "FNT" }
+  -- Mods may register a type after Gear built the reverse lookup.
+  function Gen3:nativeTypeName(id)
+    if type(id) ~= "number" then return id end
+    local names = self.typeNames
+    if not names[id] then
+      for name, value in pairs(self.Types.ID) do
+        if value == id then names[id] = name; break end
+      end
+    end
+    return names[id]
+  end
   function Gen3:types(source)
     local out = {}
     for _, id in ipairs(source or {}) do
-      local name = type(id) == "number" and self.typeNames[id] or id
+      local name = self:nativeTypeName(id)
       if name and name ~= out[1] then out[#out + 1] = name end
     end
     return out
@@ -91,7 +102,7 @@ return function(Gen3, copy)
     for id = 1, require("src.import.gba.versions").MOVES_COUNT - 1 do
       local row = copy(source.moves[id])
       row.index, row.id = id, M.constName(id)
-      row.type = self.typeNames[row.type] or row.type
+      row.type = self:nativeTypeName(row.type) or row.type
       row.name = row.name or M.displayName(id)
       row.nativeGen3 = true
       row.description = self.Summary.moveDescription(id, row.name)

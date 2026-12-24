@@ -248,6 +248,116 @@ installed Recomp mods; registration does not download or update code.
 `tests/third_party_modules_test.lua` and `tests/gen3_modules_test.lua` exercise
 the interface, persistence, rendering ownership and fault handling in Gen 1–3.
 
+## Third-party battle extensions
+
+Kanto Gear implements Wooble's Gear Link `battleUi` API 1 in the Gen 3 Gear
+and Full Gear views. The caller owns the mechanic and move submission stays
+with the game. List `kanto_gear` as an optional dependency and register on
+`game.ready`. Use a stable lowercase ID starting with a letter.
+
+```lua
+local gear = mod.find("kanto_gear")
+local api = gear and gear.exports and gear.exports.battleUi
+if api and api.api == 1 then
+  api.unregister("my_mod")
+  api.registerActionButton({
+    id = "my_mod", order = 50,
+    state = function(ctx)
+      if canUse(ctx) then return { label = "MEGA", armed = isArmed(ctx) } end
+    end,
+    press = function(ctx) return toggle(ctx) end,
+  })
+end
+```
+
+Registration returns `true` or `nil, reason`. Each ID can register once per
+kind. `unregister(id)` removes every kind. Return nil when inactive. The
+lowest order wins the single button position, with ties sorted by ID.
+Use `hosting()` to check whether Gear currently owns the native command panel.
+It reads the last known screen ownership, so a store module can call it from
+`shown()` without triggering another check. Hide your own control while Gear
+hosts the menu. The button's `press(ctx)` should toggle the pending action
+and return whether it changed. Let the player choose a move before committing
+the action through your game's move hook.
+
+| Register with (id, callback) | Callback arguments | Return value |
+| --- | --- | --- |
+| `registerMoveCardProvider` | slot, ctx | Table with optional name, type, power, accuracy, category, description, disabled and disabledLabel |
+| `registerMoveCategoryProvider` | moveId, ctx, slot | PHYSICAL, SPECIAL or STATUS |
+| `registerEffectivenessProvider` | slot, target, ctx | Damage multiplier, e.g. 0.5 or 2 |
+| `registerBattlerTypesProvider` | battler, ctx | Table with up to three types and an optional mark containing label and type |
+| `registerBattlerChipsProvider` | battler, ctx | Up to eight entries with text and a boolean up flag |
+| `registerInputHold` | ctx | True while a scene needs to block move taps |
+
+Treat `ctx` as read-only and temporary. It includes generation, edition,
+raw battle state, battler, battlerId, double, prompt, typeName(id) and
+target. A target may be nil in doubles. Slots run from 1 to 4. Providers
+are polled during snapshot refresh. The first non-nil answer wins, with
+type lists and marks resolved separately. Gear copies the supported fields
+and applies Discovery settings. A failing callback is logged and disabled
+until the next game. Keep callbacks cheap and avoid I/O.
+
+Move providers run while choosing a move. Battler providers can also receive
+the individual slots of a double battle. Return a type name or a native type
+ID in cards and type lists. Gear resolves types registered after startup,
+including Fairy. If the unified snapshot omits a type, Gear checks the native
+move record. A type already present in the snapshot takes priority.
+
+For example, a mod with an existing `isArmed(ctx)` function can preview a
+replacement for slot 1 and block taps while its animation plays.
+
+```lua
+api.registerMoveCardProvider("my_mod", function(slot, ctx)
+  if slot == 1 and isArmed(ctx) then
+    return { name = "MOON FLASH", type = "FAIRY", power = 90,
+      accuracy = 100, category = "SPECIAL" }
+  end
+end)
+api.registerInputHold("my_mod", function(ctx) return scenePlaying(ctx) end)
+```
+
+The original move supplies PP. Use zero to display a dash for power or
+accuracy. Set `disabled = true` with a `disabledLabel` for a slot that cannot
+be chosen. Names and disabled labels accept 24 characters, descriptions 400,
+and button labels, marks and chip text 12 each. Available space can be
+smaller, particularly in Full Gear.
+
+### Custom move screens
+
+Feature-detect `api.registerMoveScreen`. It accepts a table with an `id`,
+`active(ctx)` and `draw(screen)`. Return nil from `active` to keep the default
+screen, or a short theme key such as `"tera:FIRE"`. The first active screen
+draws. The snapshot keeps the key and refreshes when it changes.
+
+Draw the background first. Then call `screen:drawStatus()`,
+`screen:drawCard(slot)` for slots 1 through 4 and `screen:drawActionButton()`.
+Keep `screen.cards` and `screen.actionRect` unchanged. Gear owns touch handling
+in the fixed 240 × 216 canvas. Use `screen.mon`, `screen.full`, `screen.focus`
+and `screen:stab(move)` for presentation. Use `screen.H:clock()` and
+`screen.H:wantAmbient(seconds, fps)` so disabling motion freezes the theme.
+Drawing failures restore the normal move menu in the same frame.
+
+```lua
+if api.registerMoveScreen then
+  api.registerMoveScreen({
+    id = "my_mod",
+    active = function(ctx) return isArmed(ctx) and "moon" or nil end,
+    draw = function(screen)
+      drawBackground(screen.key, screen.width, screen.height, screen.H:clock())
+      screen:drawStatus()
+      for slot = 1, 4 do screen:drawCard(slot) end
+      screen:drawActionButton()
+    end,
+  })
+end
+```
+
+Supply your own `drawBackground` function. Read the current rectangles on
+each draw. The action button moves between wild and trainer battles.
+`screen.playerTeam` and `screen.enemyTeam` contain the team strip data.
+`screen.focus` can be nil. See `tests/battle_extensions_test.lua` for the
+registry and `tests/gen3_battle_extensions_test.lua` for native battles.
+
 ## Translations
 
 Built-in UI catalogs live in `mod/kanto_gear/i18n/catalogs/`. English labels are
