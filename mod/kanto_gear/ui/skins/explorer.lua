@@ -663,54 +663,109 @@ return function(H, ui, K)
   local function label(self, text, x, y, w, h, color)
     self:withoutShadow(self.partyInfoCentered, self, self:fitPartyInfo(text, w), x,y,w,h,color,0)
   end
-  local tripY,tripW,choiceH=MAP_BOTTOM+5,112,28
-  local function tripX(i) return 5+(i-1)*118 end
+  local tripY,tripW,choiceH=MAP_BOTTOM+5,74,28
+  local function tripX(i) return 5+(i-1)*78 end
   local function choiceTop(row) return MAP_BOTTOM-4-#row.choices*choiceH end
+  local function fleeing(t) return t.encounters=="flee" or t.encounters=="both" end
+  local function panelTop(bottom) return bottom-114 end
+  local function optionBox(j,top)
+    if j==5 then return 12,top+84,216 end
+    return j%2==1 and 12 or 123,top+(j<3 and 24 or 54),105
+  end
+  function H:encounterHit(t,x,y,bottom)
+    local top=panelTop(bottom)
+    if y<top or y>=bottom or x<6 or x>=234 then return end
+    for i=1,fleeing(t) and 5 or 4 do
+      local bx,by,w=optionBox(i,top)
+      if x>=bx and x<bx+w and y>=by and y<by+24 then return i end
+    end
+    return 0
+  end
+  function H:encounterPanel(t,bottom)
+    local top=panelTop(bottom)
+    local accent,soft=palette(self,3)
+    self:v4Window(6,top,228,bottom-top,{shadow=false})
+    label(self,translate("ENCOUNTERS"),12,top,216,24,accent)
+    for i,option in ipairs(t.controls[3].choices) do
+      local x,y,w=optionBox(i,top)
+      local current=t.encounters==option[2]
+      local pressed=self:beginPress(x,y,w,24,not current)
+      if current then
+        local color=hex("b24830")
+        self:v4Key(x,y,w,24,{cap=color,lip=mix(color,self.colors.outline,.4),hi=mix(color,WHITE,.3)})
+      else self:v4Key(x,y,w,24) end
+      label(self,translate(option[1]),x+4,y,w-8,21,current and WHITE or self.colors.ink)
+      self:endPress(pressed)
+    end
+    local x,y,w=optionBox(5,top)
+    if not fleeing(t) then
+      label(self,translate("REPELS COME FROM YOUR BAG"),x,y,w,24,self.colors.mutedInk)
+      return
+    end
+    local pressed=self:beginPress(x,y,w,24,true)
+    local caption=self:fitPartyInfo(translate("STOP IF UNCAUGHT"),w-25)
+    local tw=K.infoInkWidth(self,caption)
+    local left=x+floor((w-tw-17)/2)
+    RR(x,y,w,24,4,soft)
+    RR(left,y+6,11,11,2,accent)
+    RR(left+1,y+7,9,9,1,self.tok.paper)
+    if t.stopUncaught then
+      for i=0,2 do R(left+2+i,y+10+i,2,2,accent) end
+      for i=1,4 do R(left+4+i,y+12-i,2,2,accent) end
+    end
+    self:withoutShadow(self.partyInfoCentered,self,caption,left+17,y,tw,24,self.colors.ink,0)
+    self:endPress(pressed)
+  end
 
+  local function pickerX(i) return i==1 and 5 or 64 end
   function H:journeyHit(t,x,y)
+    if t.menu==3 then
+      local index=self:encounterHit(t,x,y,MAP_BOTTOM-4)
+      if index then return 3,index end
+    end
     for i,row in ipairs(t.controls) do
       local left=tripX(i)
-      if x>=left and x<left+tripW then
-        if y>=tripY and y<tripY+36 then return i end
-        if t.menu==i and y>=choiceTop(row) and y<MAP_BOTTOM-4 then
-          return i,1+floor((y-choiceTop(row))/choiceH)
-        end
+      if x>=left and x<left+tripW and y>=tripY and y<tripY+36 then return i end
+      if i<3 and t.menu==i and x>=pickerX(i) and x<pickerX(i)+112
+          and y>=choiceTop(row) and y<MAP_BOTTOM-4 then
+        return i,1+floor((y-choiceTop(row))/choiceH)
       end
     end
-    -- A tap outside dismisses the picker, never the trip. The rail also
-    -- consumes its own gutters instead of sending taps to the guide tabs.
     if t.menu or y>=MAP_BOTTOM then return 0 end
   end
 
+  local titles={"MODE","TEXT","WILD"}
   function H:journeyTray(t)
     local c,paper=self.colors,self.tok.paper
     local frame=cg(self) and CH or RR
     for i,row in ipairs(t.controls) do
       local x,y=tripX(i),tripY
       local open=t.menu==i
-      local value=i==1 and t.mode or t.textSpeed
+      local value=i==1 and t.mode or i==2 and t.textSpeed or t.encounters
       local accent,soft=palette(self,i)
       local top=choiceTop(row)
-      if open then
-        frame(x,top-2,tripW,#row.choices*choiceH+4,5,c.outline)
-        frame(x+1,top-1,tripW-2,#row.choices*choiceH+2,4,paper)
+      local px=pickerX(i)
+      if open and i==3 then self:encounterPanel(t,MAP_BOTTOM-4)
+      elseif open then
+        frame(px,top-2,112,#row.choices*choiceH+4,5,c.outline)
+        frame(px+1,top-1,110,#row.choices*choiceH+2,4,paper)
       end
       local selected
       for j,option in ipairs(row.choices) do
         local current=option[2]==value
         if current then selected=option[1] end
-        if open then
+        if open and i<3 then
           local ty=top+(j-1)*choiceH
-          local pressed=self:beginPress(x,ty,tripW,choiceH,not current)
-          if current then frame(x+3,ty+1,tripW-6,choiceH-2,3,soft) end
-          label(self,translate(option[1]),x+5,ty,tripW-10,choiceH,current and accent or c.ink)
+          local pressed=self:beginPress(px,ty,112,choiceH,not current)
+          if current then frame(px+3,ty+1,106,choiceH-2,3,soft) end
+          label(self,translate(option[1]),px+5,ty,102,choiceH,current and accent or c.ink)
           self:endPress(pressed)
         end
       end
       local pressed=self:beginPress(x,y,tripW,36,true)
       frame(x,y,tripW,36,5,c.outline)
       frame(x+1,y+1,tripW-2,33,4,open and soft or paper)
-      local title=self:fitPartyInfo(translate(row.label),tripW-22)
+      local title=self:fitPartyInfo(translate(titles[i]),tripW-20)
       local tw=K.infoInkWidth(self,title)
       local left=x+floor((tripW-tw-14)/2)
       self:withoutShadow(self.partyInfoCentered,self,title,left,y+3,tw,14,accent,0)

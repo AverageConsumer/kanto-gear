@@ -392,6 +392,83 @@ local function test(run, display, game, maps)
     display.stepWalk(game)
     game.input:step()
   end
+  if gen~=3 then
+    local mod=up(display.journeyDefaults,"mod")
+    local opts=display.explorerControls()
+    local oldSubmit,oldScript=mod.battle.submit,world.scriptRunning
+    local oldEncounters,oldGrass=game.data.encounters,map.isGrassCell
+    local save=game.save
+    local oldBag,oldOrder=save.inventory,save.bagOrder
+    opts.encounters="both"
+    begin()
+    save.inventory,save.bagOrder={REPEL=2},{"REPEL"}
+    if gen==1 then
+      game.data.encounters={[id]={grass={rate=20}}}
+      map.isGrassCell=function() return true end
+    else
+      local World=require("src.world.gen2.World")
+      world.game,world.useRepel,world.wildTables=game,World.useRepel,World.wildTables
+      world.encounters={grass={[id]={rates={DAY=20}}}}
+      map.def.environment="CAVE"
+      world.busy=function() return false end
+      world.scriptRunning=function() return false end
+    end
+    local dest={x=2,y=2}
+    display.walkField.repel(world,dest)
+    display.walkField.repel(world,dest)
+    T.check(save.inventory.REPEL==1 and save.repelSteps==100,"the engine spends one Repel on encounter terrain")
+    save.inventory,save.bagOrder,save.repelSteps=oldBag,oldOrder,nil
+    game.data.encounters,map.isGrassCell=oldEncounters,oldGrass
+    if gen==2 then
+      world.encounters,world.busy,map.def.environment=nil,nil,nil
+      world.game,world.useRepel,world.wildTables=nil,nil,nil
+    end
+    local mon={species="PIDGEY",shiny=false,level=3}
+    local st={kind="wild",checkpointOrigin={kind="wild_encounter"},battleType=0,wild=true,
+      player={curStats={speed=10},mon={}},enemy={mon=mon,curStats={speed=15}},
+      effectiveSpeed=function(self,b) return b.curStats.speed end}
+    local screen=st
+    if gen==2 then st.enemy.species,st.enemy.shiny=mon.species,false;screen={battle=st,screenId="Gen2BattleState"}
+    else screen.isBattleState=true end
+    game.stack.states[2]=screen
+    session.battle={revision=1,kind="wild",prompt="menu",moves={}}
+    local commands={}
+    mod.battle.submit=function(_,cmd) commands[#commands+1]=cmd;return true end
+    local function expect(count,why)
+      display.walkField.startEncounter({kind="wild"})
+      display.stepEncounter(game)
+      T.eq(#commands,count,why)
+    end
+    opts.stopUncaught=true
+    expect(0,"never flee an unowned species when requested")
+    opts.stopUncaught=false
+    st.roaming=1
+    expect(0,"never flee roaming Pokemon")
+    st.roaming=nil
+    if gen==2 then
+      mon.shiny=true
+      expect(0,"never flee a shiny")
+      mon.shiny=false
+      st.battleType=4
+    else st.checkpointOrigin=nil end
+    expect(0,"never flee a scripted encounter")
+    st.battleType,st.checkpointOrigin=nil,{kind="wild_encounter"}
+    expect(1,"run in a normal wild encounter")
+    session.battle.revision=2
+    display.stepEncounter(game)
+    T.check(#commands==1 and commands[1].choice=="run","failed escape never spends another turn")
+    session.battle.moves={{id="TELEPORT",slot=3,pp=1}}
+    expect(2,"select fight for Teleport")
+    session.battle.revision,session.battle.prompt=3,"moves"
+    display.stepEncounter(game)
+    T.check(commands[2] and commands[2].choice=="fight" and commands[3] and commands[3].slot==3,
+      "use Teleport in its actual slot")
+    display.cancelEscape()
+    opts.encounters="manual"
+    mod.battle.submit,world.scriptRunning=oldSubmit,oldScript
+    game.stack.states[2],session.battle=nil,nil
+    display.stopWalk()
+  end
   T.eq(Walk.cell(model.walkLayout,190,136,model.overview),nil,"panel edge is inert")
   T.eq(Walk.cell(model.walkLayout,134,136,model.overview),6,"tile center")
   if gen ~= 3 then
@@ -963,8 +1040,9 @@ local function test(run, display, game, maps)
       local legacy=display.journeyDefaults()
       T.check(legacy.mode=="fly" and legacy.textSpeed=="read" and writes==0,
         "an older build's preferences are available without committing a draft")
-      stored={mode="invalid",textSpeed=12}
+      stored={mode="invalid",textSpeed=12,encounters="all",stopUncaught="yes"}
       local safe=display.journeyDefaults()
+      T.check(safe.encounters=="manual" and not safe.stopUncaught,"only explicit encounter options are accepted")
       T.check(safe.mode=="walk" and safe.textSpeed=="manual","bad data cannot enable automation")
       opts.travel_mode,opts.travel_text=mode,speed
       stored=nil
@@ -984,8 +1062,8 @@ local function test(run, display, game, maps)
       T.check(t.mode=="walk" and t.menu==1,"cancelled selection changes nothing")
       touch("40,95",240,216)
       T.check(t.mode=="bike" and not t.menu,"bike applies to this journey")
-      touch("180,190",240,216)
-      touch("180,152",240,216)
+      touch("120,190",240,216)
+      touch("120,152",240,216)
       T.eq(t.textSpeed,"fast","change dialogue speed without losing the target")
       touch("40,190",240,216)
       touch("198,68",240,216)

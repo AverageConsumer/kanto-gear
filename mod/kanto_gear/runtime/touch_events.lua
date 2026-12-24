@@ -159,7 +159,7 @@ return function(
       if action=="up" or action=="cancel" then
         session.touchDown=nil
         session.dirty=true
-        if action=="up" and t==owned and column==down.column and index==down.index
+        if action=="up" and t==owned and index~=0 and column==down.column and index==down.index
             and t.menu==down.menu and guard:allow(now,down.epoch) then
           displayRuntime.chooseJourney(t,column,index)
         end
@@ -167,6 +167,10 @@ return function(
       return true
     end
     if not column then return end
+    if index==0 then
+      if action=="down" then session.touchDown={blockedUntilRelease=true} end
+      return true
+    end
     if not guard:allow(now) then
       if action=="down" then session.touchDown={blockedUntilRelease=true} end
     elseif action=="tap" then
@@ -196,6 +200,7 @@ return function(
       sx, sy = value:match("^(%d+),(%d+)$")
       x, y, action = tonumber(sx), tonumber(sy), "tap"
     end
+    if session.battle and (action=="down" or action=="tap") then displayRuntime.cancelEscape() end
     -- The topmost card owns its whole gesture before page controls, Notes,
     -- long-press detection or legacy coordinate quantization can see it.
     local noticeX = x and x * 240 / (sourceWidth or WIDTH)

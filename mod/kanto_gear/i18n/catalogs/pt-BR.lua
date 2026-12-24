@@ -1,5 +1,11 @@
 -- Brazilian Portuguese translation contributed by Solid One (https://github.com/leomontenegro6).
 return {
+  ["REPELS COME FROM YOUR BAG"] = "USA REPELENTES DA MOCHILA",
+  ["TEXT"] = "TEXTO",
+  ["FLEE"] = "FUGIR",
+  ["REPEL"] = "REPELENTE",
+  ["BOTH"] = "AMBOS",
+  ["STOP IF UNCAUGHT"] = "PARAR SE NÃO CAPTURADO",
   ["WALKING"] = "ANDAR",
   ["RUNNING"] = "CORRER",
   ["TRAVEL MODE"] = "MODO DE VIAGEM",

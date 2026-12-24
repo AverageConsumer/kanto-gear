@@ -178,7 +178,7 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
   end
   local function action(v,x,y)
     if y<24 and x<33 then return "back" end
-    if v.departure then return THEME.hgss:departureHit(x,y) end
+    if v.departure then return THEME.hgss:departureHit(x,y,v) end
     if x>=6 and x<234 and y>=29 and y<176 and v.frame then return "field" end
     if y>=182 and y<210 then
       if x>=6 and x<72 then return "back" end
@@ -230,9 +230,14 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
     session.touchDown=nil
     session.dirty=true
     if down.drag or not down.hit or down.hit~=action(v,x,y) then return end
-    if down.hit=="back" then return back(v) end
+    if down.hit=="back" then
+      if v.departure and v.menu then v.menu=nil;return end
+      return back(v)
+    end
     if v.departure then
-      if down.hit=="start" then
+      if down.hit=="encounters" then v.menu=v.menu~=3 and 3 or nil
+      elseif type(down.hit)=="number" then display.pickEncounter(v,down.hit)
+      elseif down.hit=="start" then
         display.closeTravelPreview()
         display.touchGuard.pending=true
         display.beginJourney(v.departure,false,v)

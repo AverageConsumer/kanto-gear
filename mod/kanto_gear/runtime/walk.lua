@@ -640,6 +640,7 @@ return function(assist, compat, display, mod, screenState, session)
       end
       return
     end
+    field.repel(world,dest)
     runButton(game, state.run and not p.biking)
     state.token = mod.input:press(game, dest.dir)
   end

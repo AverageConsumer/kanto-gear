@@ -596,44 +596,73 @@ return function(H, ui, K)
   -- Stable descriptors let pointer-down and pointer-up compare the exact
   -- same choice. The confirmation buttons match the detail map below.
   local departureKeys={
-    {field="mode",row=1,index=1,x=12,y=51,w=105},
-    {field="mode",row=1,index=2,x=123,y=51,w=105},
-    {field="mode",row=1,index=3,x=12,y=83,w=105},
-    {field="mode",row=1,index=4,x=123,y=83,w=105},
-    {field="textSpeed",row=2,index=1,x=12,y=144,w=68},
-    {field="textSpeed",row=2,index=2,x=86,y=144,w=68},
-    {field="textSpeed",row=2,index=3,x=160,y=144,w=68},
+    {field="mode",row=1,index=1,x=12,y=47,w=105},
+    {field="mode",row=1,index=2,x=123,y=47,w=105},
+    {field="mode",row=1,index=3,x=12,y=73,w=105},
+    {field="mode",row=1,index=4,x=123,y=73,w=105},
+    {field="textSpeed",row=2,index=1,x=12,y=122,w=68},
+    {field="textSpeed",row=2,index=2,x=86,y=122,w=68},
+    {field="textSpeed",row=2,index=3,x=160,y=122,w=68},
   }
-  function H:departureHit(x,y)
+  function H:departureHit(x,y,view)
     if y>=182 and y<210 then
       if x>=6 and x<72 then return "back" end
       if x>=78 and x<234 then return "start" end
     end
+    if y>=153 and y<176 and x>=6 and x<234 then return "encounters" end
+    if view and view.menu==3 then
+      local index=self:encounterHit(view,x,y,148)
+      if index and index>0 then return index end
+      return
+    end
     for _,b in ipairs(departureKeys) do
-      if x>=b.x and x<b.x+b.w and y>=b.y and y<b.y+26 then return b end
+      if x>=b.x and x<b.x+b.w and y>=b.y and y<b.y+22 then return b end
     end
   end
-  function H:departure(view)
+  local function departureModes(self,view)
     local c=self.colors
     local accents={hex("20795c"),hex("386cba")}
-    for i,control in ipairs(view.controls) do
-      local y=i==1 and 29 or 121
-      self:v4Window(6,y,228,i==1 and 86 or 55,{shadow=false})
+    for i=1,2 do
+      local y=i==1 and 29 or 105
+      self:v4Window(6,y,228,i==1 and 71 or 43,{shadow=false})
       local ink=self.dark and (i==1 and hex("64dfaa") or hex("80caff")) or accents[i]
-      self:withoutShadow(self.partyInfoCentered,self,translate(control.label),12,y,216,i==1 and 22 or 23,ink,0)
+      self:withoutShadow(self.partyInfoCentered,self,translate(view.controls[i].label),12,y,216,i==1 and 18 or 17,ink,0)
     end
     for _,b in ipairs(departureKeys) do
       local option=view.controls[b.row].choices[b.index]
       local selected=option[2]==view[b.field]
-      local pressed=self:beginPress(b.x,b.y,b.w,26,not selected)
+      local pressed=self:beginPress(b.x,b.y,b.w,22,not selected)
       if selected then
         local color=accents[b.row]
-        self:v4Key(b.x,b.y,b.w,26,{cap=color,lip=mix(color,c.outline,.4),hi=mix(color,WHITE,.3)})
-      else self:v4Key(b.x,b.y,b.w,26) end
+        self:v4Key(b.x,b.y,b.w,22,{cap=color,lip=mix(color,c.outline,.4),hi=mix(color,WHITE,.3)})
+      else self:v4Key(b.x,b.y,b.w,22) end
       local caption=self:fitPartyInfo(translate(option[1]),b.w-8)
-      self:withoutShadow(self.partyInfoCentered,self,caption,b.x+4,b.y,b.w-8,23,selected and WHITE or c.ink,0)
+      self:withoutShadow(self.partyInfoCentered,self,caption,b.x+4,b.y,b.w-8,19,selected and WHITE or c.ink,0)
       self:endPress(pressed)
     end
+  end
+  function H:departure(view)
+    local open=view.menu==3
+    if open then self:encounterPanel(view,148) else departureModes(self,view) end
+    local pressed=self:beginPress(6,153,228,23,true)
+    self:v4Key(6,153,228,23)
+    local color=self.dark and hex("ffac86") or hex("b24830")
+    local value="MANUAL"
+    for _,choice in ipairs(view.controls[3].choices) do
+      if choice[2]==view.encounters then value=choice[1] end
+    end
+    local title=self:fitPartyInfo(translate("ENCOUNTERS"),105)
+    local caption=self:fitPartyInfo(translate(value),84)
+    local tw,cw=K.infoInkWidth(self,title),K.infoInkWidth(self,caption)
+    local x=floor((240-tw-cw-25)/2)
+    self:withoutShadow(self.partyInfoCentered,self,title,x,153,tw,20,color,0)
+    self:withoutShadow(self.partyInfoCentered,self,caption,x+tw+11,153,cw,20,self.colors.ink,0)
+    local cx=x+tw+cw+20
+    for k=0,3 do
+      local cy=153+(open and 8+k or 11-k)
+      R(cx-k,cy,2,2,color);R(cx+k,cy,2,2,color)
+    end
+    self:endPress(pressed)
     travelButton(self,6,66,"BACK",true,false)
     travelButton(self,78,156,"START",true,true)
   end

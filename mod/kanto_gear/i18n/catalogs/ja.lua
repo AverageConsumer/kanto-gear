@@ -1,4 +1,10 @@
 return {
+  ["REPELS COME FROM YOUR BAG"] = "バッグの スプレーを つかいます",
+  ["TEXT"] = "かいわ",
+  ["FLEE"] = "にげる",
+  ["REPEL"] = "スプレー",
+  ["BOTH"] = "りょうほう",
+  ["STOP IF UNCAUGHT"] = "みほかくなら とまる",
   ["WALKING"] = "あるく",
   ["RUNNING"] = "はしる",
   ["TRAVEL MODE"] = "移動方法",

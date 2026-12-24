@@ -60,22 +60,32 @@ return function(T, display, H)
 
   end
   if H.journeyTray then
-    local trip={mode="walk",textSpeed="manual",menu=1,controls={
+    local trip={mode="walk",textSpeed="manual",encounters="flee",menu=1,controls={
       {label="TRAVEL MODE",choices={{"ON FOOT","walk"},{"USE BIKE","bike"},{"FLY + WALK","fly"},{"FLY + BIKE","both"}}},
-      {label="TRAVEL TEXT",choices={{"MANUAL","manual"},{"READ ALONG","read"},{"FAST","fast"}}}}}
+      {label="TRAVEL TEXT",choices={{"MANUAL","manual"},{"READ ALONG","read"},{"FAST","fast"}}},
+      {label="ENCOUNTERS",choices={{"MANUAL","manual"},{"FLEE","flee"},{"REPEL","repel"},{"BOTH","both"}}}}}
     local function departure() H:departure(trip) end
     at(52,65,departure,0,"selected departure mode is static")
     at(175,65,departure,1,"alternative departure mode responds")
-    at(42,158,departure,0,"selected dialogue speed is static")
-    at(185,158,departure,1,"alternate dialogue speed responds")
+    at(42,133,departure,0,"selected dialogue speed is static")
+    at(185,133,departure,1,"alternate dialogue speed responds")
     at(120,196,departure,1,"only the start button begins travel")
     local function drawTrip() H:journeyTray(trip) end
     at(52,68,drawTrip,0,"selected travel mode stays still")
     at(52,96,drawTrip,1,"other travel modes respond")
-    at(120,186,drawTrip,0,"gap between journey controls stays still")
-    at(178,186,drawTrip,1,"switch to the text picker")
+    at(81,186,drawTrip,0,"gap between journey controls stays still")
+    at(120,186,drawTrip,1,"switch to the text picker")
+    trip.menu=3
+    at(170,88,drawTrip,0,"selected escape option stays still")
+    at(60,88,drawTrip,1,"manual encounters can be selected")
+    at(120,147,drawTrip,1,"toggle the uncaught species check")
+    at(170,70,departure,0,"selected encounter option does not animate the covered bike")
+    trip.encounters="repel"
+    at(120,147,drawTrip,0,"bag hint stays still")
+    at(120,128,departure,0,"bag hint blocks the covered text buttons")
+    at(120,163,departure,1,"close the encounter panel")
     local opts={explorer=true,mode="run",textSpeed="manual",open=true,menu=1,controls={
-      {label="TRAVEL MODE",choices={{"WALKING","walk"},{"RUNNING","run"},{"USE BIKE","bike"}}},trip.controls[2]}}
+      {label="TRAVEL MODE",choices={{"WALKING","walk"},{"RUNNING","run"},{"USE BIKE","bike"}}},trip.controls[2],trip.controls[3]}}
     local function drawPace() H:journeyTray(opts) end
     at(52,124,drawPace,0,"selected Explorer pace stays still")
     at(52,152,drawPace,1,"switch to the bike in Explorer")

@@ -88,6 +88,7 @@ return function(Journey,display,session,compat,mod,canFly,flyTargets)
       straight=step.dir==previous and straight+1 or 1
       -- If we have to turn before braking, we will be at full speed.
       if straight>=(straight==i and needed or 4) then
+        display.walkField.repel(session.game.world,landing.next)
         t.token=mod.input:press(display.sourceGame,landing.next.dir)
         return
       end

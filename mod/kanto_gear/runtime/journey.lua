@@ -5,6 +5,8 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
   local transport=assert(load(mod:read("runtime/journey_transport.lua"),
     "@kanto_gear/runtime/journey_transport.lua"))()(Journey,display,session,compat,mod,canFly,flyTargets)
   local walk,field=display.walk,display.walkField
+  assert(load(mod:read("runtime/journey_encounters.lua"),"@kanto_gear/runtime/journey_encounters.lua"))()(
+    display,compat,session,mod,assist)
   local atlas
   display.travelTargets=assert(load(mod:read("runtime/travel_targets.lua"),
     "@kanto_gear/runtime/travel_targets.lua"))()(display,compat,session,assist)
@@ -65,16 +67,17 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
   local controls={
     {label="TRAVEL MODE",choices={
       {"ON FOOT","walk"},{"USE BIKE","bike"},{"FLY + WALK","fly"},{"FLY + BIKE","both"}}},
-    {label="TRAVEL TEXT",choices={{"MANUAL","manual"},{"READ ALONG","read"},{"FAST","fast"}}}
+    {label="TRAVEL TEXT",choices={{"MANUAL","manual"},{"READ ALONG","read"},{"FAST","fast"}}},
+    {label="ENCOUNTERS",choices={{"MANUAL","manual"},{"FLEE","flee"},{"REPEL","repel"},{"BOTH","both"}}}
   }
   local localControls={
     {label="TRAVEL MODE",choices={{"WALKING","walk"},{"RUNNING","run"},{"USE BIKE","bike"}}},
-    controls[2],
+    controls[2],controls[3],
   }
   -- Like Home, store UI preferences per playthrough without requiring a
   -- game save. Never persist destinations, actors, routes or input state.
   local function remember(t)
-    local values={mode=t.mode,textSpeed=t.textSpeed}
+    local values={mode=t.mode,textSpeed=t.textSpeed,encounters=t.encounters,stopUncaught=t.stopUncaught}
     local name=t.explorer and "explorer" or "journey"
     mod.save:set(name.."_preferences",values)
     if session.game and mod.storage and mod.storage.write then
@@ -96,6 +99,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     if type(saved)~="table" then saved=mod.save:get("explorer_preferences") end
     if type(saved)~="table" then saved={} end
     walk.options={explorer=true,controls=localControls,
+      encounters=validChoice(controls[3],saved.encounters),stopUncaught=saved.stopUncaught==true,
       mode=validChoice(localControls[1],saved.mode),textSpeed=validChoice(localControls[2],saved.textSpeed)}
     return walk.options
   end
@@ -116,7 +120,20 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     local previous=type(saved)=="table" and saved or nil
     saved=previous or {mode=mod.options:get("travel_mode"),textSpeed=mod.options:get("travel_text")}
     return {controls=controls,mode=validChoice(controls[1],saved.mode),
+      encounters=validChoice(controls[3],saved.encounters),stopUncaught=saved.stopUncaught==true,
       textSpeed=validChoice(controls[2],saved.textSpeed),previousChoices=previous}
+  end
+  function display.pickEncounter(t,index)
+    if index==5 then
+      if t.encounters~="flee" and t.encounters~="both" then return end
+      t.stopUncaught=not t.stopUncaught
+    else
+      local value=t.controls[3].choices[index][2]
+      if t.encounters==value then return end
+      t.encounters=value
+      if value~="flee" and value~="both" then t.menu=nil end
+    end
+    if not t.departure then remember(t) end
   end
   function display.chooseJourney(t,column,index)
     if t~=walk.trip and t~=walk.options then return end
@@ -130,6 +147,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
       return
     end
     if column~=t.menu then return end
+    if column==3 then return display.pickEncounter(t,index) end
     local value=t.controls[column].choices[index][2]
     t.menu=nil
     if column==2 then
@@ -161,9 +179,11 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     display.explorer.mapFull,session.page=true,"LOCAL"
     walk.trip={target={id=dest.id,gym=gym and dest.gym,point=dest.point},name=gym and translate("GYM").." "..dest.name or dest.name,
       controls=controls,mode=selection.mode,textSpeed=selection.textSpeed,
+      encounters=validChoice(controls[3],selection.encounters),stopUncaught=selection.stopUncaught==true,
       visits={},skip={},idle=0,wait=0,failures=0,hops=0}
     local last=selection.previousChoices
-    if not last or last.mode~=selection.mode or last.textSpeed~=selection.textSpeed then
+    if not last or last.mode~=selection.mode or last.textSpeed~=selection.textSpeed
+        or last.encounters~=walk.trip.encounters or last.stopUncaught~=walk.trip.stopUncaught then
       remember(walk.trip)
     end
     session.dirty=true
@@ -181,12 +201,14 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     t.hops,t.expected,t.failures,t.idle=t.hops+1,nil,0,0
     t.scope,t.used,t.bikeAttempt=nil,nil,nil
   end)
-  mod.events:on("battle.started",function()
+  mod.events:on("battle.started",function(payload)
     field.pauseForBattle(true)
+    field.startEncounter(payload)
     local t=walk.trip
     if t then reset(t); t.idle,t.scope,t.expected=0,nil,nil end
   end)
   mod.events:on("battle.ended",function(payload)
+    display.cancelEscape()
     local result=payload and payload.result
     local lost=result=="lose" or result=="loss" or result=="blackout" or result=="whiteout"
     if walk.trip and lost then display.endJourney() end
@@ -436,6 +458,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
       if not field.interact(t,game,p,step,action,script) then display.endJourney("PATH BLOCKED") end
       return
     end
+    field.repel(world,step)
     if not step.next and g.edge and g.edge.warp then t.expected,t.nextVia=g.edge,g.via end
     t.token=mod.input:press(game,step.dir)
   end

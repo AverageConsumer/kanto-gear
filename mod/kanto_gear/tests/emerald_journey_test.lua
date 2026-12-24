@@ -142,11 +142,11 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
     end
   end
   display.syncTouchGuard(); now=now+1
-  event(178,190)
+  event(120,190)
   T.eq(display.walk.trip.menu,2,"open the speed picker during ordinary field text")
-  event(178,152)
+  event(120,152)
   T.eq(display.walk.trip.textSpeed,"fast","speed changes on the current text page")
-  event(178,190)
+  event(120,190)
   display.stepJourney(game);game.input:step()
   T.check(not game.input:wasPressed("a"),"picker pauses automatic A")
   event(45,126)
@@ -226,9 +226,22 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   T.check(draft and draft.mode=="both" and draft.textSpeed=="fast","preselect saved flight and dialogue")
   for i=1,120 do display.stepJourney(game);game.input:step() end
   T.check(not F.locked and not display.walk.trip and not p.biking,"no auto-departure even with Fly available")
-  event(52,64); event(45,156)
+  event(52,64); event(45,133)
   T.check(draft.mode=="walk" and draft.textSpeed=="manual","override flight before the first tick")
+  T.check(draft.encounters=="manual" and not draft.stopUncaught,"encounter automation is opt-in")
+  event(120,165);event(170,100);event(120,128)
+  T.check(draft.encounters=="both" and draft.stopUncaught and display.journeyDefaults().encounters=="manual",
+    "editing the encounter draft does not spend or persist anything")
   event(134,196)
+  T.check(display.walk.trip.encounters=="both" and display.journeyDefaults().stopUncaught,
+    "departure saves encounter choices")
+  for _,entry in ipairs(run.loader.hooks.chains["input.step"]) do
+    if entry.owner=="kanto_gear" then entry.callback(function() end,game,1/60) end
+  end
+  display.syncTouchGuard(); now=now+1
+  event(195,190);event(175,88);event(120,147);event(45,88)
+  T.check(display.walk.trip.encounters=="manual" and not display.journeyDefaults().stopUncaught,
+    "change encounter choices on the road")
   T.check(display.walk.trip and display.walk.trip.mode=="walk" and display.walk.trip.textSpeed=="manual",
     "confirmed walking and text choices reach the trip")
   T.check(display.journeyDefaults().mode=="walk" and display.journeyDefaults().textSpeed=="manual",
@@ -380,8 +393,13 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
       T.check(options.mode=="walk" and options.textSpeed=="manual" and not options.open,
         "Explorer starts with safe defaults independent of Travel")
       tap(19,37)
-      T.check(options.open and not display.walk.node,"the location icon opens the two controls without moving")
-      tap(45,191); tap(45,125); tap(160,191); tap(160,150)
+      T.check(options.open and not display.walk.node,"the location icon opens the controls without moving")
+      tap(199,190);tap(170,86);tap(120,145)
+      T.check(options.encounters=="flee" and options.stopUncaught and options.menu==3,
+        "select automatic escape with the uncaught species exception")
+      T.check(display.journeyDefaults().encounters=="manual" and not display.journeyDefaults().stopUncaught,
+        "Explorer cannot enable automatic escape in Travel")
+      tap(45,191); tap(45,125); tap(120,191); tap(120,150)
       T.check(options.mode=="run" and options.textSpeed=="fast" and not options.menu,"pick running and fast text")
       target(113)
       tick()
@@ -390,6 +408,10 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
       display.walk.options=nil
       options=display.explorerControls()
       T.check(options.mode=="run" and options.textSpeed=="fast" and not options.open,"reload just the Explorer choices")
+      T.check(options.encounters=="flee" and options.stopUncaught,"reload the Explorer encounter policy")
+      tap(19,37);tap(197,191);tap(120,145);tap(44,88);tap(19,37)
+      T.check(not options.open and options.encounters=="manual" and not options.stopUncaught,
+        "turn automation back off")
       target(109)
       local stack=session.game.stack.states
       local box={isTextBox=true,done=true}
@@ -406,11 +428,11 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
       T.check(not textTick(),"never accept a choice")
       box.choice=nil
       display.syncTouchGuard(); now=now+1
-      event(178,190); event(178,124)
+      event(120,190); event(120,124)
       T.check(options.textSpeed=="read" and not textTick(),"read along starts a fresh delay")
       now=now+2.1
       T.check(textTick(),"read along advances after the same delay as Travel")
-      event(178,190)
+      event(120,190)
       T.check(options.menu==2,"open the text picker during the call")
       stack[2]=nil;game.input:step()
       for i=1,8 do tick() end
@@ -426,7 +448,7 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
       T.check(not p.biking,"selecting walking dismounts at the next safe opportunity")
       tap(20,37); tap(45,191); tap(45,150);target(111);arrive(111)
       T.check(p.biking,"one tile also accepts the bike")
-      tap(20,37); tap(45,191); tap(45,95);tap(160,191);tap(160,95)
+      tap(20,37); tap(45,191); tap(45,95);tap(120,191);tap(120,95)
       target(114);arrive(114)
       T.check(not p.biking and options.textSpeed=="manual","walk back with manual text")
       display.clearExplorerSnapshot()
@@ -716,7 +738,7 @@ _G.KANTO_GEAR_RENDER_CAPTURE=function(run,display,game,maps)
   pointer("tap",132,196)
   T.check(display.travelPreview.previous==v and not display.walk.trip,"person destination waits for Start")
   pointer("tap",168,94)
-  pointer("tap",45,156)
+  pointer("tap",45,133)
   pointer("tap",40,196)
   T.check(display.journeyDefaults().mode=="walk" and display.journeyDefaults().textSpeed=="fast",
     "back from an edited draft leaves the last trip intact")
