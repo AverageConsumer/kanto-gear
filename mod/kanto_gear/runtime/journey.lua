@@ -13,7 +13,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
   function display.travelAtlas() return atlas end
   local function translate(key) return THEME:translate(key) end
   local reasons={MISSING="TARGET UNAVAILABLE",CUT="NEED CUT",SURF="NEED SURF",ROCK_SMASH="NEED ROCK SMASH",
-    DEVON_SCOPE="DEVON SCOPE / ROUTE 120"}
+    FLASH="NEED FLASH",DEVON_SCOPE="DEVON SCOPE / ROUTE 120"}
 
   -- Gen 1 shares a Town Map point between the road and its interiors.
   -- Resolve the outdoor member even if cursor tie-breaking picked a cave.

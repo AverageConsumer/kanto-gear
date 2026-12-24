@@ -150,6 +150,51 @@ return function(Journey, compat, display, session, THEME)
     return map.widthCells,map.heightCells,step,water,hop
   end
 
+  -- Only refine the chosen Gen 1 passage. The entrance and exit can
+  -- share a map ID while belonging to disconnected parts of that floor.
+  -- Flood from each landing with the ordinary search budget. Real NPCs
+  -- and step permissions are checked again on every live floor.
+  local function passageRoute(atlas,first,skip,yieldWork,allowed,world)
+    local data=session.game.data
+    local dark=data.field and data.field.darkMaps
+    if session.discoveryPolicy and session.discoveryPolicy.mode~="spoiler"
+        and not (session.game.save and session.game.save.flashLit) then
+      for _,name in ipairs(dark and dark.maps or {}) do
+        if first.to==name then
+          -- Use the same eligibility hook as the host, including HM mods.
+          local canLight
+          if world.partyKnows then canLight=world:partyKnows("FLASH")
+          else canLight=allowed("FLASH") end
+          if not canLight then return nil,"FLASH" end
+        end
+      end
+    end
+    local Map=require("src.world.Map")
+    local function reachable(edge)
+      local def=atlas.maps[edge.to]
+      local start=def.warps and def.warps[edge.warp.destWarp]
+      local tiles=data.tilesets[def.tileset]
+      local exits={}
+      if not start or not tiles then return exits end
+      local map=Map.new(def,tiles)
+      local view={map=map}
+      local w,h,step,_,hop=legacy(view,{})
+      local function enter(fx,fy,x,y,dir)
+        local warp=map:warpAtCell(x,y)
+        local ok,_,action=step(fx,fy,x,y,dir,nil,warp)
+        if not ok or action and not allowed(action) then return end
+        if not warp then return true end
+        if map:isWarpTileCell(x,y) or move.transition(view,x,y) then
+          exits[warp.def]=true
+        end
+        -- Stepping onto a ladder ends this floor's search in that direction.
+      end
+      Journey.search(w,h,start.x,start.y,nil,{},enter,yieldWork,hop)
+      return exits
+    end
+    return Journey.passage(atlas,first,skip,reachable)
+  end
+
   local function destinations(atlas,t,world,p,id,w,h,water)
     local o={mapId=id,width=w,height=h,drawTerrain=true}
     if t.target.id==id and t.target.point then
@@ -279,6 +324,12 @@ return function(Journey, compat, display, session, THEME)
       end
     end
     diagnose=false
+    if goal and goal.via and not t.via and not touch and not display.gen3 and not compat.isGen2()
+        and session.game.data.tilesets and atlas.maps[goal.edge.to].tileset then
+      local entry=goal.edge
+      goal.via,reason=passageRoute(atlas,entry,t.skip,yieldWork,allowed,world)
+      if not goal.via then return nil,nil,reason end
+    end
     if goal then goal.overview=o end
     local function recheck(fx,fy,x,y,dir,level,g)
       if math.abs(x-fx)+math.abs(y-fy)==2 then

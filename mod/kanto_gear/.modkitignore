@@ -34,6 +34,7 @@ tests/explorer_snapshot3_test.lua
 tests/front_art_test.lua
 tests/fruit_trees_test.lua
 tests/gen1_gifts_test.lua
+tests/gen1_passage_test.lua
 tests/gen1_rewards_test.lua
 tests/gen2_compat_test.lua
 tests/gen2_gifts_test.lua

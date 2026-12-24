@@ -104,7 +104,9 @@ function Journey.search(w,h,sx,sy,level,goals,enter,yieldWork,hop,cycling)
     local x,y=left+cell%w,top+math.floor(cell/w)
     local height=level and math.floor(key/area)
     local g=goals[cell]
-    if g and (not exit or g.cost<exit.cost) then
+    -- On a split road a tied detour can immediately send us back from
+    -- the neighboring map. Prefer the passage to the far side instead.
+    if g and (not exit or g.cost<exit.cost or g.cost==exit.cost and g.via and not exit.via) then
       best,exit=key,g
       if g.cost==goals.minimum then break end
     end
@@ -151,16 +153,23 @@ function Journey.search(w,h,sx,sy,level,goals,enter,yieldWork,hop,cycling)
 end
 
 -- A single route can be split by a gate or forest. Find a passage
--- returning to a *different* doorway, without loading its terrain.
-local function passage(atlas,first,skip)
+-- returning to a *different* doorway. Start with metadata only.
+function Journey.passage(atlas,first,skip,reachable)
   local origin=first.from
   if not atlas.outdoor[origin] or atlas.outdoor[first.to] then return end
-  local q,seen={{edge=first}},{[first.to]=true}
+  -- The cheap atlas pass only needs map IDs. A terrain-aware pass can
+  -- revisit a floor via another ladder, never the same landing twice.
+  local function key(e)
+    if reachable then return e.to.."/"..tostring(e.warp.destWarp) end
+    return e.to
+  end
+  local q,seen={{edge=first}},{[key(first)]=true}
   local i=1
   while q[i] do
     local item=q[i]
+    local exits=reachable and reachable(item.edge)
     for _,e in ipairs(atlas.exits[item.edge.to] or {}) do
-      if e.warp and not skip[e.key] then
+      if e.warp and not skip[e.key] and (not reachable or exits[e.warp]) then
         if e.to==origin then
           local def=atlas.maps[origin]
           local idx=e.warp.destWarp
@@ -174,8 +183,8 @@ local function passage(atlas,first,skip)
             end
             return tail
           end
-        elseif not seen[e.to] and not atlas.outdoor[e.to] then
-          seen[e.to]=true
+        elseif not seen[key(e)] and not atlas.outdoor[e.to] then
+          seen[key(e)]=true
           q[#q+1]={edge=e,parent=item}
         end
       end
@@ -210,7 +219,7 @@ function Journey.goals(atlas,id,target,w,h,skip,visits,landing,warp,via)
         local tail
         if via then cost,tail=0,via.next
         elseif dist[id] and count==0 and (not cost or cost>dist[id]+2) then
-          tail=passage(atlas,e,skip)
+          tail=Journey.passage(atlas,e,skip)
           if tail then cost=dist[id]+2 end
         end
         if cost then
