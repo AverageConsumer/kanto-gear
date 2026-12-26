@@ -16,6 +16,7 @@ GEN3 = ["firered", "leafgreen", "emerald", "ruby", "sapphire"]
 
 def editions(name):
     if name == "walk_runtime_test": return GEN1 + GEN2 + GEN3
+    if name == "native_options_test": return ["red", "crystal"] + GEN3
     if name == "display_setup_runtime_test": return ["red", "crystal", "firered", "emerald"]
     if name == "phone_runtime_test": return ["red", "crystal", "firered", "emerald"]
     if name.startswith("rs_"): return GEN3[3:]
@@ -33,7 +34,7 @@ def editions(name):
                 "touch_guard_test", "unified_choice_test", "unified_naming_test"}:
         return GEN1 + GEN2
     if name in {"display_background_test", "display_idle_test",
-                "map_motion_test", "map_redraw_test", "native_options_test",
+                "map_motion_test", "map_redraw_test",
                 "performance_runtime_test", "pokedex_page_test", "region_map_runtime_test",
                 "render_stack_test", "settings_discovery_test", "trainer_page_test",
                 "unified_handoff_test"}:

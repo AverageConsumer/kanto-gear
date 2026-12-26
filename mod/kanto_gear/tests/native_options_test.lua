@@ -1,6 +1,8 @@
 local path = assert(os.getenv("KANTO_GEAR_MOD_PATH"))
 local T = require("tests.modkit")
 local generation = tonumber(os.getenv("KANTO_GEAR_TEST_GEN")) or 2
+local edition = os.getenv("POKEPORT_VERSION")
+local rs = edition == "ruby" or edition == "sapphire"
 local up = assert(loadfile(assert(os.getenv("KANTO_GEAR_MOD_PATH")) .. "/tests/support/runtime.lua"))().get
 _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
   local Stack = generation == 3 and require("src.ui.game3.stack") or game.stack
@@ -19,6 +21,11 @@ _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
   local function view()
     if generation == 3 then display.gen3.syncScreens() end
     return assert(display.startMenu(), "native options have a common page")
+  end
+  local function settle()
+    if rs then
+      for _ = 1, 60 do Native.update() end
+    end
   end
   local function click(x, y)
     queued = nil
@@ -51,6 +58,10 @@ _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
       Native.close(); Stack.clear(); require("src.ui.game3.message").reset(); require("src.ui.game3.choice").reset()
       Native.show({ session = game.session, game = game, onClose = function() done = done + 1 end })
       owner = Native
+      if rs then
+        T.check(not view().valid(), "RS fade-in does not accept touch")
+        settle()
+      end
     else
       game.stack.states = { game.world }
       owner = Native.new(game, { options = game.save.options, onCancel = function() done = done + 1 end,
@@ -79,7 +90,7 @@ _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
     if generation ~= 3 then owner = game.stack:top() end
     T.check(not root.valid(), "opening native subgroup invalidates parent controls")
     local optionTable = generation == 2 and owner.options or generation == 1 and game.save.options
-      or (Native._ctx or Native._st.ctx).options
+      or Native._engine or (Native._ctx or Native._st.ctx).options
     optionTable.musicVol = 5
     local beforeKey = display.StartMenu.redrawKey(view())
     T.eq(clickRow("musicVol", "left"), "left", "decrement uses native Left")
@@ -120,8 +131,7 @@ _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
     T.eq(done, beforeDone, "leaving a subgroup does not close the root")
     if generation == 3 then
       clickRow("group.speed")
-      local context = Native._ctx or Native._st.ctx
-      local cart = require("src.core.game3.options").block(context.options)
+      local cart = rs and Native._pending or require("src.core.game3.options").block(optionTable)
       cart.textSpeed = 1
       T.eq(clickRow("textSpeed", "left"), "left", "cart option uses Left even when native A has no effect")
       T.eq(cart.textSpeed, 0, "actual cart text speed decreases")
@@ -141,16 +151,62 @@ _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
       end
       click(15, 15)
     end
+    local pending = {}
+    if rs then
+      for _,test in ipairs({
+        {"group.speed", "textSpeed"}, {"group.graphics", "frameType"},
+        {"group.audio", "sound"}, {"group.battle", "battleScene"},
+        {"group.battle", "battleStyle"}, {false, "buttonMode"},
+      }) do
+        local group, id = test[1], test[2]
+        if group then clickRow(group) end
+        local index = select(id)
+        local source = Native._data.rows[rows()[index].native]
+        local function checkValue()
+          local current = view()
+          local m = current.optionsModel
+          local row = m.rows[index - m.first + 1]
+          local v = Native._pending[id] + 1
+          local value = id == "frameType" and tostring(v) or source.choices[v].text
+          T.eq(row.label, source.text, id .. " reads the native label")
+          T.eq(row.value, value, id .. " shows the pending selection")
+          T.check(row.adjustable and row.enabled, id .. " exposes touch arrows")
+          T.eq(current.items[index].right, value, id .. " updates the cached menu value")
+        end
+        checkValue()
+        local before = Native._pending[id]
+        T.eq(clickRow(id, "right"), "right", id .. " sends Right")
+        T.check(Native._pending[id] ~= before, id .. " changes the native selection")
+        checkValue()
+        T.eq(clickRow(id, "left"), "left", id .. " sends Left")
+        T.eq(Native._pending[id], before, id .. " restores the previous value")
+        local count = id == "frameType" and 20 or #source.choices
+        for offset = 1, count do
+          clickRow(id, "right")
+          T.eq(Native._pending[id], (before + offset) % count, id .. " cycles through every value")
+          checkValue()
+        end
+        clickRow(id, "right")
+        pending[id] = Native._pending[id]
+        if group then click(15, 15) end
+      end
+    end
     click(15, 15)
+    if rs then T.check(not view().valid(), "RS save and fade-out reject further input") end
+    settle()
     T.eq(display.startMenu(), nil, "root exit restores the prior companion")
     T.eq(done, beforeDone + 1, "native root close callback runs exactly once")
     local old = open()
+    for id, value in pairs(pending) do
+      T.eq(Native._pending[id], value, "RS saves " .. id .. " on close")
+    end
     open()
     T.check(not old.valid(), "reopened options reject controls from an earlier opening")
     click(15, 15)
+    settle()
   end
   api.input.tap, game.input, game.writeOptions, game.options = oldTap, oldInput, oldWrite, oldOptions
 end
 if generation == 3 then
-  dofile(path .. (os.getenv("POKEPORT_VERSION") == "emerald" and "/tests/emerald_runtime_test.lua" or "/tests/gen3_runtime_test.lua"))
+  dofile(path .. "/tests/gen3_fixture.lua")
 else dofile(path .. "/tests/legacy_bag_test.lua") end
