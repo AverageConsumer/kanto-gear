@@ -28,7 +28,12 @@ function Page.project(top, game, generation, previous)
     end
     page = activePage()
     if not page then return end
-    rows, context = page.rows, native._ctx or native._st.ctx
+    rows = page.rows
+    context = native._ctx or (native._st and native._st.ctx)
+    if not context then
+      -- Ruby and Sapphire keep the active page and its context on the menu itself.
+      context = { game = native._game, session = native._session, options = native._engine }
+    end
     current = function() return page.index end
     select = function(value) page.index, native.cursor = value, value end
     local hasShader, shader = pcall(require, "src.ui.game3.shaderfx_menu")
