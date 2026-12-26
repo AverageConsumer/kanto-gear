@@ -443,6 +443,7 @@ return {
   ["NO MIRRORED BAG REQUIRED."] = "AUCUNE COPIE DU SAC SUPÉRIEUR.",
   ["USE ITEM ON"] = "UTILISER SUR",
   ["SWAP"] = "ÉCHANGER",
+  ["SWITCH"] = "CHANGER",
   ["RESET"] = "RÉINITIALISER",
   ["YES"] = "OUI",
   ["NO"] = "NON",

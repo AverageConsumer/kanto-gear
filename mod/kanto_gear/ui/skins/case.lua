@@ -22,7 +22,7 @@ return function(H, ui, K, read)
   local KEEP = {}
   for word in ([[HP PP TM HM ID OT EXP XP PKMN PKRS PSS PC OK BST DV DVS STAB EV IV KO NPC
       KP EP AP VM VS PV PS MO MT MS CT
-      VS TV UI LCD GSC RBY SLS DS GB GBC GBA AM PM CPU USB BR]]):gmatch("%S+") do
+      VS TV UI LCD GSC RBY SLS DS GB GBC GBA AM PM CPU USB BR LR]]):gmatch("%S+") do
     KEEP[word] = true
   end
   local MINOR = {}

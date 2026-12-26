@@ -11,13 +11,14 @@ local function signature(rows)
   local parts = {}
   for _, row in ipairs(rows) do
     parts[#parts + 1] = tostring(row) .. tostring(row.label) .. tostring(row.step)
-      .. tostring(row.activate) .. tostring(row.cart) .. tostring(row.enabled)
+      .. tostring(row.activate) .. tostring(row.cart) .. tostring(row.native) .. tostring(row.enabled)
   end
   return table.concat(parts, "\31")
 end
 
 function Page.project(top, game, generation, previous)
   local native, page, rows, context, current, select, isTop
+  local rsRows
   -- Game path [Gen 3 vs Gen 1/2]: options live in a native global layer/page stack; earlier engines keep an OptionsMenu on game.stack.
   if generation == 3 then
     if not top or top.id ~= "option" or not top.mod then return end
@@ -29,6 +30,9 @@ function Page.project(top, game, generation, previous)
     page = activePage()
     if not page then return end
     rows = page.rows
+    -- Ruby/Sapphire group rows by ID, but the original option labels and
+    -- choices stay in the native menu's layout, indexed by row.native.
+    rsRows = native._pending and native._data and native._data.rows
     context = native._ctx or (native._st and native._st.ctx)
     if not context then
       -- Ruby and Sapphire keep the active page and its context on the menu itself.
@@ -57,7 +61,10 @@ function Page.project(top, game, generation, previous)
   if not view or view.nativeKey ~= key then
     view = { screenId = "CompanionMenu", nativeKey = key, title = "OPTIONS", fixedLayout = true, update = function() end }
     local order = signature(rows)
-    view.valid = function() return isTop() and signature(rows) == order and Page.window(total, current()) == first end
+    view.valid = function()
+      return isTop() and (not rsRows or native._state == "input")
+        and signature(rows) == order and Page.window(total, current()) == first
+    end
     setmetatable(view, { __index = function(_, name) if name == "index" then return current() end end,
       __newindex = function(self, name, value) if name == "index" then select(value) else rawset(self, name, value) end end })
   end
@@ -66,8 +73,14 @@ function Page.project(top, game, generation, previous)
   for index = 1, total do
     local row, value = rows[index], ""
     local label = Strings(row.label or "")
-    -- Game path [Gen 3 vs Gen 2]: cart options use zero-based ROM choice tables; Gen 2 frame/text/value descriptors read native.options.
-    if generation == 3 and row.cart then
+    local rs = rsRows and rsRows[row.native]
+    if rs then
+      -- Left/Right edits a pending selection. Only the host commits it on exit.
+      local selected = (native._pending[row.id] or 0) + 1
+      local choice = rs.choices and rs.choices[selected]
+      label = rs.text or label
+      value = row.id == "frameType" and tostring(selected) or choice and choice.text or "?"
+    elseif generation == 3 and row.cart then
       local cart, RomText = require("src.core.game3.options").block(context.options), require("src.core.game3.rom_text")
       label = RomText.plain(row.cart.label)
       value = row.cart.frame and tostring((cart[row.cart.key] or 0) + 1)
@@ -85,7 +98,7 @@ function Page.project(top, game, generation, previous)
     if index >= first and index < first + count then
       visible[#visible + 1] = { index = index, label = tostring(label), value = tostring(value),
         enabled = row.enabled ~= false, action = type(row.activate) == "function",
-        adjustable = not row.activate and (row.step or row.cycle or row.values or row.frame or row.cart) and true or false }
+        adjustable = not row.activate and (row.step or row.cycle or row.values or row.frame or row.cart or rs) and true or false }
     end
   end
   items[total + 1] = { label = "CANCEL" }

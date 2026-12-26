@@ -432,6 +432,7 @@ return {
   ["NO MIRRORED BAG REQUIRED."] = "NON SERVE UNA BORSA DUPLICATA.",
   ["USE ITEM ON"] = "USA STRUMENTO SU",
   ["SWAP"] = "SCAMBIA",
+  ["SWITCH"] = "CAMBIA",
   ["RESET"] = "RIPRISTINA",
   ["YES"] = "SÌ",
   ["NO"] = "NO",

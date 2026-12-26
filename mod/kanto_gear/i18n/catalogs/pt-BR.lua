@@ -445,6 +445,7 @@ return {
   ["NO MIRRORED BAG REQUIRED."] = "SEM NECESSIDADE DE ESPELHAR A MOCHILA.",
   ["USE ITEM ON"] = "USAR ITEM EM",
   ["SWAP"] = "TROCAR",
+  ["SWITCH"] = "TROCAR",
   ["RESET"] = "REDEFINIR",
   ["YES"] = "SIM",
   ["NO"] = "NÃO",

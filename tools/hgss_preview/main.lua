@@ -3312,17 +3312,17 @@ function love.load()
       theme:actionRow(x, y, w, h, row[1], row[2], 0, false, row[3])
     end
   elseif battlePartyMenu then
-    theme:headerBar("PARTY", true, false, -1)
+    theme:headerBar(translate("PARTY"), true, false, -1)
     theme:headerClock("20:04", "NITE", 139, 72, 6)
     theme:battery(214, 8, 4, nil, true, theme.colors.ink, theme.colors.greenLight)
     local actionCount = 3
     drawMon(1, 64, theme:partyActionHeroY(actionCount), true, false, false)
     local x, y, w, h = theme:partyActionRow(1, actionCount)
-    theme:actionRow(x, y, w, h, "SWITCH", "switch", 0, true)
+    theme:actionRow(x, y, w, h, labelTheme:menuActionLabel("SWITCH"), "switch", 0, true)
     x, y, w, h = theme:partyActionRow(2, actionCount)
-    theme:actionRow(x, y, w, h, "STATS", "stats", 0, false)
+    theme:actionRow(x, y, w, h, labelTheme:menuActionLabel("STATS"), "stats", 0, false)
     x, y, w, h = theme:partyActionRow(3, actionCount)
-    theme:actionRow(x, y, w, h, translate("CANCEL"), "cancel", 0, false)
+    theme:actionRow(x, y, w, h, labelTheme:menuActionLabel("CANCEL"), "cancel", 0, false)
   elseif battleFull then
     local mon = battleMon()
     local slot = gen1 and 6 or 1
