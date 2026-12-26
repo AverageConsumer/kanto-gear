@@ -439,6 +439,7 @@ return {
   ["NO MIRRORED BAG REQUIRED."] = "KEIN GESPIEGELTER BEUTEL NÖTIG.",
   ["USE ITEM ON"] = "ITEM NUTZEN",
   ["SWAP"] = "TAUSCHEN",
+  ["SWITCH"] = "WECHSELN",
   ["RESET"] = "ZURÜCKSETZEN",
   ["YES"] = "JA",
   ["NO"] = "NEIN",

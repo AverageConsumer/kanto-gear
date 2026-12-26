@@ -73,6 +73,11 @@ check(i18n:text("PIKACHU") == "PIKACHU",
 local _, _, theme = loadModule("core/theme.lua")()
 theme.i18n = i18n
 check(theme:menuActionLabel("MOVE") == "MOVE", "English action hides the translation context")
+check(theme:menuActionLabel("SWITCH") == "SWITCH", "English keeps the battle switch label")
+for code in pairs(catalogs) do
+  selected = code
+  check(theme:menuActionLabel("SWITCH") ~= "SWITCH", code .. " translates the battle switch action")
+end
 for code, action in pairs({ de = "VERSCHIEBEN", es = "MOVER", fr = "DÉPLACER",
     it = "SPOSTA", ja = "ならべかえ", ["pt-BR"] = "MOVER" }) do
   selected = code
@@ -96,6 +101,8 @@ for locale, catalog in pairs(catalogs) do
   end
 end
 selected = "pt-BR"
+check(theme:menuActionLabel("SWITCH") == "TROCAR" and theme:translate("SEND INTO BATTLE") == "ENVIAR P/ BATALHA",
+  "Brazilian Portuguese translates both lines of the battle switch row")
 check(theme:translate("MOVE") == "MOVIMENTO" and theme:format("STATS %d/%d", 1, 3) == "DADOS 1/3",
   "Brazilian Portuguese preserves the attack noun and short stats header")
 check(theme:typeName("PSYCHIC_TYPE") == "PSÍQUICO"
