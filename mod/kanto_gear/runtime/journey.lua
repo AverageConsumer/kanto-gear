@@ -38,7 +38,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
 
   function display.journeyDestination(point)
     local data=session.game and session.game.data
-    if not point or not data or not assist("area_map") or not ensureAtlas(data) then return end
+    if display.ds or not point or not data or not assist("area_map") or not ensureAtlas(data) then return end
     local key=point.walkId or point.id
     if compat.isGen2() then key=data.gen2Landmarks.landmarks[point.landmark or key]
     elseif not display.gen3 then key=sectionKey(key) end
@@ -75,6 +75,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     {label="TRAVEL MODE",choices={{"WALKING","walk"},{"RUNNING","run"},{"USE BIKE","bike"}}},
     controls[2],controls[3],
   }
+  local dsControls={{label="TRAVEL MODE",choices={{"WALKING","walk"},{"RUNNING","run"}}}}
   -- Like Home, store UI preferences per playthrough without requiring a
   -- game save. Never persist destinations, actors, routes or input state.
   local function remember(t)
@@ -99,9 +100,10 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     end
     if type(saved)~="table" then saved=mod.save:get("explorer_preferences") end
     if type(saved)~="table" then saved={} end
-    walk.options={explorer=true,controls=localControls,
-      encounters=validChoice(controls[3],saved.encounters),stopUncaught=saved.stopUncaught==true,
-      mode=validChoice(localControls[1],saved.mode),textSpeed=validChoice(localControls[2],saved.textSpeed)}
+    local choices=display.ds and dsControls or localControls
+    walk.options={explorer=true,controls=choices,
+      encounters=display.ds and "manual" or validChoice(controls[3],saved.encounters),stopUncaught=saved.stopUncaught==true,
+      mode=validChoice(choices[1],saved.mode),textSpeed=validChoice(localControls[2],saved.textSpeed)}
     return walk.options
   end
   function display.closeExplorerControls()

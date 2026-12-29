@@ -491,6 +491,11 @@ return function(
     local owned = bottomOwnsBattleUI(
       customBattleLayout(), session.active,
       hasDisplay(), session.displayReady, raw, session.battle)
+    if displayRuntime.ds then
+      local prompt = session.battle and session.battle.prompt
+      return not (owned and raw and raw.native == state and not displayRuntime.ds.panel and (prompt == "menu" or prompt == "moves")
+        and displayRuntime.ds:battlePrompt() == prompt)
+    end
     return not (owned
       and (state == raw or (state == top and top.isTextBox)))
   end)
@@ -617,6 +622,18 @@ return function(
         displayRuntime.gen3PollAt = now + 0.05
       end
       displayRuntime.gen3.syncScreens()
+    end
+    if displayRuntime.ds then
+      local now = love.timer.getTime()
+      if now >= (displayRuntime.dsPollAt or 0) then
+        displayRuntime.perf:call("ds_refresh", displayRuntime.ds.refresh, displayRuntime.ds)
+        displayRuntime.dsPollAt = now + 0.05
+      end
+      displayRuntime.ds.syncScreens()
+      local mapId = session.game and session.game.save.player.map
+      if mapId and mapId ~= session.mapId then
+        session.mapId, session.localMap, session.dirty = mapId, nil, true
+      end
     end
     if session.game and displayRuntime.levelUp:scan(session.game.save,
         session.game.stack and session.game.stack:top()) then session.dirty = true end
@@ -842,7 +859,7 @@ return function(
       end
       if session.page == "LOCAL" and mod.world and mod.world.current then
         if THEME.style ~= "hgss" then
-          local pos = mod.world:current()
+          local pos = displayRuntime.worldPosition()
           screenKey = screenKey .. ":" .. tostring(pos and pos.facing)
         end
         screenKey = screenKey .. ":" .. displayRuntime.fruitTrees.stateKey(session.game.save,

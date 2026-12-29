@@ -348,7 +348,7 @@ return function(H, G, translate, format)
         ({ 1, .72, .42, .16 })[egg.stage or 4]
     end
     if h.kind == "egg_check" then
-      return translate("NEXT EGG CHECK"), format("%d STEPS", h.steps), 1 - h.steps / 256
+      return translate("NEXT EGG CHECK"), format("%d STEPS", h.steps), 1 - h.steps / (h.interval or 256)
     end
     if h.kind == "boarding" then
       local compat = model.compatibility

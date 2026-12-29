@@ -240,6 +240,10 @@ return function(
     end
     if not session.moveInfo and session.battle.nativeCanReveal then press("a"); return end
     if session.moveInfo or session.battle.prompt == "locked" then return end
+    if displayRuntime.ds and session.battle.prompt ~= "menu" and session.battle.prompt ~= "moves" then
+      if session.battle.prompt == "advance" then press("a") end
+      return
+    end
     if session.battle.prompt == "advance" then
       press("a")
       return
@@ -328,8 +332,14 @@ return function(
       if displayRuntime.gen3 then choice = ({ 1, 3, 2, 4 })[choice] end
     end
     if not choice then return end
-    if displayRuntime.gen3 then
-      submit("menu", { choice = ({ "fight", "party", "item", "run" })[choice] })
+    if displayRuntime.gen3 or displayRuntime.ds then
+      choice = ({ "fight", "party", "item", "run" })[choice]
+      if displayRuntime.ds and displayRuntime.ds:openPanel(choice, session.battle) then
+        displayRuntime.haptic("snap")
+        session.dirty = true
+        return
+      end
+      submit("menu", { choice = choice })
       return
     end
     local raw = battleState()

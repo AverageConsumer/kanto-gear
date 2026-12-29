@@ -202,6 +202,36 @@ return function(H, ui, draw)
     end
   end
 
+  local ledges = { ["^"] = { 0, 0 }, ["v"] = { 0, 1 }, ["<"] = { 0, 0, true }, [">"] = { 1, 0, true } }
+  function H:mapDetail(rows, left, top, size, x, y, w, h)
+    local dark = self.dark
+    local grass = dark and { 0.16, 0.36, 0.17, 1 } or { 0.47, 0.72, 0.36, 1 }
+    local tall = dark and { 0.11, 0.28, 0.13, 1 } or { 0.31, 0.58, 0.27, 1 }
+    local counter = dark and { 0.33, 0.21, 0.10, 1 } or { 0.70, 0.47, 0.24, 1 }
+    local edge = dark and { 0.13, 0.08, 0.04, 1 } or { 0.50, 0.33, 0.16, 1 }
+    local thick = math.max(1, math.floor(size / 4))
+    for row = math.max(1, math.floor((y - top) / size) + 1), math.min(#rows, math.ceil((y + h - top) / size)) do
+      local line = rows[row]
+      for column = math.max(1, math.floor((x - left) / size) + 1), math.min(#line, math.ceil((x + w - left) / size)) do
+        local letter = line:sub(column, column)
+        local tint = letter == "g" and grass or letter == "G" and tall or letter == "C" and counter
+        local ledge = ledges[letter]
+        if tint or ledge then
+          local x1, y1 = math.floor(left + (column - 1) * size + 0.5), math.floor(top + (row - 1) * size + 0.5)
+          local x2, y2 = math.floor(left + column * size + 0.5), math.floor(top + row * size + 0.5)
+          if tint then
+            box("fill", x1, y1, x2 - x1, y2 - y1, tint)
+            if tint == grass and size >= 6 then
+              box("fill", x1 + math.floor(size / 4), y1 + math.floor(size / 2), 1, 2, tall)
+              box("fill", x1 + math.floor(size * 3 / 4), y1 + math.floor(size / 4), 1, 2, tall)
+            end
+          elseif ledge[3] then box("fill", ledge[1] == 1 and x2 - thick or x1, y1, thick, y2 - y1, edge)
+          else box("fill", x1, ledge[2] == 1 and y2 - thick or y1, x2 - x1, thick, edge) end
+        end
+      end
+    end
+  end
+
   function H:mapOverview(overview, x, y, w, h, opts)
     opts = opts or {}
     local G, colors = ui.graphics, self.colors
@@ -329,6 +359,10 @@ return function(H, ui, draw)
               row:sub(column, column)))
         end
       end
+    end
+
+    if overview.detailRows and not overview.drawTerrain then
+      self:mapDetail(overview.detailRows, left, top, layout.tileSize, innerX, innerY, innerW, innerH)
     end
 
     if opts.terrain then

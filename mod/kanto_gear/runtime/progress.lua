@@ -20,6 +20,15 @@ return function(
       return { name = areaName(session.mapId), screens = screens, pages = #screens,
         sections = sections, pokemon = rows[4], remaining = Area.remaining(sections) }
     end
+    if displayRuntime.ds then
+      local rows = displayRuntime.ds:areaRows(maps, checkpoint)
+      for index = 1, 3 do sections[index].rows = rows[index] end
+      if completion then return { sections = sections, pokemon = {} } end
+      displayRuntime.visibleAreaSections(sections)
+      local screens = checklistPages(sections)
+      return { name = areaName(session.mapId), screens = screens, pages = #screens,
+        sections = sections, pokemon = {}, remaining = Area.remaining(sections) }
+    end
     if compat.isGen2() then
       local rows = Area.gen2Rows(data, save, mod.world, maps, checkpoint)
       for index = 1, 3 do sections[index].rows = rows[index] end
@@ -151,6 +160,10 @@ return function(
         displayRuntime.invalidateAchievements()
       end
     end
+    if displayRuntime.ds and state.progressKeys ~= displayRuntime.ds.progressKey then
+      state.progressKeys = displayRuntime.ds.progressKey
+      displayRuntime.invalidateAchievements()
+    end
     -- Game path [Gen 1]: itemsTaken/hiddenTaken may change without flag events, so cached progress also checks their contents.
     -- Gen 1 pickups update these sets without a flag event. Compare only when
     -- the app or cached Home data is refreshed, and between active album slices.
@@ -186,6 +199,7 @@ return function(
       local gen2 = compat.isGen2()
       local visited = mod.save:get("achievement_visits", {})
       if type(visited) ~= "table" then visited = {} end
+      if displayRuntime.ds and not state.groups then state.groups = Progress.groups(displayRuntime.ds:stampPlaces()) end
       state.groups = state.groups or Progress.groups(gen2 and session.game.data.gen2Maps
         or session.game.data.maps, locationEntries())
       state.species = state.species or {}
@@ -199,6 +213,9 @@ return function(
             if id == session.mapId then groups[1] = group; break end
           end
           if groups[1] then break end
+        end
+        if displayRuntime.ds and groups[1] and not displayRuntime.ds:hasReadings(groups[1].maps) then
+          return { areas = {} }
         end
       end
       local build = currentOnly and Progress.build or Progress.begin
@@ -482,9 +499,9 @@ return function(
     elseif action == "page" then displayRuntime.cycleAchievements(value)
     elseif action == "locate" and assist("area_map") then
       state.location, state.view = value, "location"
-      state.locationEntrance = displayRuntime.LocationPreview.entrance(
+      state.locationEntrance = not displayRuntime.ds and displayRuntime.LocationPreview.entrance(
         compat.isGen2() and session.game.data.gen2Maps or session.game.data.maps, value,
-        displayRuntime.gen3 and 3 or compat.isGen2() and 2 or 1, session.mapId)
+        displayRuntime.gameGeneration(), session.mapId) or nil
       state.locationPoint = state.locationEntrance or value
       displayRuntime.loadAchievementLocation(state.locationPoint)
     elseif action == "location_scope" and state.view == "location" and state.locationEntrance

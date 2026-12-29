@@ -271,6 +271,7 @@ return function(
 
   displayRuntime.calendar = displayRuntime.calendar or {}
   function displayRuntime.calendarSupported()
+    if displayRuntime.ds then return displayRuntime.ds:calendarReady() end
     if displayRuntime.gen3 then return displayRuntime.gen3Calendar ~= nil and displayRuntime.gen3Calendar.supported() end
     return session.game and session.game.save and session.game.save.generation == 2 or false
   end
@@ -296,6 +297,9 @@ return function(
     local model
     if displayRuntime.gen3 then
       model = displayRuntime.gen3Calendar.build()
+    elseif displayRuntime.ds then
+      model = displayRuntime.ds:calendar({ schedule = assist("event_calendar"), gifts = assist("gifts"),
+        species = assist("unknown_species") }, displayRuntime.knownMap, Calendar.DAYS)
     else
       local env = gen2Env()
       model = Calendar.build(env)

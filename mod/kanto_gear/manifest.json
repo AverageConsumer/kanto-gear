@@ -6,7 +6,7 @@
   "entry": "main.lua",
   "category": "UI",
   "profile": "content",
-  "games": ["gen1", "gen2", "gen3"],
+  "games": ["gen1", "gen2", "gen3", "heartgold", "soulsilver", "black", "white"],
   "game_version": "0.0.0-dev || >=0.3.93 <2.0.0",
   "affects_link": false,
   "dependencies": [],

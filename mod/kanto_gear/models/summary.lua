@@ -5,7 +5,7 @@ function Summary.isEgg(mon)
 end
 
 function Summary.pokerusState(mon, generation)
-  if generation ~= 2 and generation ~= 3 or Summary.isEgg(mon) then return nil end
+  if generation == 1 or Summary.isEgg(mon) then return nil end
   local value = tonumber(mon and mon.pokerus) or 0
   if value <= 0 then return nil end
   return value % 16 ~= 0 and "active" or "cured"
@@ -149,6 +149,12 @@ function Summary.view(state, game)
   local otId = gen2 and invoke(state, "otId") or mon.otId
 
   local nature, ability, abilityDescription
+  local ds = (state.generation or 1) > 3
+  if ds then
+    local held = definition(game, "items", mon.item)
+    item, nature, ability, abilityDescription = held and held.name or mon.item, mon.nature, mon.ability, mon.abilityDescription
+    nextExp = mon.expHigh and math.max(0, mon.expHigh - mon.experience) or nil
+  end
   -- Game path [Gen 3]: use native nature/ability/item readers; Gen 1/2 use legacy item names and have no natures or abilities.
   if gen3 then
     local Items = require("src.core.game3.items_data")
@@ -182,9 +188,9 @@ function Summary.view(state, game)
   end
   return {
     -- Game path [Gen 2/3]: the historical view.gen2 flag means held-item/split-Special capability and also includes Gen 3.
-    gen2 = gen2 or gen3, gen3 = gen3,
-    capabilities = { heldItems = gen2 or gen3, splitSpecial = gen2 or gen3,
-      abilities = gen3, contests = gen3 and (state.basePages or pages) == 4 },
+    gen2 = gen2 or gen3 or ds, gen3 = gen3,
+    capabilities = { heldItems = gen2 or gen3 or ds, splitSpecial = gen2 or gen3 or ds,
+      abilities = gen3 or ds, contests = gen3 and (state.basePages or pages) == 4 },
     -- Game path [Gen 3]: native info/stats/moves order differs from the common Gear page order; remap only native summaries.
     layoutPage = state.screenId == "GearSummaryMenu" and page or (gen3 and ({ 3, 1, 2, 4 })[page] or page),
     contest = contest,
@@ -198,16 +204,16 @@ function Summary.view(state, game)
     hp = mon.hp or 0,
     maxHp = mon.maxHp or stats.hp or mon.hp or 0,
     status = mon.status,
-    pokerus = Summary.pokerusState(mon, gen3 and 3 or gen2 and 2 or 1),
+    pokerus = Summary.pokerusState(mon, ds and state.generation or gen3 and 3 or gen2 and 2 or 1),
     types = mon.types or def.types or {},
-    experience = gen2 and (mon.experience or 0) or (mon.exp or 0),
+    experience = (gen2 or ds) and (mon.experience or 0) or (mon.exp or 0),
     nextExp = nextExp,
     item = item,
     nature = nature, ability = ability, abilityDescription = abilityDescription,
     ot = ot or player.name or (gen2 and "GOLD" or "RED"),
     otId = otId or player.id or 0,
     stats = stats,
-    moves = moveRows(game, mon, gen3 and 3 or gen2 and 2 or 1),
+    moves = moveRows(game, mon, ds and state.generation or gen3 and 3 or gen2 and 2 or 1),
   }
 end
 

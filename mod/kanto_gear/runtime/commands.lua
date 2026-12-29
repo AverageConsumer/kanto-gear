@@ -21,10 +21,13 @@ return function(
       fields.action = nil
     end
     fields.id, fields.revision, fields.kind = session.intentId, session.battle.revision, kind
-    local ok, err = mod.battle:submit(fields)
+    local ok, err
+    if displayRuntime.ds then ok, err = displayRuntime.ds:submitBattle(fields)
+    else ok, err = mod.battle:submit(fields) end
     if not ok then mod.log:warn("battle intent %s rejected: %s", kind, err) end
     if ok and kind ~= "back" then displayRuntime.haptic("confirm") end
     displayRuntime.perf:call("battle_snapshot", refreshBattle)
+    return ok == true
   end
 
   local function back()
@@ -47,6 +50,12 @@ return function(
 
   local function press(key)
     if displayRuntime.touchDispatch then displayRuntime.touchGuard.pending = true end
+    if displayRuntime.ds then
+      local kind, fields = displayRuntime.ds:press(key)
+      if type(kind) == "string" and submit(kind, fields) ~= true then displayRuntime.ds:refusePanel() end
+      session.dirty = true
+      return
+    end
     mod.input:tap(displayRuntime.sourceGame or session.game, key)
   end
 

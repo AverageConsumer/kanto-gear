@@ -50,6 +50,9 @@ return function(
       end
       return displayRuntime.gen3Region:model(areaName(session.mapId), compat.drawMapMarker)
     end
+    if displayRuntime.ds then
+      return displayRuntime.ds:regionModel(areaName(session.mapId), compat.drawMapMarker)
+    end
     local asset = loadMap()
     local region = regionOverride or compat.currentRegion() or "kanto"
     local cells = asset and (asset.gen2 and asset.maps[region] or asset.map)
@@ -143,6 +146,7 @@ return function(
   end
 
   local function canFly()
+    if displayRuntime.ds then return mod.world.canFly ~= nil and mod.world:canFly() == true end
     if displayRuntime.gen3Field then
       return not displayRuntime.gen3Field:busy() and displayRuntime.gen3Field:result("FLY") ~= nil
     end
@@ -166,6 +170,11 @@ return function(
         displayRuntime.RegionPage.bind(state, model)
         if state.fly then model.flyPoints = displayRuntime.gen3Region:points(model) end
       end
+      return model
+    end
+    if displayRuntime.ds then
+      local model = displayRuntime.homeRegionMap(true)
+      if model.width then displayRuntime.RegionPage.bind(state, model) end
       return model
     end
     local flight, eligible = displayRuntime.regionFlight(), {}
@@ -215,6 +224,7 @@ return function(
     local ok, err
     if displayRuntime.gen3Field then
       ok, err = displayRuntime.gen3Field:flyTo(target, displayRuntime.gen3Region)
+    elseif displayRuntime.ds then ok, err = mod.world:flyTo(target.id)
     elseif THEME.style == "hgss" or compat.isGen2() then ok, err = displayRuntime.regionFlight():fly(target)
     else ok, err = mod.world:flyTo(target.id) end
     if not ok then mod.log:warn("fly rejected: %s", tostring(err)) end
@@ -245,6 +255,7 @@ return function(
   -- Game path [Gen 2]: landmark 94 is the Johto special case; Gen 3 uses the edition family and Gen 1 has a single Kanto region.
   function compat.currentRegion()
     if displayRuntime.gen3 then return displayRuntime.gen3.hoenn and "hoenn" or "kanto" end
+    if displayRuntime.ds then return displayRuntime.ds:region(session.mapId) end
     if not compat.isGen2() then return nil end
     local entry = locationEntry(session.mapId)
     local index = tonumber(entry and entry.index) or 0
@@ -286,10 +297,11 @@ return function(
       render.G.pop()
       return
     end
-    if displayRuntime.gen3 then
+    if displayRuntime.gen3 or displayRuntime.ds then
       local model = displayRuntime.homeRegionMap()
       header(THEME:translate("MAP"), THEME.style == "hgss", THEME.style ~= "hgss")
-      if model.drawMap then model.drawMap(4, 24, 152, 116) end
+      if model.drawMap then model.drawMap(4, 24, 152, 116)
+      elseif displayRuntime.ds then centered(areaName(session.mapId), 76, render.INK) end
       return
     end
     local region = compat.currentRegion()

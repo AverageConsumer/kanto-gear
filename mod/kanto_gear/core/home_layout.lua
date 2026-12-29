@@ -11,7 +11,7 @@ local function definition(catalog, id)
   local item = catalog and catalog.surfaces and catalog.surfaces[id]
   local package = item and catalog.packages and catalog.packages[item.package]
   if type(item) ~= "table" or type(package) ~= "table"
-      or package.installed == false
+      or package.installed == false or item.unsupported == true
       or package.thirdParty and (package.available == false or item.hidden == true) then return nil end
   local columns, rows = item.columns or 3, item.rows or 1
   if not integer(columns) or not integer(rows)

@@ -191,6 +191,24 @@ return function(
     displayRuntime.frontArtRetryAt = nil
   end
 
+  displayRuntime.dsHidden = { "pokenav" }
+  local function setHidden(id, hidden)
+    if displayRuntime.storeById[id] then displayRuntime.storeById[id].hidden = hidden end
+    if displayRuntime.homeCatalog.packages[id] then displayRuntime.homeCatalog.packages[id].available = not hidden end
+    for _, surface in pairs(displayRuntime.homeCatalog.surfaces) do
+      if surface.package == id then surface.hidden, surface.unsupported = hidden, hidden or nil end
+    end
+  end
+
+  function displayRuntime.applyDsSupport()
+    local hidden = displayRuntime.ds ~= nil
+    if not hidden and not displayRuntime.dsApplied then return end
+    displayRuntime.dsApplied = hidden
+    for _, id in ipairs(displayRuntime.dsHidden) do
+      setHidden(id, hidden)
+    end
+  end
+
   mod.events:on("game.ready", function(payload)
     displayRuntime.closeDeviceApp()
     session.toolArmed = nil
@@ -211,13 +229,19 @@ return function(
     displayRuntime.sourceGame = session.game
     if displayRuntime.phone then displayRuntime.phone:setGame(session.game) end
     displayRuntime.bindFrontArt(session.game.generation)
-    displayRuntime.gen3 = nil
+    displayRuntime.gen3, displayRuntime.ds, displayRuntime.dsPollAt = nil, nil, nil
     displayRuntime.bindBattleInput(session.game)
     displayRuntime.gen3Field = nil
     displayRuntime.gen3Progress = nil
     displayRuntime.gen3Ui = nil
     displayRuntime.gen3PollAt = nil
     displayRuntime.gen3BoundSession = nil
+    if mod.generation == 4 or mod.generation == 5 then
+      displayRuntime.ds = assert(load(mod:read("adapters/ds/init.lua"), "@kanto_gear/adapters/ds/init.lua"))()
+        .new(session.game, mod, require("src.core.GameVersion").get())
+      displayRuntime.ds.translate = function(label) return THEME:translate(label) end
+      session.game = displayRuntime.ds:gameView()
+    end
     -- Game path [Gen 3]: adapt the native session/global layers to shared views while retaining the real host game for commands and storage.
     if session.game.generation == 3 then
       local function loadAdapter(name)
@@ -273,8 +297,9 @@ return function(
     end
     displayRuntime.homeCatalog.packages.achievements.available = true
     displayRuntime.storeById.achievements.available = true
+    displayRuntime.applyDsSupport()
     -- Game path [Gen 1]: the Route 5 Day-Care boards one Pokemon and makes no eggs.
-    local gen1 = not displayRuntime.gen3 and not (session.game.save and session.game.save.generation == 2)
+    local gen1 = not displayRuntime.ds and not displayRuntime.gen3 and not (session.game.save and session.game.save.generation == 2)
     displayRuntime.homeCatalog.surfaces.daycare_small_widget.hidden = gen1
     if displayRuntime.applyCalendarSupport then displayRuntime.applyCalendarSupport() end
     displayRuntime.applyShinyHuntSupport()
@@ -282,7 +307,7 @@ return function(
     -- third-party store modules decide their availability for this game
     displayRuntime.gearModules.applyAvailability({
       edition = require("src.core.GameVersion").get(),
-      generation = displayRuntime.gen3 and 3 or compat.isGen2() and 2 or 1,
+      generation = displayRuntime.gameGeneration(),
       gen3 = displayRuntime.gen3 ~= nil,
     })
     displayRuntime.battleExtensions.reset()
@@ -313,7 +338,7 @@ return function(
     local player = session.game.save and session.game.save.player
     session.mapId = player and player.map
     if not session.mapId and mod.world and mod.world.current then
-      local position = mod.world:current()
+      local position = displayRuntime.worldPosition()
       session.mapId = position and position.mapId
     end
     local voxel = mod.find("DRAMATIC_SHAPE")

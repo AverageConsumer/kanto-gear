@@ -42,6 +42,16 @@ return function(
         else renderer:release() end
         return nil, 1
       end
+      if displayRuntime.ds then
+        local overview = displayRuntime.ds:readMap(row.mapId)
+        if not overview or #overview.rows == 0 then return nil end
+        local pixels = love.image.newImageData(overview.width, #overview.rows)
+        for y, line in ipairs(overview.rows) do for x = 1, #line do
+          pixels:setPixel(x - 1, y - 1, unpack(THEME.hgss:mapColor(overview, x, y, 1, 0)))
+        end end
+        local image = render.G.newImage(pixels); image:setFilter("nearest", "nearest")
+        return image, 1
+      end
       local gen2 = compat.isGen2()
       local def = (gen2 and session.game.data.gen2Maps or session.game.data.maps)[row.mapId]
       local tilesets = gen2 and session.game.data.gen2Tilesets or session.game.data.tilesets
@@ -126,7 +136,7 @@ return function(
       centered(THEME:translate(not assist("area_map") and "LIVE MAP DISABLED" or "HOST UPDATE REQUIRED"), 62, render.DARK)
     else
       local rows, width, height, density = localMapGrid(overview)
-      local pos = mod.world:current()
+      local pos = displayRuntime.worldPosition()
       local focusX = pos and pos.mapId == overview.mapId and pos.x
         and (pos.x + 0.5) * density
       local focusY = pos and pos.mapId == overview.mapId and pos.y

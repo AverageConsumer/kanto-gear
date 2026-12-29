@@ -30,6 +30,11 @@ return function(
       return require("src.online.Client"), require("src.online.Connect")
     end,
     identity = function()
+      if displayRuntime.ds then
+        local own = displayRuntime.ds.save.player or {}
+        return { name = own.name or "TRAINER", version = require("src.core.GameVersion").get(),
+          generation = displayRuntime.ds.generation }
+      end
       local raw = displayRuntime.sourceGame or session.game
       local player = raw and (raw.session or raw.save and raw.save.player) or {}
       return { name = player.name or "TRAINER",
@@ -43,7 +48,8 @@ return function(
   -- Game path [Gen 1/2/3]: remote edition selects Kanto, Johto, FRLG or Hoenn avatar assets; never reinterpret another familys IDs locally.
   local PSS_FAMILY = { red = "kanto", blue = "kanto", yellow = "kanto", green = "kanto",
     gold = "johto", silver = "johto", crystal = "johto",
-    firered = "frlg", leafgreen = "frlg", ruby = "rse", sapphire = "rse", emerald = "rse" }
+    firered = "frlg", leafgreen = "frlg", ruby = "rse", sapphire = "rse", emerald = "rse",
+    heartgold = "ds", soulsilver = "ds", black = "ds", white = "ds" }
   -- Fit the visible pixels, not the padded overworld frame. Keep integer
   -- scaling; crop a bust only when the visible trainer is taller than the seat.
   -- Cache each sprite frame's bounds from existing CPU data, never a GPU readback.
@@ -115,6 +121,10 @@ return function(
     facing, maxH = facing or "down", maxH or 16
     local family = row and PSS_FAMILY[tostring(row.version or ""):lower()]
     if row and not family then return false end
+    if not row and displayRuntime.ds then
+      local player = (displayRuntime.sourceGame or {}).player or {}
+      row = { version = require("src.core.GameVersion").get(), gender = player.gender }
+    end
     if row and avatarsOk then return drawImported(row, x, y, maxH, facing) end
     if displayRuntime.gen3 then
       local ok, sprites = pcall(require, "src.core.game3.ow_sprites")

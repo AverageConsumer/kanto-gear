@@ -64,8 +64,9 @@ function Session.new(game, identity, client)
 end
 function Session:context()
   local id = self.identity()
-  local player = self.game.session or self.game.save and self.game.save.player or {}
-  return { game = self.game, data = self.game.data, version = id.version,
+  local ds = id.generation > 3
+  local player = ds and self.game.player or self.game.session or self.game.save and self.game.save.player or {}
+  return { game = self.game, data = not ds and self.game.data or nil, version = id.version,
     name = id.name, trainerId = player.trainerId or player.id,
     gender = player.gender, gen = id.generation }
 end

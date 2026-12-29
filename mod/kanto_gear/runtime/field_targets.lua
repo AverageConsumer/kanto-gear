@@ -181,6 +181,7 @@ return function(compat, display, session)
   -- Some warps fire on arrival. Others require a direction from the mat,
   -- or (animated GBA doors) an upward press from the pavement below it.
   function Targets.transition(world,x,y,preview)
+    if display.ds then return end
     local map = world.map
     if display.gen3Field then
       local C = display.gen3Field.Collision

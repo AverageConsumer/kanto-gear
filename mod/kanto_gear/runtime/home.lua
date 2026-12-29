@@ -76,7 +76,7 @@ return function(
       expProgress = mon.expProgress or displayRuntime.partyExpProgress(mon),
       statusId = statusId,
       statusLabel = THEME:statusName(statusId, mod.content),
-      pokerus = compat.summary.pokerusState(source, displayRuntime.gen3 and 3 or compat.isGen2() and 2 or 1),
+      pokerus = compat.summary.pokerusState(source, displayRuntime.gameGeneration()),
       type = type1, type2 = type2,
       typeLabel = THEME:typeName(type1, mod.content),
       type2Label = THEME:typeName(type2, mod.content),

@@ -30,6 +30,7 @@ return function(services)
         native.Pokemon.growthRate(mon.species))
       currentLevelExp, nextLevelExp = nativeExp.curLevelExp, nativeExp.nextLevelExp
     end
+    if mon.expHigh then currentLevelExp, nextLevelExp = mon.expLow, mon.expHigh end
     local nextValue = level < 100 and (view.nextExp
       or math.max(0, nextLevelExp - view.experience)) or nil
     local itemText = view.item
@@ -92,10 +93,11 @@ return function(services)
       for _, row in ipairs(out.details.rows) do row.label = services.theme:translate(row.label) end
       out.details.typeLabel = out.details.type and services.theme:typeName(out.details.type, services.content)
     end
-    if native ~= nil then
-      out.natureLabel, out.natureText = services.theme:translate("NATURE"), native:plainText(view.nature)
-      out.abilityLabel, out.abilityText = services.theme:translate("ABILITY"), native:plainText(view.ability)
-      out.abilityLines = services.theme:wrapText(native:plainText(view.abilityDescription), 204, 3,
+    if view.capabilities.abilities then
+      local function plain(value) return native and native:plainText(value) or value or "" end
+      out.natureLabel, out.natureText = services.theme:translate("NATURE"), plain(view.nature)
+      out.abilityLabel, out.abilityText = services.theme:translate("ABILITY"), plain(view.ability)
+      out.abilityLines = services.theme:wrapText(plain(view.abilityDescription), 204, 3,
         function(value) return services.theme.hgss:partyInfoWidth(value) end)
     end
     local stats = view.stats or {}

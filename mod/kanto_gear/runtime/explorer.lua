@@ -49,6 +49,12 @@ return function(
       end
       return liveMap()
     end
+    if displayRuntime.ds then
+      if type(session.localMap) ~= "table" or session.localMap.mapId ~= session.mapId then
+        session.localMap = displayRuntime.perf:call("map_overview", displayRuntime.ds.overview, displayRuntime.ds) or false
+      end
+      return session.localMap and liveMap() or nil
+    end
     if not displayRuntime.nativeMap then
       displayRuntime.nativeMap = assert(load(mod:read("adapters/native_map.lua"),
         "@kanto_gear/adapters/native_map.lua"))().new(render.G)
@@ -79,6 +85,7 @@ return function(
 
   function displayRuntime.explorerMethods()
     if displayRuntime.gen3 then return displayRuntime.gen3:methods() end
+    if displayRuntime.ds then return { WALK = true, SURF = displayRuntime.ds:toolUnlocked({ move = "SURF" }) } end
     local methods = { WALK = true, CONTEST = true, ROAMING = true }
     local names = { old_rod = "OLD", good_rod = "GOOD", super_rod = "SUPER",
       surf = "SURF", headbutt = "HEADBUTT" }
@@ -170,7 +177,7 @@ return function(
   end
 
   function displayRuntime.localMapPosition(expectedMap)
-    local pos = mod.world and mod.world:current()
+    local pos = mod.world and displayRuntime.worldPosition()
     if pos and expectedMap and pos.mapId ~= expectedMap then return nil end
     local world = session.game and (session.game.overworld or session.game.world)
     local player = world and world.player
@@ -476,14 +483,14 @@ return function(
     local definitions = compat.isGen2() and session.game.data.gen2Maps or session.game.data.maps
     if not mapOnly and (not entrances or entrances.mapId ~= id or entrances.definitions ~= definitions) then
       entrances = { mapId = id, definitions = definitions, byMap = {},
-        resolve = displayRuntime.LocationPreview.resolver(definitions, displayRuntime.gen3 and 3 or compat.isGen2() and 2 or 1) }
+        resolve = displayRuntime.LocationPreview.resolver(definitions, displayRuntime.gameGeneration()) }
       explorer.entrances = entrances
     end
     for _, row in ipairs(allItems) do
       row.remote = row.mapId ~= nil and row.mapId ~= id
       if row.remote and entrances then
         row.indoor = definitions[row.mapId] and not displayRuntime.LocationPreview.outdoor(definitions[row.mapId],
-          displayRuntime.gen3 and 3 or compat.isGen2() and 2 or 1) or false
+          displayRuntime.gameGeneration()) or false
         if entrances.byMap[row.mapId] == nil then
           entrances.byMap[row.mapId] = entrances.resolve(row, id) or false
         end
@@ -612,8 +619,8 @@ return function(
     if not mapOnly and explorer.mapFull and not overview.disabled and not overview.cave then
       local def = definitions and definitions[id]
       if def and displayRuntime.LocationPreview.outdoor(def,
-          displayRuntime.gen3 and 3 or compat.isGen2() and 2 or 1) then
-        local gen = displayRuntime.gen3 and 3 or compat.isGen2() and 2 or 1
+          displayRuntime.gameGeneration()) then
+        local gen = displayRuntime.gameGeneration()
         sites = displayRuntime.walkSites(def, displayRuntime.sectionName, function(dest)
           return definitions[dest] and not displayRuntime.LocationPreview.outdoor(definitions[dest],gen)
         end)
@@ -671,6 +678,9 @@ return function(
         if displayRuntime.gen3 and not mapOnly and marker.actor and displayRuntime.gen3:drawExplorerSprite(
             render.G,marker.actor,marker.actor.facing,x,y-tileSize/2,tileSize,
             marker.state~="open" and {0.45,0.45,0.45,1} or nil) then return end
+        if displayRuntime.ds then
+          return displayRuntime.ds:drawPerson(THEME.hgss, x, y, tileSize, marker.state ~= "open", marker.source)
+        end
         if displayRuntime.gen3 and marker.kind=="person" then
           -- Tall GBA frames must leave their head inside the touch target.
           return displayRuntime.gen3:drawActor(render.G,marker.actor,x,y-tileSize/2,

@@ -232,6 +232,7 @@ return function(
   function displayRuntime.daycareInput()
     local game = session.game
     if not (game and game.save) then return { parents = {}, eggs = {} } end
+    if displayRuntime.ds then return displayRuntime.ds:dayCare(Daycare) end
     if displayRuntime.gen3 then return gen3(game) end
     if compat.isGen2() then return gen2(game) end
     return gen1(game)

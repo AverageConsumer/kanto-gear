@@ -18,6 +18,12 @@ return function(
     return out
   end
 
+  function displayRuntime.toolUnlocked(def)
+    local native = displayRuntime.gen3 or displayRuntime.ds
+    if native then return native:toolUnlocked(def) end
+    return THEME.fieldTools.unlocked(def, session.game and session.game.save, compat.isGen2())
+  end
+
   function displayRuntime.toolName(def)
     local source = session.game and session.game.data
       and (def.item and session.game.data.items or session.game.data.moves)
@@ -48,8 +54,7 @@ return function(
     for _, def in ipairs(THEME.fieldTools.widgets) do
       local surface = displayRuntime.homeCatalog.surfaces[
         "tool_widget_" .. def.key]
-      local unlocked = displayRuntime.gen3 and displayRuntime.gen3:toolUnlocked(def)
-        or not displayRuntime.gen3 and THEME.fieldTools.unlocked(def, save, gen2)
+      local unlocked = displayRuntime.toolUnlocked(def)
       local action = unlocked and displayRuntime.availableTool(
         actions, def.action, def.rod)
       local label = displayRuntime.toolName(def)
@@ -67,8 +72,7 @@ return function(
       = {}, nil
     local save, gen2 = session.game and session.game.save, compat.isGen2()
     for _, def in ipairs(THEME.fieldTools.widgets) do
-      if displayRuntime.gen3 and displayRuntime.gen3:toolUnlocked(def)
-          or not displayRuntime.gen3 and THEME.fieldTools.unlocked(def, save, gen2) then
+      if displayRuntime.toolUnlocked(def) then
         if def.action == "fish" then
           if not fishing then
             local action = displayRuntime.availableTool(nil, "fish")

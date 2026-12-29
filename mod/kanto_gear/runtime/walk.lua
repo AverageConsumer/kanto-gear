@@ -10,7 +10,10 @@ return function(assist, compat, display, mod, screenState, session)
   display.walk = state
   display.walkSites = Walk.sites
 
+  local ds
+
   local function release()
+    state.held = nil
     if state.token then mod.input:release(state.token); state.token = nil end
   end
 
@@ -27,6 +30,7 @@ return function(assist, compat, display, mod, screenState, session)
 
   function display.stopWalk()
     release()
+    state.warp, state.stuck, state.overview = nil, nil, nil
     if state.options then state.options.readAt=nil end
     state.mode,state.holdRun,state.dismount,state.bikeAttempt,state.mounted=nil,nil,nil,nil,nil
     state.paused = nil
@@ -115,7 +119,14 @@ return function(assist, compat, display, mod, screenState, session)
         or display.overlayHidden or display.nativeHandoff or display.noticeShadeActive()
         or display.gearModules.anyShown() or not assist("area_map")
         or session.battle or session.radarOpen or session.fieldChoice or session.pendingAction
-        or game ~= display.sourceGame or not game or not game.input or game.arena
+        or game ~= display.sourceGame or not game or not game.input then return end
+    if display.ds then
+      local p = session.game.world and session.game.world.player
+      if not p or screenState() ~= "active" then return end
+      p.moving = select(2, mod.world:isBusy()) == "moving"
+      return session.game.world, p
+    end
+    if game.arena
         or game.linkSession or game.battle or game.transitioning or screenState() ~= "active" then return end
     local input = game.input
     if not input.isDown or not mod.input or not mod.input.press then return end
@@ -144,6 +155,7 @@ return function(assist, compat, display, mod, screenState, session)
   end
 
   local function idle(world)
+    if display.ds then return not mod.world:isBusy() end
     if display.gen3 then return not display.gen3Field:busy() end
     if compat.isGen2() then return world:acceptsMenuInput() end
     return not (world.emote or world.pikaHop or world.healAnim or world.player.spinning)
@@ -203,6 +215,7 @@ return function(assist, compat, display, mod, screenState, session)
     state.focus = pin
     local world, p = available(display.sourceGame, true)
     if not p or p.moving or not idle(world) then return end
+    if display.ds then return ds.preview(o,pin.x,pin.y) end
     if math.abs(p.cellX-pin.x)+math.abs(p.cellY-pin.y)==1 then
       state.preview = {node={x=p.cellX,y=p.cellY},x=p.cellX,y=p.cellY,count=0}
       return
@@ -269,7 +282,7 @@ return function(assist, compat, display, mod, screenState, session)
   -- Never probe through a dark map mask or into an unloaded neighbor.
   function display.readTile(model,x,y)
     local o=model.overview
-    if not model.mapFull or o.cave or o.mapId~=session.mapId or not display.travelTargets then return end
+    if display.ds or not model.mapFull or o.cave or o.mapId~=session.mapId or not display.travelTargets then return end
     local cx,cy=Walk.cell(model.walkLayout,x,y,o)
     if cx and cx>=0 and cy>=0 and cx<o.width and cy<o.height then
       return display.travelTargets.readableAt(cx,cy)
@@ -277,6 +290,7 @@ return function(assist, compat, display, mod, screenState, session)
   end
 
   function display.walkTo(model, x, y, run, planning, person)
+    if display.ds then return ds.walkTo(model, x, y, run, planning) end
     if state.paused and not planning then display.stopWalk() end
     local old, actor, oldWorld, oldGame = state.node, state.player, state.world, state.game
     local oldX, oldY = state.tx, state.ty
@@ -392,6 +406,7 @@ return function(assist, compat, display, mod, screenState, session)
   end
 
   mod.events:on("world.stepped", function()
+    if display.ds then ds.stepped() end
     local drag = session.touchDown and session.touchDown.localMap
     if state.aim or state.focus and not (drag and drag.moved) then display.stopWalk() end
   end)
@@ -478,6 +493,10 @@ return function(assist, compat, display, mod, screenState, session)
   -- The field can lock for a trainer approach or a wild encounter wipe
   -- before battle.started. Plain field text can also interrupt a route.
   function field.pauseForBattle(started)
+    if display.ds then
+      if started then return ds.pause() end
+      return
+    end
     local trip=state.trip
     if trip then
       if trip.gateTarget and not started and not trip.gatePath then
@@ -572,6 +591,7 @@ return function(assist, compat, display, mod, screenState, session)
     if opts and opts.menu and not opts.open and not display.journeyDialogue(screenState()) then
       opts.menu,session.dirty=nil,true
     end
+    if display.ds then return ds.step(game) end
     if state.paused then return afterBattle(game,state.paused) end
     if state.preview and state.preview.job then resume(state.preview) end
     if not state.node and not state.stick then return end
@@ -816,6 +836,10 @@ return function(assist, compat, display, mod, screenState, session)
     display.stopWalk()
     state.paused=saved
   end)
+
+  ds = assert(load(mod:read("adapters/ds/walk.lua"), "@kanto_gear/adapters/ds/walk.lua"))()(
+    display, session, mod, state, { release = release, run = runButton, available = available, cell = Walk.cell,
+      blocked = function() return field.blocked() end })
 
   for _, event in ipairs({"map.reloaded", "save.loading",
       "session.ending", "checkpoint.restored"}) do

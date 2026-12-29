@@ -63,6 +63,9 @@ return function(
   end
 
   function displayRuntime.sectionName(id, fallback)
+    if displayRuntime.ds and not displayRuntime.ds.four then
+      return displayRuntime.ds:mapName(id) or fallback or "OTHER AREA"
+    end
     local section = tostring(id or "OTHER AREA"):gsub("^%u%u_", ""):gsub("_", " ")
     local entry = locationEntry(id)
     local name = entry and tostring(entry.name or entry.label or "") or ""
@@ -189,6 +192,11 @@ return function(
           if pool then addEncounters(rows, bySpecies, pool.slots, method, pool.weights,
             { mapId = id, section = displayRuntime.sectionName(id) }) end
         end
+      elseif displayRuntime.ds then
+        for _, pool in ipairs(displayRuntime.ds:encounters(id)) do
+          addEncounters(rows, bySpecies, pool.slots, pool.method, pool.weights,
+            { time = pool.time, mapId = id, section = displayRuntime.sectionName(id) })
+        end
       -- Game path [Gen 2]: time periods, swarms, Bug Contest, Headbutt, Rock Smash and roaming encounters require separate native pools.
       elseif gen2 then
         local encounters = data.gen2Encounters or {}
@@ -314,7 +322,7 @@ return function(
       end
       local super = field.superRod and field.superRod[id]
       -- Game path [Gen 1]: rod-specific global/per-map fishing tables supplement water encounters; later engines already provide their own pools.
-      if not gen2 and not displayRuntime.gen3 and ((encounter and encounter.water) or super) then
+      if not gen2 and not displayRuntime.gen3 and not displayRuntime.ds and ((encounter and encounter.water) or super) then
         for _, rod in ipairs({ "OLD_ROD", "GOOD_ROD", "SUPER_ROD" }) do
           local def = fishing[rod] or {}
           local slots = def.always and { def.always } or def.pool

@@ -63,10 +63,13 @@ return function(
       end
     -- Game path [Gen 1/2/3]: native Summary order and available fields differ; view.gen2 includes Gen 3 split-Special/held-item capability.
     elseif view.gen3 and page == 1 then
+      local function plain(value)
+        return displayRuntime.gen3 and displayRuntime.gen3:plainText(value) or tostring(value or "")
+      end
       centered(view.name, 25, render.INK)
-      centered(THEME:translate("NATURE") .. ": " .. displayRuntime.gen3:plainText(view.nature), 41, render.INK)
-      centered(THEME:translate("ABILITY") .. ": " .. displayRuntime.gen3:plainText(view.ability), 55, render.INK)
-      local lines = THEME:wrapText(displayRuntime.gen3:plainText(view.abilityDescription), 146, 3)
+      centered(THEME:translate("NATURE") .. ": " .. plain(view.nature), 41, render.INK)
+      centered(THEME:translate("ABILITY") .. ": " .. plain(view.ability), 55, render.INK)
+      local lines = THEME:wrapText(plain(view.abilityDescription), 146, 3)
       for i, line in ipairs(lines) do centered(line, 70 + (i - 1) * 11, render.DARK) end
       text(THEME:format("OT %s", fit(view.ot, 12)), 7, 112, render.DARK)
       text(THEME:format("EXP %d", view.experience), 7, 126, render.DARK)

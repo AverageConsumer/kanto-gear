@@ -3,11 +3,13 @@ return function(
   compat, displayRuntime, mod, render, session
 )
   local function hasItemfinder()
+    if displayRuntime.ds then return displayRuntime.ds:hasItemfinder() end
     return ((session.game.save.inventory or {}).ITEMFINDER or 0) > 0
   end
 
   -- Game path [Gen 1/2/3]: hidden-item sources differ; Gen 3 uses its native scanner, Gen 2 event proofs, Gen 1 hiddenTaken records.
   local function radarSignals()
+    if displayRuntime.ds then return displayRuntime.ds:radarSignals(Area.itemfinderNear) end
     if displayRuntime.gen3 then return displayRuntime.gen3:itemfinderSignals() end
     local world = session.game and (session.game.overworld or session.game.world)
     local player = world and world.player
@@ -96,6 +98,10 @@ return function(
   -- Game path [Gen 3]: native sprite readers preserve internal species IDs, personality forms, eggs and shininess from the source Pokemon.
   local function sprite(species, side, mon, kind)
     kind = kind or mon and mon.spriteKind or "summary"
+    if displayRuntime.ds then
+      local image = displayRuntime.ds:sprite(species, side, mon)
+      return image, true, true
+    end
     if displayRuntime.gen3 then
       local P = displayRuntime.gen3.Pokemon
       local def = session.game.data.pokemon[species]
@@ -369,6 +375,15 @@ return function(
     local data = session.game and session.game.data or {}
     local name, path, isEgg = nil, nil, compat.partyEgg(mon)
     size = size or 27
+    if displayRuntime.ds then
+      local image = displayRuntime.ds:icon(mon)
+      if not image then return false end
+      local fw, fh = image:getDimensions()
+      local scale, shade = math.min(size / fw, size / fh), brightness or 1
+      color({ shade, shade, shade, 1 })
+      render.G.draw(image, x + (size - fw * scale) / 2, y + (size - fh * scale) / 2, 0, scale, scale)
+      return true
+    end
     if displayRuntime.gen3 then
       local P = displayRuntime.gen3.Pokemon
       -- Eggs use their ROM-derived front picture, never the hatchling's portrait.

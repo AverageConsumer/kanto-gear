@@ -64,7 +64,7 @@ def main():
         files["manifest.json"] = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
     suffix = "-phone-profile" if args.profile else ""
     output = args.output or ROOT / "dist" / f"kanto_gear-{manifest['version']}{suffix}.zip"
-    assert manifest["entry"] in files and manifest["games"] == ["gen1", "gen2", "gen3"]
+    assert manifest["entry"] in files and manifest["games"] == ["gen1", "gen2", "gen3", "heartgold", "soulsilver", "black", "white"]
     required = {"runtime/hooks.lua", "adapters/gen1_2/party.lua", "adapters/gen3/init.lua",
                 "features/notes.lua", "features/achievements.lua", "features/pss.lua",
                 "core/discovery.lua", "ui/init.lua", "ui/skins/init.lua",

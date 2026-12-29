@@ -69,7 +69,10 @@ return function(
     end
     if entry then
       local heightM, height = tonumber(entry.heightM), tonumber(entry.height)
-      if heightM then
+      if displayRuntime.ds then
+        info.heightValue, info.weightValue = entry.heightText or "--", entry.weightText or "--"
+        info.height, info.weight = "HEIGHT " .. info.heightValue, "WEIGHT " .. info.weightValue
+      elseif heightM then
         info.heightValue = ("%.1f M"):format(heightM)
         info.weightValue = ("%.1f KG"):format(tonumber(entry.weightKg) or 0)
         info.height = THEME:format("HEIGHT %.1f M", heightM)
@@ -127,7 +130,10 @@ return function(
     local function add(source)
       for id in pairs(source or {}) do found[id] = true end
     end
-    if compat.isGen2() then
+    if displayRuntime.ds then
+      add(session.game.save.visited)
+      add(mod.save:get("achievement_visits", {}))
+    elseif compat.isGen2() then
       local encounters = data.gen2Encounters or {}
       add(encounters.grass)
       add(encounters.water)
@@ -153,6 +159,7 @@ return function(
       state.data, state.nativeRevision = nil, displayRuntime.gen3.dexRevision
     end
     if state.data then return state.data end
+    if displayRuntime.ds then displayRuntime.ds:loadSpecies() end
     local save, data = session.game.save or {}, session.game.data or {}
     local seen = save.pokedex and save.pokedex.seen or {}
     local caught = compat.caughtDex(save)
@@ -278,7 +285,7 @@ return function(
     if state.view == "index" then
       local region = displayRuntime.gen3 and
           ((session.game.save.pokedex.national and "NATIONAL" or compat.currentRegion():upper()) .. " DEX")
-          or (compat.isGen2() and "NATIONAL DEX" or "KANTO DEX")
+          or ((displayRuntime.ds or compat.isGen2()) and "NATIONAL DEX" or "KANTO DEX")
       return displayRuntime.PokedexPage.index(state, dex, region, drawPokemon)
     end
     if not selected or selected.revealed == false then
@@ -286,13 +293,13 @@ return function(
       return displayRuntime.pokedexModel()
     end
     local permitted = { stats = assist("dex_stats"), habitat = assist("habitats"),
-      moves = assist("dex_moves"), evolutions = assist("dex_evolutions") }
+      moves = assist("dex_moves"), evolutions = not displayRuntime.ds and assist("dex_evolutions") }
     if permitted[state.view] == false then state.view = "profile" end
     local def = session.game.data.pokemon[selected.species] or {}
     local info = displayRuntime.pokedexPokemon(selected.species, selected.name)
     info.index = selected.index
     -- Game path [Gen 1 vs Gen 2/3]: base-stat totals use one Special stat in Gen 1 and split Special Attack/Defense thereafter.
-    local stats, bst = displayRuntime.PokedexPage.stats(def.baseStats or {}, compat.isGen2() or displayRuntime.gen3 ~= nil)
+    local stats, bst = displayRuntime.PokedexPage.stats(def.baseStats or {}, compat.isGen2() or displayRuntime.gen3 ~= nil or displayRuntime.ds ~= nil)
     local moves = displayRuntime.pokedexMoveRows(def)
     local habitat = Discovery.filter(selected.habitat and selected.habitat.appearances, function(row)
       return displayRuntime.knownMap(row.mapId)
@@ -413,6 +420,13 @@ return function(
     { id = "BALL", label = "POKE BALLS" },
     { id = "KEY_ITEM", label = "KEY ITEMS" },
     { id = "TM_HM", label = "TM/HM" },
+  }
+  displayRuntime.dsPockets = {
+    [4] = { { id = "ITEM", label = "ITEMS" }, { id = "MEDICINE", label = "MEDICINE" },
+      { id = "BALL", label = "POKE BALLS" }, { id = "TM_HM", label = "TM/HM" }, { id = "BERRY", label = "BERRIES" },
+      { id = "MAIL", label = "MAIL" }, { id = "BATTLE", label = "BATTLE ITEMS" }, { id = "KEY_ITEM", label = "KEY ITEMS" } },
+    [5] = { { id = "ITEM", label = "ITEMS" }, { id = "BALL", label = "POKE BALLS" }, { id = "MEDICINE", label = "MEDICINE" },
+      { id = "TM_HM", label = "TM/HM" }, { id = "BERRY", label = "BERRIES" }, { id = "KEY_ITEM", label = "KEY ITEMS" } },
   }
 
 end

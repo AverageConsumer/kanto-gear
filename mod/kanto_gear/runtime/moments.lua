@@ -15,7 +15,7 @@ return function(THEME, areaName, compat, displayRuntime, mod, render, session)
     return displayRuntime.shinyHuntSupported and displayRuntime.shinyHuntSupported() or false
   end
   local function family()
-    local generation = displayRuntime.gen3 and 3 or compat.isGen2() and 2 or 1
+    local generation = displayRuntime.gameGeneration()
     local ok, edition = pcall(function() return require("src.core.GameVersion").get() end)
     return Moments.family(generation, ok and edition or nil)
   end

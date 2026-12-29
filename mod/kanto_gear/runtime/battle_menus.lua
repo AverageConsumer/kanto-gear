@@ -5,6 +5,7 @@ return function(
 )
   function compat.battlePartyTitle(menu, cancel)
     if cancel then return "CANCEL" end
+    if menu and menu.notice then return menu.notice end
     if menu and (menu.itemUse == true
         or menu.prompt == "Use on which <PK><MN>?") then
       return "USE ITEM ON"

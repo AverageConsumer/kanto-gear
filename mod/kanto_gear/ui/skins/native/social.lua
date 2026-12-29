@@ -204,7 +204,8 @@ return function(ART, BOOK_G, CH, CIRC, FLAG_G, H, K, R, RING, RR, TONES, WHITE, 
   -- Silph Connect lobby: own trainer plate with link key, a ready switch,
   -- player cards with game chips, and a pager. Hits match ui/features/pss.lua.
   local GAME_TINT = { red = "e04838", blue = "3878d0", yellow = "e8c030", gold = "c89a30", silver = "8890a0",
-    crystal = "7a68d0", firered = "e86030", leafgreen = "48a858", emerald = "30a878", ruby = "c03048", sapphire = "3060c8" }
+    crystal = "7a68d0", firered = "e86030", leafgreen = "48a858", emerald = "30a878", ruby = "c03048", sapphire = "3060c8",
+    heartgold = "c89a30", soulsilver = "8890a0", black = "383840", white = "a0a8b8" }
   function H:v4PssLobby(state, hit, data)
     local c = self.colors
     local G = ui.graphics

@@ -52,9 +52,9 @@ return function(
       pp = source.pp or maxPp, maxPp = maxPp,
       powerLabel = THEME:translate("PWR"),
       power = power or 0,
-      powerText = (details or compat.isGen2() or displayRuntime.gen3) and hgssRuntime.numberLabel(power) or "--",
+      powerText = (details or compat.isGen2() or displayRuntime.gen3 or displayRuntime.ds) and hgssRuntime.numberLabel(power) or "--",
       accuracyLabel = THEME:translate("ACC"),
-      accuracyText = (details or compat.isGen2() or displayRuntime.gen3) and hgssRuntime.numberLabel(accuracy) or "--",
+      accuracyText = (details or compat.isGen2() or displayRuntime.gen3 or displayRuntime.ds) and hgssRuntime.numberLabel(accuracy) or "--",
       stabLabel = "STAB",
       matchupLabel = THEME:translate("MATCHUP"),
       effectiveness = assist("type_hints") and (source.effectiveness or enemyTypes
@@ -243,12 +243,15 @@ return function(
         right = item.right, cancel = item.cancel,
         catchChance = showCatchOdds and odds[item.value] or nil,
         catchLabel = THEME:translate("CATCH"), icon = icon or "item",
+        itemSprite = displayRuntime.ds and item.value and displayRuntime.ds:itemIcon(item.value) or nil,
       }
     end
+    local recent = displayRuntime.lastBagItem()
+    if displayRuntime.ds and recent and not kinds[recent.id] then recent = nil end
     return {
       title = menu.title or THEME:translate("BAG"), items = items,
       index = menu.index or 1, categorized = categorizedBag(menu),
-      recent = displayRuntime.lastBagItem(),
+      recent = recent,
     }
   end
 

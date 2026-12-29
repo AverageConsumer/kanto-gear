@@ -109,6 +109,7 @@ return function(
 
   function displayRuntime.syncCompanionDetails()
     if displayRuntime.gen3 then displayRuntime.gen3.syncScreens() end
+    if displayRuntime.ds then displayRuntime.ds.syncScreens() end
     local top = session.game and session.game.stack and session.game.stack:top()
     local prompt = session.battle and session.battle.prompt
     local previous = displayRuntime.detailContext
@@ -135,6 +136,7 @@ return function(
   local function refreshBattle()
     local nextBattle = mod.battle and mod.battle:snapshot() or nil
     if displayRuntime.gen3 then nextBattle = displayRuntime.gen3:battleSnapshot(nextBattle) end
+    if displayRuntime.ds and nextBattle then nextBattle = displayRuntime.ds:prepareBattle(nextBattle) end
     -- Mod path [Gen 3]: third-party battle extensions answer once per snapshot, never per draw.
     if displayRuntime.gen3 and nextBattle and not nextBattle.nativeUnsupported
         and not displayRuntime.gearModules.shown and displayRuntime.battleExtensions.any()

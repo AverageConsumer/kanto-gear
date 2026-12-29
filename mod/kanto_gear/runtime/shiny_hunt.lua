@@ -19,7 +19,7 @@ return function(
 
   -- Gen 3 is known from the adapter before a save is loaded.
   function displayRuntime.shinyHuntSupported()
-    if displayRuntime.gen3 then return true end
+    if displayRuntime.gen3 or displayRuntime.ds then return true end
     return compat.isGen2() == true
   end
 
@@ -117,6 +117,9 @@ return function(
   displayRuntime.shinyReadMon = readMon
 
   local function enemyMon(battle)
+    if displayRuntime.ds then
+      return displayRuntime.ds:enemy()
+    end
     if type(battle) ~= "table" then return nil end
     local source = battle.enemy or type(battle.battle) == "table" and battle.battle.enemy or nil
     if type(source) ~= "table" then return nil end
@@ -196,7 +199,7 @@ return function(
   -- Gen 2 eggs take Defense and Special from the parent of the other gender
   -- (always from Ditto): a shiny donor raises that egg to 1 in 64.
   local function gen2Boosted(hatchling)
-    if displayRuntime.gen3 then return false end
+    if displayRuntime.gen3 or displayRuntime.ds then return false end
     local save = storageGame() and storageGame().save
     local dc = save and type(save.dayCare) == "table" and save.dayCare or nil
     if not dc then return false end
@@ -242,6 +245,9 @@ return function(
     if displayRuntime.gen3 then
       local native = displayRuntime.gen3.session
       mon = slot and native and native.party and native.party[slot]
+    elseif displayRuntime.ds then
+      displayRuntime.ds:refresh(true)
+      mon = slot and displayRuntime.ds.save.party[slot]
     else
       local game = storageGame()
       mon = slot and game and game.save and game.save.party and game.save.party[slot]
@@ -285,7 +291,7 @@ return function(
 
   function displayRuntime.shinyHuntModel()
     local view = Hunt.view(state.data)
-    view.generation = displayRuntime.gen3 and 3 or compat.isGen2() and 2 or 1
+    view.generation = displayRuntime.gameGeneration()
     view.edition = displayRuntime.gen3 and displayRuntime.gen3.profile and displayRuntime.gen3.profile.id
     view.headline = Hunt.headline(view)
     view.drawPokemon = drawShiny
