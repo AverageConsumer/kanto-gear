@@ -322,7 +322,7 @@ end
 -- For routes, check the onward path from a closer, unlocked landing
 -- before asking the host to fly. Never change the live player's position.
 local function connection(game,ds,target,indoors,point)
-  local atlas=ds.mod.world:townMap()
+  local atlas=ds:travelAtlas()
   if not atlas then return end
   -- Rooms don't have their own Fly marker. Use the building's exterior
   -- for the atlas lookup only, retaining the actual floor for the walk.

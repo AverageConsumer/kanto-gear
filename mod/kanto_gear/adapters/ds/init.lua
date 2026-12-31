@@ -1566,11 +1566,29 @@ end
 local AREAS = { johto = { 0, 208 }, kanto = { 168, 360 } }
 local REACH = 20
 
+-- HeartGold's National Park label carries the Dome's map ID and
+-- visited flag, even though the field API has no Fly spawn there.
+-- Normalize the fresh host rows before both picking and transfer search.
+function DS:travelAtlas()
+  local map = self.mod.world:townMap()
+  if self.four and map then
+    for _, place in ipairs(map.places) do
+      if place.mapId == "POKEATHLON_DOME" then
+        local spawns = optional("src.core.game4.field.Spawns")
+        if not (spawns and spawns.town and spawns.town(self.ids.mapNumber(place.mapId))) then
+          place.mapId, place.fly, place.visited = "NATIONAL_PARK", false, nil
+        end
+      end
+    end
+  end
+  return map
+end
+
 function DS:townMap()
   local now, player = love.timer.getTime(), self:player()
   local kept = self.atlas
   if kept and kept.owner == player and kept.mapId == self.world.map.id and now < kept.expires then return kept end
-  local map = player and self.mod.world:townMap()
+  local map = player and self:travelAtlas()
   if not map then return nil end
   local key = { map.width, map.height }
   for _, place in ipairs(map.places) do key[#key + 1] = place.visited and "1" or "0" end

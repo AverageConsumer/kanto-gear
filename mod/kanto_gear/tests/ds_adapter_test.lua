@@ -708,6 +708,28 @@ do
 end
 assert(model.pick(63, 52).flyable and not model.pick(60, 98).flyable and model.pick(60, 98).flyPoint)
 assert(not model.pick(100, 50).flyPoint and model.pick(150, 120) == nil and model.pick(100, 94).id == "ROUTE_30")
+do
+  local path="src.core.game4.field.Spawns"
+  local old=package.loaded[path]
+  local ds=setmetatable({four=true,ids={mapNumber=function() return 280 end},
+    region=facade.region,world=facade.world,townMap=DS.travelAtlas,
+    mod={world={townMap=function()
+      local map=facade.townMap()
+      table.insert(map.places,{mapId="POKEATHLON_DOME",name="Park",x=24,y=24,fly=true,visited=true})
+      return map
+    end}}},{__index=DS})
+  package.loaded[path]={town=function(n) assert(n==280) end}
+  local park=ds:regionModel("Route 30")
+  assert(#park.flyPoints==2)
+  for _,x in ipairs({24,31}) do
+    local walk=park.pick(x,24,false)
+    assert(walk.id=="NATIONAL_PARK" and walk.name=="Park" and not walk.flyPoint)
+    assert(not park.pick(x,24,true).flyable)
+  end
+  package.loaded[path].town=function() return 1 end
+  assert(ds:regionModel("Route 30").pick(24,24,true).flyable)
+  package.loaded[path]=old
+end
 facade.world.map.id="ROOM"
 model=facade:regionModel("Day Care")
 assert(model.pick(101,51,false).id=="ROOM" and model.pick(101,51,true).id=="ROUTE_30")
@@ -2236,7 +2258,7 @@ do
     townMap=function() return {places={town},x=0,y=0} end,
     flyTo=function(_,id) assert(p.map==38 and id=="75");flights=flights+1;return true end},
     input={press=function(_,_,dir) pressed=dir;return dir end}}
-  local ds={mod=mod,ids={map=tostring},origin={mapId="331",x=0,y=0},
+  local ds={mod=mod,travelAtlas=DS.travelAtlas,ids={map=tostring},origin={mapId="331",x=0,y=0},
     maps={[331]={},[38]={fly=true}},routeMoves=function() return {} end,
     contestActive=function() return false end,advanceTravelText=DS.advanceTravelText}
   local display={ds=ds,caveMask=function() return false end,noticeShadeActive=function() return false end,

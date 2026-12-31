@@ -1,5 +1,11 @@
 # HeartGold integration checks
 
+## National Park route after 5.1.0
+
+- Desktop HeartGold US, temporary Route 34 saves with the Park marked visited, trainer fights suppressed, Repel and a level 60 lead. The Recomp 0.4.35 atlas labels the Pokéathlon Dome landing as National Park. Before the fix a running trip from the Pokégear map repeatedly triggered the construction dialogue inside Gate 102 at (20,7). Gear maps the label to the park when the host has no Dome Fly spawn.
+- Replayed by simulated touch on 0.4.22 and 0.4.35 through Goldenrod, Gate 101, Route 35 and Gate 102. Both runs reported arrival in National Park at (40,86). On 0.4.35 the Explorer captures showed detailed terrain on each transition without dragging. Tapping north to (40,82), south to (40,85) and onto the door returned to Gate 102 at (25,3) on both versions.
+- With the Dome flag set, both hosts advertised a Fly point that their field API rejected. This previously prevented a transfer through Goldenrod. With the fix, both flew to Goldenrod, continued on foot to the park and accepted the same three Explorer taps. No mod errors.
+
 ## Silph Connect after 5.1.0
 
 - Desktop HeartGold US with separate, unlinked profiles and native Recomp clients. A minimal TCP test server on loopback welcomed the clients, forwarded their reported presence and supported session resume. No public connection or account. Checked two 0.4.22 hosts, two 0.4.35 hosts and a mixed pair. Each advertised generation 4, HeartGold, in game and busy. Each saw the other player. Normal profile checks kept trade and battle unavailable.
