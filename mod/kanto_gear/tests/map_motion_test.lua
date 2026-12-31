@@ -165,6 +165,29 @@ state.key = theme.hgss:explorerMotionKey(model, display.localMapPosition())
 T.eq(display.updateMapRefresh(10), false, "standing still requests no render")
 world.player.px = 631.01
 T.eq(display.updateMapRefresh(10.1), false, "subpixel changes that render identically request no render")
+do
+  local session = value(display.updateMapRefresh, "session")
+  local previous, dirty, ds = session.localMap, session.dirty, display.ds
+  display.ds = {four=true, current=function() return api.world:current() end,
+    mapSprite=function() return nil end}
+  session.localMap, session.dirty = {mapId=overview.mapId}, false
+  T.eq(display.updateMapRefresh(10.15), false, "replaced DS terrain cannot use a motion-only paint")
+  T.eq(session.dirty, true, "same-map terrain replacement requests a new touch layout")
+  local style, mapId, checks = theme.style, session.mapId, 0
+  theme.style, session.mapId, session.dirty = "classic", overview.mapId, false
+  session.localMap.drawLand = function() end
+  session.localMap.refreshLand = function() checks = checks + 1; return checks == 1 end
+  T.eq(display.updateMapRefresh(10.16), false, "compact terrain needs the full map renderer")
+  T.eq(session.dirty, true, "streamed compact terrain refreshes at rest")
+  session.dirty = false
+  display.updateMapRefresh(10.17)
+  T.eq(session.dirty, false, "resident compact terrain stays idle")
+  session.mapId = "NEXT_ROUTE"
+  display.updateMapRefresh(10.18)
+  T.eq(checks, 2, "stale compact terrain does not load more cells")
+  theme.style, session.mapId = style, mapId
+  session.localMap, session.dirty, display.ds = previous, dirty, ds
+end
 world.player.facing = "left"
 T.eq(display.updateMapRefresh(10.2), true, "turning refreshes the live player marker")
 value(display.updateMapRefresh, "readbackPending", true, true)
@@ -562,6 +585,14 @@ do
   T.eq(markerDraws, 1, "unchanged actors stay cached with the finished map")
   T.eq(snapshot.terrain,terrain,"repeated draws keep the terrain allocation")
   T.eq(love.graphics.getCanvas(), target, "terrain pass restores the original canvas")
+  local paints = 0
+  map.drawLand = function() paints = paints + 1 end
+  theme.hgss:mapOverview(map, 7, 53, 226, 84, opts)
+  map.drawLand = function() paints = paints + 10 end
+  for _ = 1, 10 do theme.hgss:mapOverview(map, 7, 53, 226, 84, opts) end
+  T.eq(paints, 11, "new DS renderer repaints once even at the same land revision")
+  T.eq(snapshot.canvas, canvas, "terrain replacement reuses the viewport")
+  map.drawLand = nil
   opts.cellSize = 16
   theme.hgss:mapOverview(map, 7, 53, 226, 84, opts)
   T.check(terrain.released,"native cell size releases the doubled surface")
@@ -608,6 +639,48 @@ do
   T.eq(#stack, 0, "corner balances graphics pushes")
   for name, fn in pairs(saved) do G[name] = fn end
   G.transformPoint, G.intersectScissor = saved.transformPoint, saved.intersectScissor
+end
+-- A compact HeartGold tap belongs to the transform from first contact.
+do
+  local touch
+  for _,entry in ipairs(run.loader.hooks.chains["render.compose"]) do
+    if entry.owner=="kanto_gear" then touch=value(entry.callback,"touchEvent") end
+  end
+  local tap=value(touch,"tap")
+  local session=value(display.updateMapRefresh,"session")
+  theme.style,session.page,session.localMapZoom,session.localMap="classic","LOCAL",2,overview
+  display.home.help=false
+  local function model(left)
+    return {overview=overview,zoom=2,walkLayout={left=left,top=20,tileSize=6,
+      innerX=2,innerY=20,innerW=156,innerH=106}}
+  end
+  local first=model(20)
+  display.explorer.compact=model(14)
+  local calls=0
+  display.tryStandingExit=function() return false end
+  display.walkTo=function(target,x,y)
+    calls=calls+1
+    T.eq(target,first,"compact destination follows initial camera")
+    T.eq(x,65.5,"first contact column")
+    T.eq(y,72.5,"first contact row")
+  end
+  local down={compact=first,x=65,y=72,at=love.timer.getTime()}
+  tap(66,72,down)
+  T.eq(calls,1,"compact tile starts a walk")
+  tap(73,72,down)
+  down.compactMoved=true
+  tap(65,72,down)
+  tap(10,72,{compact=first,x=10,y=72})
+  tap(127,30,{compact=first,x=125,y=30})
+  tap(125,30,{compact=first,x=127,y=30})
+  T.eq(session.localMapZoom,2,"crossing the zoom edge does not toggle zoom")
+  tap(144,30,{compact=first,x=144,y=30})
+  T.eq(session.localMapZoom,3,"zoom button works")
+  down.compactMoved=false
+  tap(65,72,down)
+  session.localMapZoom,session.localMap=2,{}
+  tap(65,72,down)
+  T.eq(calls,1,"ignore drags, margins, zoom changes and replaced terrain")
 end
 run.release()
 T.finish("Kanto Gear map motion")

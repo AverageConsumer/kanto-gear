@@ -229,10 +229,10 @@ return function(
     return input
   end
 
-  function displayRuntime.daycareInput()
+  function displayRuntime.daycareInput(revealEgg)
     local game = session.game
     if not (game and game.save) then return { parents = {}, eggs = {} } end
-    if displayRuntime.ds then return displayRuntime.ds:dayCare(Daycare) end
+    if displayRuntime.ds then return displayRuntime.ds:dayCare(Daycare, revealEgg) end
     if displayRuntime.gen3 then return gen3(game) end
     if compat.isGen2() then return gen2(game) end
     return gen1(game)
@@ -244,8 +244,9 @@ return function(
   end
 
   function displayRuntime.daycareModel()
-    local input = displayRuntime.daycareInput()
-    local model = Daycare.build(input, displayRuntime.daycarePolicy())
+    local policy = displayRuntime.daycarePolicy()
+    local input = displayRuntime.daycareInput(policy.eggSpecies)
+    local model = Daycare.build(input, policy)
     model.place = input.place
     if input.boarder then
       local extra = Daycare.build({ generation = 1, parents = { input.boarder } }, {})

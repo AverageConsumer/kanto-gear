@@ -35,6 +35,10 @@ return function(
       if ok then values = result end
     end
     state.history = Notices.history(values)
+    -- Rebuild dots from this save's displayed cards without posting them again.
+    for _,entry in ipairs(state.history) do
+      if not entry.read then Notices.markUnread(state, entry.app) end
+    end
     state.historyPage = 1
   end
   function displayRuntime.resetNotices()
@@ -168,7 +172,7 @@ return function(
     if state.shade then return false end
     if displayRuntime.displaySetupModal then return false end
     if displayRuntime.gearModules and displayRuntime.gearModules.anyShown() then return false end
-    if session.pendingFly or session.pendingAction or session.fieldChoice then return false end
+    if session.pendingFly or session.pendingAction or session.toolArmed or session.fieldChoice then return false end
     if displayRuntime.notesShown and displayRuntime.notesShown() then return false end
     if displayRuntime.homeHelpActive and displayRuntime.homeHelpActive() then return false end
     -- "Wait for the Gear": nothing shows while the Gear is out of view.
@@ -191,17 +195,44 @@ return function(
     local card = Notices.advance(state, now, true)
     if card and card.fresh then
       card.fresh = nil
-      if Notices.remember(state, card, os.time()) then saveHistory() end
+      if Notices.remember(state, card, os.time()) then
+        saveHistory()
+        if card.onShown then card.onShown() end
+      end
       announce(card)
       session.dirty = true
     end
     return card
   end
 
+  -- A ringing Pokégear is a live action, never a saved notification.
+  -- Leave existing gestures alone and let the host handle the ringtone.
+  local function checkPhone(now)
+    local ds = displayRuntime.ds
+    local ring = ds:incomingCall()
+    if state.ring ~= ring then
+      if state.current and state.current.ring then state.current = nil; session.dirty = true end
+      state.ring, state.offered = ring, nil
+    end
+    if not ring or state.offered or state.current or state.gesture or session.touchDown
+        or not enabled() or not free() then return end
+    local gear = ds:gear()
+    if not gear or gear.ringing ~= ring.contact then return end
+    local name = THEME:translate("PHONE")
+    for _, contact in ipairs(gear.contacts) do
+      if contact.id == ring.contact then name = contact.name; break end
+    end
+    state.offered, state.pausedAt = true, nil
+    state.current = { ring = ring, title = name, detail = THEME:translate("TAP TO ANSWER"),
+      icon = "pg_phone", shownAt = now, show = 6, silent = true }
+    session.dirty = true
+  end
+
   -- Called every composed frame: repaint while a card is moving or showing.
   function displayRuntime.tickNotices(now)
     local shadeChanged = displayRuntime.tickNoticeShade and displayRuntime.tickNoticeShade(now or clock())
     if free() and displayRuntime.pollNoticeSources then displayRuntime.pollNoticeSources(now or clock()) end
+    if displayRuntime.ds and displayRuntime.ds.four then checkPhone(now or clock()) end
     local card = Notices.pending(state) and displayRuntime.noticeCard(now) or nil
     if not card then
       -- One more whole repaint wipes the card that just left.
@@ -273,6 +304,11 @@ return function(
   end
 
   local function open(card)
+    if card.ring then
+      if displayRuntime.ds:answerCall(card.ring) then state.current = nil end
+      session.dirty = true
+      return
+    end
     Notices.dismiss(state, clock())
     if card.app then
       displayRuntime.markNoticeRead(card.app)

@@ -134,9 +134,13 @@ return function(
   end
 
   local function refreshBattle()
-    local nextBattle = mod.battle and mod.battle:snapshot() or nil
+    local nextBattle
+    if displayRuntime.ds and displayRuntime.ds:frontierAPI() then nextBattle = displayRuntime.ds:battle()
+    elseif mod.battle and not (displayRuntime.ds and displayRuntime.ds:replaying()) then
+      nextBattle = mod.battle:snapshot()
+    end
     if displayRuntime.gen3 then nextBattle = displayRuntime.gen3:battleSnapshot(nextBattle) end
-    if displayRuntime.ds and nextBattle then nextBattle = displayRuntime.ds:prepareBattle(nextBattle) end
+    if displayRuntime.ds and nextBattle then nextBattle = displayRuntime.ds:prepareBattle(nextBattle, session.discoveryPolicy) end
     -- Mod path [Gen 3]: third-party battle extensions answer once per snapshot, never per draw.
     if displayRuntime.gen3 and nextBattle and not nextBattle.nativeUnsupported
         and not displayRuntime.gearModules.shown and displayRuntime.battleExtensions.any()
@@ -241,7 +245,9 @@ return function(
     if session.battle and nextBattle and nextBattle.double then
       for i, mon in ipairs(nextBattle.battlers or {}) do
         local before = session.battle.battlers and session.battle.battlers[i]
-        if not before or typesChanged(before, mon) or before.id ~= mon.id or before.hp ~= mon.hp
+        if not before or typesChanged(before, mon) or before.targetPower ~= mon.targetPower
+            or before.targetEffect ~= mon.targetEffect or before.targetAccuracy ~= mon.targetAccuracy
+            or before.id ~= mon.id or before.hp ~= mon.hp
             or before.maxHp ~= mon.maxHp or before.species ~= mon.species
             or before.name ~= mon.name or before.status ~= mon.status or before.absent ~= mon.absent
             or before.level ~= mon.level or before.expProgress ~= mon.expProgress

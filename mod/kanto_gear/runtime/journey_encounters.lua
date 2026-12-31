@@ -4,7 +4,7 @@ return function(display,compat,session,mod,assist)
   local walk,field=display.walk,display.walkField
   local items={"REPEL","SUPER_REPEL","MAX_REPEL"}
   local function options()
-    return walk.trip or (walk.node or walk.paused) and walk.options
+    return walk.trip or walk.paused and walk.paused.options or (walk.node or walk.paused) and walk.options
   end
 
   local function habitat(world,x,y)
@@ -171,6 +171,36 @@ return function(display,compat,session,mod,assist)
     -- The field handoff can still be painted on the first battle frame.
     -- Keep waiting for an actionable, uncovered native prompt.
     if b.prompt=="locked" or display.nativeHandoff then return end
+    if display.ds and display.ds.four then
+      if b.prompt=="advance" then return end
+      if a.revision and a.revision==b.revision then return end
+      display.cancelEscape()
+      local native,enemy=game.battle,b.enemy
+      if not native or native.partner or native.trainer or native.roamerRecord or native.opening==1246
+          or game.events and game.events.thread or not enemy or enemy.shiny~=false
+          or native.tutorialMode or native.safari or native.contest or not b.catchable then return end
+      local rules=display.ds.rules
+      if rules and rules.trappedBy and rules.trappedBy(native.ally,native.foe,true) then return end
+      local species=enemy.species
+      if not species or display.Moments.legendary(species)
+          or a.options.stopUncaught and not display.ds.save.pokedex.caught[species] then return end
+      local hunt=display.ShinyHunt.active(display.shinyHunt.data)
+      if hunt and (hunt.any or hunt.species==species or display.Moments.is(hunt.species,species)) then return end
+      local fresh=mod.battle:snapshot()
+      if not fresh or fresh.prompt~=b.prompt or fresh.revision~=b.revision then return end
+      if a.phase=="intro" and b.prompt=="menu" then
+        local slot=teleport(fresh)
+        if slot and display.ds:preferTeleport(native) then
+          a.phase,a.state,a.slot,a.revision="move",native,slot,b.revision
+          if submit(b,"menu","fight") then attempt=a end
+        else
+          submit(b,"menu","run")
+        end
+      elseif a.phase=="move" and a.state==native and b.prompt=="moves" and teleport(fresh)==a.slot then
+        submit(b,"move",nil,a.slot)
+      end
+      return
+    end
     local st,screen=live()
     if not st or a.state and a.state~=st then return display.cancelEscape() end
     if not a.state then

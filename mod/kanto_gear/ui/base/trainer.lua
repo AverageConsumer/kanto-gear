@@ -36,12 +36,13 @@ return function(H, ui, draw, icons)
       if #model.records == 0 then
         self:partyInfoCentered(self:fitPartyInfo(translate("NO RECORDS YET"), 208), 13, 92, 214, 119, quiet)
       end
-      local top = 92 + math.floor((119 - (#model.records * 19 - 2)) / 2)
+      local stride = #model.records > 6 and 16 or 19
+      local top = 92 + math.floor((119 - (#model.records * stride - 2)) / 2)
       for index, row in ipairs(model.records) do
-        local y = top + (index - 1) * 19
+        local y = top + (index - 1) * stride
         if index > 1 then box("fill", 13, y - 2, 214, 1, colors.band) end
-        self:partyType(self:fitPartyType(row.label, 119), 13, y + 4, quiet, 119)
-        self:partyInfoCentered(self:fitPartyInfo(row.value, 95), 132, y, 95, 17, colors.ink)
+        self:partyType(self:fitPartyType(row.label, 119), 13, y + math.floor((stride - 10) / 2), quiet, 119)
+        self:partyInfoCentered(self:fitPartyInfo(row.value, 95), 132, y, 95, stride - 2, colors.ink)
       end
       return
     end

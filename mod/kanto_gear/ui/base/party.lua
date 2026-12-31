@@ -72,12 +72,11 @@ return function(H, ui, draw)
     end
   end
 
-  function H:partySwapTransition(drawPartyCard, source, target, progress,
-      actionCount, statsLabel, swapLabel)
+  function H:partySwapTransition(drawPartyCard, source, target, progress, rows)
     progress = math.max(0, math.min(1, progress or 0))
     local eased = 1 - (1 - progress) ^ 3
     local sourceX, sourceY = self:partyPosition(source)
-    local heroY = self:partyActionHeroY(actionCount)
+    local heroY = self:partyActionHeroY(#rows)
     drawPartyCard(source,
       64 + (sourceX - 64) * eased,
       heroY + (sourceY - heroY) * eased,
@@ -99,11 +98,9 @@ return function(H, ui, draw)
     end
 
     local actionOffset = math.floor(230 * eased + 0.5)
-    local x, y, w, h = self:partyActionRow(1, actionCount)
-    self:actionRow(x + actionOffset, y, w, h, statsLabel, "stats", 0)
-    if actionCount > 1 then
-      x, y, w, h = self:partyActionRow(2, actionCount)
-      self:actionRow(x + actionOffset, y, w, h, swapLabel, "swap", 0)
+    for i, row in ipairs(rows) do
+      local x, y, w, h = self:partyActionRow(i, #rows)
+      self:actionRow(x + actionOffset, y, w, h, row.label, row.kind, 0, false, row.sub, row.enabled)
     end
   end
 

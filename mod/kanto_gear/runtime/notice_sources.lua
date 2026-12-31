@@ -14,7 +14,7 @@ return function(THEME, compat, displayRuntime, mod, session)
   end
 
   local function reset(save)
-    state.save = save
+    state.save, state.waitingEgg = save, nil
     state.boarders, state.calendar, state.weekday, state.stamps = {}, nil, nil, {}
     state.nextDaycare, state.nextCalendar, state.nextStamps = 0, 0, 0
   end
@@ -29,11 +29,18 @@ return function(THEME, compat, displayRuntime, mod, session)
     return ok and type(input) == "table" and input.place or nil
   end
 
-  mod.events:on("breeding.egg_created", function()
-    if not session.active then return end
+  local function eggReady()
     notify({ key = "daycare:egg", app = "daycare", page = "DAYCARE", area = "daycare",
       title = THEME:translate("AN EGG IS WAITING"), detail = daycarePlace() or THEME:translate("DAY-CARE"),
       icon = "daycare" })
+  end
+
+  -- HeartGold emits egg_created on receipt (including gifts), not when
+  -- the Day-Care Man has an Egg. Only the pending personality signals that.
+  mod.events:on("breeding.egg_created", function()
+    if not session.active then return end
+    if displayRuntime.ds and displayRuntime.ds.four then return end
+    eggReady()
   end)
 
   -- Boarders grow while you walk: one card per level, merged per boarder.
@@ -66,6 +73,35 @@ return function(THEME, compat, displayRuntime, mod, session)
     return title
   end
 
+  -- HeartGold's weekly events use the local date. Keep the last displayed
+  -- summary separate from history so dismissing it cannot bring it back.
+  local function calendarSummary(open)
+    local ds, storage = displayRuntime.ds, mod.storage
+    if not (ds and ds.four and storage and storage.read and storage.write) then return end
+    local game = displayRuntime.sourceGame
+    if not game then return end
+    local key = "notifications/calendar"
+    local ids = {}
+    for _, row in ipairs(open) do ids[#ids + 1] = tostring(row.key) end
+    table.sort(ids)
+    local summary = { day = os.date("%Y%m%d"), events = ids }
+    local ok, last = pcall(storage.read, storage, game, key)
+    if ok and type(last) == "table" and last.day == summary.day
+        and type(last.events) == "table" and #last.events == #ids then
+      local same = true
+      for i, id in ipairs(ids) do
+        if last.events[i] ~= id then same = false; break end
+      end
+      if same then return true end
+    end
+    local owner = state.save
+    return false, function()
+      if game == displayRuntime.sourceGame and owner == ds:player() then
+        pcall(storage.write, storage, game, key, summary)
+      end
+    end
+  end
+
   local function pollCalendar()
     if not (displayRuntime.calendarSupported and displayRuntime.calendarSupported()) then return end
     local ok, model = pcall(displayRuntime.calendarModel)
@@ -84,7 +120,9 @@ return function(THEME, compat, displayRuntime, mod, session)
       state.calendar = {}
       for _, row in ipairs(open) do state.calendar[row.key] = true end
       if #open > 0 then
-        notify({ key = "calendar:today", app = "calendar", page = "CALENDAR", area = "calendar",
+        local shown, onShown = calendarSummary(open)
+        if shown then return end
+        notify({ key = "calendar:today", onShown = onShown, app = "calendar", page = "CALENDAR", area = "calendar",
           title = THEME:translate(#open > 1 and "OPEN RIGHT NOW" or "NOW OPEN"),
           detail = #open > 1 and THEME:format("%s +%d", rowText(open[1]), #open - 1) or rowText(open[1]),
           icon = "calendar" })
@@ -137,8 +175,19 @@ return function(THEME, compat, displayRuntime, mod, session)
   function displayRuntime.pollNoticeSources(now)
     local game = session.game
     if not session.active or not game or not game.save then return end
-    if state.save ~= game.save then reset(game.save) end
+    -- The DS facade keeps its save table when the native player changes.
+    local ds = displayRuntime.ds
+    local player = ds and ds.four and ds:player()
+    local owner = player or game.save
+    if state.save ~= owner then reset(owner) end
     if session.battle then return end
+    if ds and ds.four then
+      local pending = player and player.daycare and player.daycare.egg
+      if pending ~= state.waitingEgg then
+        state.waitingEgg = pending
+        if pending then eggReady() end
+      end
+    end
     if displayRuntime.noticeLevel and displayRuntime.noticeLevel("daycare") ~= "off" and now >= state.nextDaycare then
       state.nextDaycare = now + DAYCARE_EVERY
       pollDaycare()

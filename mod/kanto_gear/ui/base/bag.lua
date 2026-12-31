@@ -75,7 +75,11 @@ return function(H, ui, draw)
     self:panel(6, y, 228, 33, false, nil, colors.amberLight)
     self:battleItemIcon(item, 14, y + 8, self:itemAccent(item.icon))
     box("fill", 38, y + 5, 1, 23, colors.band)
-    self:partyType(translate("LAST USED"), 45, y + 4, colors.mutedInk, 158)
+    local label=item.disabledLabel or translate("LAST USED")
+    local chance=self:battleCatchLabel(item.catchChance)
+    if chance then label=label.."  "..chance end
+    if item.disabledLabel or chance then label=self:fitPartyType(label,158) end
+    self:partyType(label, 45, y + 4, colors.mutedInk, 158)
     self:partyInfo(self:fitPartyInfo(item.label, 158), 45, y + 17,
       enabled ~= false and colors.ink or colors.disabledInk, 158, "center")
     self:partyInfo("x" .. tostring(item.count), 204, y + 12, colors.mutedInk, 24, "center")
@@ -156,7 +160,7 @@ return function(H, ui, draw)
 
   function H:battleBagRows(bag, rowOffset)
     local first, count = self:battleBagWindow(bag)
-    if bag.recent then self:recentBagItem(bag.recent, 66) end
+    if bag.recent then self:recentBagItem(bag.recent, 66, not bag.recent.disabledLabel) end
     for row = 1, count do
       local index = first + row - 1
       self:battleBagRow(bag.items[index], index,

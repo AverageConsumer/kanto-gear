@@ -12,6 +12,20 @@ return function(
 
   displayRuntime.caveMask = caveMask
 
+  function displayRuntime.explorerLocationName(id, section)
+    local ds = displayRuntime.ds
+    if not (ds and ds.four) then return areaName(id) end
+    local name = ds:buildingLabel(id)
+    local floor = displayRuntime.LocationPreview.floor(id)
+    if section and not floor and (not name or id:match("_ELEVATOR$")) and id~="ROUTE_34_DAYCARE" then
+      return section
+    end
+    name = name or areaName(id)
+    -- Keep the floor visible even when the translated title is truncated.
+    if floor then return (floor == "ROOF" and THEME:translate("ROOF") or floor) .. " " .. name end
+    return name
+  end
+
   local function liveMap()
     if not session.localMap then return nil end
     session.localMap.cave = caveMask()
@@ -52,6 +66,11 @@ return function(
     if displayRuntime.ds then
       if type(session.localMap) ~= "table" or session.localMap.mapId ~= session.mapId then
         session.localMap = displayRuntime.perf:call("map_overview", displayRuntime.ds.overview, displayRuntime.ds) or false
+        if session.localMap and displayRuntime.ds.four then
+          local ds = displayRuntime.ds
+          ds.attachTerrain = ds.attachTerrain or assert(load(mod:read("adapters/ds/terrain.lua"), "@kanto_gear/adapters/ds/terrain.lua"))()
+          ds.attachTerrain(ds, session.localMap)
+        end
       end
       return session.localMap and liveMap() or nil
     end
@@ -85,7 +104,21 @@ return function(
 
   function displayRuntime.explorerMethods()
     if displayRuntime.gen3 then return displayRuntime.gen3:methods() end
-    if displayRuntime.ds then return { WALK = true, SURF = displayRuntime.ds:toolUnlocked({ move = "SURF" }) } end
+    if displayRuntime.ds then
+      local ds = displayRuntime.ds
+      local methods = { WALK = true, SURF = ds:toolUnlocked({ move = "SURF" }) }
+      if ds.four then
+        local moves = ds:routeMoves()
+        methods.SURF = moves.surf or ds.game.player.travel == "surf"
+        methods["ROCK SMASH"] = moves[85] ~= nil
+        methods.HEADBUTT = ds:toolUnlocked({ move = "HEADBUTT" })
+        methods["RARE TREE"], methods["SECRET TREE"] = methods.HEADBUTT, methods.HEADBUTT
+        for _, name in ipairs({ "OLD", "GOOD", "SUPER" }) do
+          methods[name] = ds:toolUnlocked({ item = name .. "_ROD" })
+        end
+      end
+      return methods
+    end
     local methods = { WALK = true, CONTEST = true, ROAMING = true }
     local names = { old_rod = "OLD", good_rod = "GOOD", super_rod = "SUPER",
       surf = "SURF", headbutt = "HEADBUTT" }
@@ -102,7 +135,7 @@ return function(
   function displayRuntime.explorerWildRows(guide, currentMapId, scope, methods)
     local out, hereOnly = {}, scope ~= "ROUTE"
     local effort = { WALK = 1, CONTEST = 1, SURF = 2, OLD = 3, GOOD = 3,
-      SUPER = 3, HEADBUTT = 4, ["RARE TREE"] = 5, ["ROCK SMASH"] = 5, ROAMING = 6 }
+      SUPER = 3, HEADBUTT = 4, ["RARE TREE"] = 5, ["SECRET TREE"] = 5, ["ROCK SMASH"] = 5, ROAMING = 6 }
     local function easier(a, b)
       if a.rank ~= b.rank then return a.rank < b.rank end
       local ae, be = effort[a.method] or 7, effort[b.method] or 7
@@ -194,9 +227,23 @@ return function(
   function displayRuntime.updateMapRefresh(now)
     if not assist("area_map") then return false end
     local state = displayRuntime.mapRefresh
-    if (session.page ~= "LOCAL" and session.page ~= "HOME") or THEME.style ~= "hgss"
+    if (session.page ~= "LOCAL" and session.page ~= "HOME")
         or displayRuntime.overlayHidden then return false end
     local home = session.page == "HOME"
+    if THEME.style ~= "hgss" then
+      -- Compact maps have no movement-only renderer. Request a full
+      -- redraw for streamed terrain or changes to the live NPCs.
+      local view = not home and session.localMap
+      if view and view.mapId == session.mapId
+          and screenState() == "active" and not session.battle and not displayRuntime.nativeHandoff then
+        local compact = displayRuntime.explorer.compact
+        if view.drawLand and view.refreshLand and view.refreshLand(now) then session.dirty = true end
+        if compact and compact.overview == view and displayRuntime.refreshPeople(compact.people,now) then
+          session.dirty = true
+        end
+      end
+      return false
+    end
     if not home and displayRuntime.explorer.locationPreview then return false end
     if home and (displayRuntime.home.editing or displayRuntime.home.library) then return false end
     local phoneMode = THEME:displayMode(mod.options) == "phone"
@@ -218,15 +265,25 @@ return function(
     if not model or home and (not state.homeModel or model.page ~= displayRuntime.home.page) then return false end
     local pos = displayRuntime.localMapPosition()
     if not model.overview or not pos or pos.mapId ~= model.overview.mapId then return false end
+    -- A replacement overview can have the same map ID. A movement-only
+    -- paint would keep the old hit targets until the next full redraw.
+    if displayRuntime.ds and displayRuntime.ds.four and model.overview ~= session.localMap then
+      session.dirty = true
+      return false
+    end
+    local sprite = displayRuntime.ds and displayRuntime.ds:mapSprite()
+    local outfitChanged = state.playerSprite ~= sprite
+    state.playerSprite = sprite
     local mask = caveMask()
     local lightingChanged = model.overview.cave ~= mask
     model.overview.cave = mask
+    local landChanged = model.overview.refreshLand and model.overview.refreshLand(now)
     local peopleChanged = not home and displayRuntime.refreshPeople(model,now)
     local key = home and THEME.hgss:homeMotionKey(model, pos)
       or not home and THEME.hgss:explorerMotionKey(model, pos)
     local terrain = model.overview.drawTerrain and displayRuntime.nativeMap
     local revision = terrain and terrain:revision() or ""
-    if not key or (not lightingChanged and not peopleChanged and key == state.key
+    if not key or (not outfitChanged and not landChanged and not lightingChanged and not peopleChanged and key == state.key
         and revision == (state.terrainRevision or "")) then return false end
     session.dirty = true
     return true
@@ -274,8 +331,14 @@ return function(
     return true
   end
 
+  function displayRuntime.fruitStateKey(rows)
+    local ds=displayRuntime.ds
+    if ds and ds.four then return ds:apricornKey(rows) end
+    return displayRuntime.fruitTrees.stateKey(session.game.save,rows)
+  end
+
   local function battleReady(row)
-    return not row.done and not row.missed and row.available~=false and not row.excluded
+    return (row.rematch or not row.done) and not row.missed and row.available~=false and not row.excluded
       and not row.untracked and row.status~="LATER" and row.status~="MISSED" and row.status~="LOST"
       and row.state~="done" and row.state~="later" and row.state~="unavailable"
   end
@@ -316,21 +379,32 @@ return function(
     end
     local player = displayRuntime.localMapPosition(id)
     local guideEnabled, areaEnabled = assist("guide"), assist("area")
+    local ds = displayRuntime.ds
+    local safari = ds and ds.safariArea and ds:safariArea() or nil
+    local safariRevision = safari and ds.safariRevision
+    local period = ds and ds.four and not mapOnly and ds:encounterPeriod() or nil
+    local sound = ds and ds.four and not mapOnly and ds:regionalSound() or nil
+    local swarm = ds and ds.four and not mapOnly and ds:swarmIndex() or nil
+    local visitors = ds and ds.four and not mapOnly and ds:visitorMask() or nil
+    local finds = ds and ds.four and not mapOnly and areaEnabled and session.page == "LOCAL"
     local cached = explorer.data
     -- ponytail: a half-second snapshot avoids rebuilding encounter tables on
     -- every player step; invalidate immediately if live mutation needs it.
-    if not cached or cached.mapId ~= id or now - cached.at >= 0.5
+    if not cached or cached.finds ~= finds or cached.mapId ~= id or cached.safari ~= safari or cached.period ~= period or now - cached.at >= 0.5
+        or cached.safariRevision ~= safariRevision or cached.swarm ~= swarm or cached.sound ~= sound or cached.visitors ~= visitors
         or cached.guideEnabled ~= guideEnabled
         or cached.areaEnabled ~= areaEnabled
         or (cached.mapOnly == true) ~= (mapOnly == true) then
-      cached = { mapId = id, at = now,
+      cached = { mapId = id, at = now, finds = finds, safari = safari, safariRevision = safariRevision, period = period, sound = sound, visitors = visitors, swarm = swarm,
+        region = safari and ds:text(429, 16 + safari),
         mapOnly = mapOnly == true,
         guideEnabled = guideEnabled, areaEnabled = areaEnabled,
-        fruits = assist("berries") and compat.isGen2()
-          and displayRuntime.fruitTrees.rows(session.game.data, id) or {},
+        fruits = assist("berries") and (ds and ds.four and ds:apricornRows(id)
+          or compat.isGen2() and displayRuntime.fruitTrees.rows(session.game.data, id)) or {},
         guide = guideEnabled and not mapOnly and guideData()
           or { rows = {}, caught = 0, time = "DAY", timed = false },
-        area = (areaEnabled or guideEnabled or assist("gifts")) and areaData(mapOnly and { id } or areaMaps(id), true)
+        area = (areaEnabled or guideEnabled or assist("gifts")) and areaData(finds
+          and ds:findMaps(id, displayRuntime.knownMap) or mapOnly and { id } or areaMaps(id), true)
           or { sections = { { rows = {} }, { rows = {} }, { rows = {} } } },
       }
       explorer.data = cached
@@ -342,7 +416,7 @@ return function(
       tostring(explorer.page), tostring(explorer.detailPage or 1), tostring(explorer.mapFull),
       tostring(explorer.mapZoom), tostring(explorer.filters.wildScope), tostring(explorer.scanFrame),
       session.discoveryPolicy.signature, tostring(assist("item_radar")), tostring(session.themeKey), tostring(mapOnly == true),
-      displayRuntime.fruitTrees.stateKey(session.game.save, cached.fruits) }, ":")
+      displayRuntime.fruitStateKey(cached.fruits) }, ":")
     if explorer.renderModel and explorer.renderData == cached
         and explorer.renderOverview == overview and explorer.renderKey == renderKey
         and (not explorer.scanFrame or explorer.scanFrame >= RADAR_FRAMES) then
@@ -356,9 +430,17 @@ return function(
       return (row.mapId == nil or row.mapId == id)
         and Discovery.row(session.discoveryPolicy, row, 1, displayRuntime.knownMap(row.mapId or id))
     end), {}, {}
+    if areaEnabled and ds and ds.four and assist("trainers") then
+      ds:explorerRematches(id,allTrainers)
+    end
+    if areaEnabled and ds and ds.four and assist("gifts") then
+      ds:phoneGiftRows(id,allItems,{gifts=true,species=assist("unknown_species")})
+    end
     for _, row in ipairs(areaEnabled and sections[2].rows or {}) do allItems[#allItems + 1] = row end
     for _, row in ipairs(areaEnabled and sections[3].rows or {}) do allItems[#allItems + 1] = row end
-    for _, row in ipairs(assist("gifts") and area.pokemon or {}) do allItems[#allItems + 1] = row end
+    for _, row in ipairs(assist("gifts") and area.pokemon or {}) do
+      if not row.receiptOnly then allItems[#allItems + 1] = row end
+    end
 
     local filters = explorer.filters
     filters.wildScope = filters.wildScope == "ROUTE" and "ROUTE" or "HERE"
@@ -422,24 +504,32 @@ return function(
       explorer.scanMapId, explorer.scanFrame, explorer.scanRevealed =
         id, nil, {}
     end
-    local pos = player
+    local hg=displayRuntime.ds and displayRuntime.ds.four and displayRuntime.ds
+    local pos = hg and explorer.scanOrigin or player
     local scanProgress = explorer.scanFrame
       and math.min(1, explorer.scanFrame / RADAR_FRAMES) or nil
     for _, row in ipairs(allItems) do
       if row.gift and (row.mapId == nil or row.mapId == id) then
-        row.actor = mapActor(row, row.actorId, "gift")
+        -- Offer rows have a unique receipt id. The walking layer groups
+        -- them by the live actor id, even when a single NPC offers several.
+        if hg and row.actorId then
+          row.actor = { id=row.actorId, x=row.x, y=row.y, visible=row.mapVisible, sprite=row.sprite }
+        else
+          row.actor = mapActor(row, row.actorId, "gift")
+        end
         if row.actor then
           row.mapVisible = row.actor.visible ~= false
           row.x, row.y = row.actor.x, row.actor.y
         end
       end
-      row.key = table.concat({ "item", tostring(row.mapId or id), tostring(row.id), tostring(row.kind), tostring(row.x),
+      row.key = row.dsGift and row.id or table.concat({ "item", tostring(row.mapId or id), tostring(row.id), tostring(row.kind), tostring(row.x),
         tostring(row.y), tostring(row.label) }, ":")
       if canScan and scanProgress and row.kind == "hidden" and not row.done
           and row.available ~= false
           and row.x and row.y and pos and pos.mapId == id and (row.mapId == nil or row.mapId == id)
           and (displayRuntime.gen3 and displayRuntime.gen3:itemfinderReached(pos.x, pos.y, row, scanProgress)
-            or not displayRuntime.gen3 and Area.itemfinderScanReached(pos.x, pos.y, row.x, row.y, scanProgress)) then
+            or hg and hg:dowsingReached(pos.x,pos.y,row.x,row.y,scanProgress)
+            or not hg and not displayRuntime.gen3 and Area.itemfinderScanReached(pos.x, pos.y, row.x, row.y, scanProgress)) then
         explorer.scanRevealed[row.key] = true
       end
       row.scanned = canScan and row.available ~= false
@@ -450,7 +540,7 @@ return function(
       row.displayLabel = row.kind == "hidden" and not enhanced and not row.done
           and not row.scanned
         and THEME:translate("HIDDEN SIGNAL") or row.label
-      row.location = row.repeatable and "RENEWABLE" or row.status == "LATER" and "STORY EVENT"
+      row.location = row.giver or row.repeatable and "RENEWABLE" or row.status == "LATER" and "STORY EVENT"
         or row.status == "NOT TRACKED" and "NOT TRACKED"
         or (row.kind == "hidden" and not enhanced and not row.done
           and not row.scanned
@@ -483,12 +573,14 @@ return function(
     local definitions = compat.isGen2() and session.game.data.gen2Maps or session.game.data.maps
     if not mapOnly and (not entrances or entrances.mapId ~= id or entrances.definitions ~= definitions) then
       entrances = { mapId = id, definitions = definitions, byMap = {},
-        resolve = displayRuntime.LocationPreview.resolver(definitions, displayRuntime.gameGeneration()) }
+        resolve = hg and function(row, current)
+          return hg:findEntrance(displayRuntime.LocationPreview, row, current, displayRuntime.knownMap)
+        end or displayRuntime.LocationPreview.resolver(definitions, displayRuntime.gameGeneration()) }
       explorer.entrances = entrances
     end
     for _, row in ipairs(allItems) do
       row.remote = row.mapId ~= nil and row.mapId ~= id
-      if row.remote and entrances then
+      if row.remote and entrances and (not hg or not explorer.mapFull and explorer.view == "items") then
         row.indoor = definitions[row.mapId] and not displayRuntime.LocationPreview.outdoor(definitions[row.mapId],
           displayRuntime.gameGeneration()) or false
         if entrances.byMap[row.mapId] == nil then
@@ -496,6 +588,7 @@ return function(
         end
         local door = entrances.byMap[row.mapId]
         row.entrance = door and door.mapId == id and door or nil
+        if hg then row.indoor = row.entrance ~= nil end
         row.location = displayRuntime.sectionName(row.mapId)
       end
     end
@@ -539,22 +632,27 @@ return function(
 
     local markers, selectedMarker, escalators = {}, nil, {}
     for _, marker in ipairs(overview.markers or {}) do
-      if marker.kind == "warp" then
+      if marker.kind=="sign" and displayRuntime.ds and explorer.mapFull then
+        markers[#markers+1]=marker
+      elseif marker.kind == "warp" then
         local exit, _, escalator
         if not mapOnly and explorer.mapFull and not overview.cave then
-          exit, _, escalator = displayRuntime.exitDirection(id,marker.x,marker.y)
+          if hg then exit, escalator = marker.exit, marker.escalator
+          else exit, _, escalator = displayRuntime.exitDirection(id,marker.x,marker.y) end
         end
         if escalator then
-          escalators[#escalators+1] = {kind="escalator",x=marker.x,y=marker.y}
+          escalators[#escalators+1] = {kind="escalator",x=marker.x,y=marker.y,
+            stairSide=hg and marker.stairSide or nil}
         end
         markers[#markers + 1] = (exit or escalator) and {kind="warp",x=marker.x,y=marker.y,
           exit=exit,escalator=escalator} or marker
       end
     end
     for _, row in ipairs(cached.fruits) do
-      row.picked = displayRuntime.fruitTrees.picked(session.game.save, row.tree)
+      if row.apricorn then hg:updateApricorn(row)
+      else row.picked = displayRuntime.fruitTrees.picked(session.game.save, row.tree) end
       local marker = { kind = "fruit", x = row.x, y = row.y,
-        picked = row.picked, source = row }
+        picked = row.picked, source = row, state = row.apricorn and "open" or nil }
       markers[#markers + 1] = marker
       if row == selected then selectedMarker = marker end
     end
@@ -580,7 +678,7 @@ return function(
       if row.mapVisible ~= false and row.x ~= nil and row.y ~= nil then
         local marker = { kind = "trainer", x = row.x, y = row.y,
           actor = row.actor or row, battleReady = battleReady(row),
-          state = row.missed and "missed" or row.done and "beaten" or "open",
+          state = row.rematch and "open" or row.missed and "missed" or row.done and "beaten" or "open",
           source = row }
         markers[#markers + 1] = marker
         if row == selected then selectedMarker = marker end
@@ -618,7 +716,14 @@ return function(
     local sites
     if not mapOnly and explorer.mapFull and not overview.disabled and not overview.cave then
       local def = definitions and definitions[id]
-      if def and displayRuntime.LocationPreview.outdoor(def,
+      if overview.buildings then
+        -- The DS walk adapter only needs the entrance coordinates and kind.
+        -- Reuse these across frames without looking up every destination name.
+        local buildings = overview.buildings
+        buildings.sites = buildings.sites or displayRuntime.walkSites(buildings,
+          function() end, function() return true end)
+        sites = buildings.sites
+      elseif def and displayRuntime.LocationPreview.outdoor(def,
           displayRuntime.gameGeneration()) then
         local gen = displayRuntime.gameGeneration()
         sites = displayRuntime.walkSites(def, displayRuntime.sectionName, function(dest)
@@ -627,14 +732,27 @@ return function(
       end
     end
     if #escalators>0 then
+      if overview.buildings and sites then
+        local copy = {}
+        for i, site in ipairs(sites) do copy[i] = site end
+        sites = copy
+      end
       sites=sites or {}
       for _,s in ipairs(escalators) do sites[#sites+1]=s end
     end
+    local route = cached.region or displayRuntime.explorerLocationName(id)
     local model = {
+      canPickUp = hg and hg.route and selected and not overview.disabled and not overview.cave
+        and assist("area_map") and (view=="fruit" and selected.apricorn and selectedMarker
+        and selected.status=="READY TO PICK" or view == "items"
+        and (selected.remote and displayRuntime.travelTargets.pickup(selected)~=nil
+          or not selected.remote and selectedMarker)
+        and (not selected.dsGift or selected.available and not selected.noRoom)
+        and selected.kind == "item" and not selected.done),
       view = view, selected = selected, rows = rows, sites = sites, snap = true,
       readTile = displayRuntime.readTile,
       total = #source, page = explorer.page, pages = pages, perPage = perPage,
-      route = areaName(overview.mapId or session.mapId),
+      route = route,
       subarea = displayRuntime.sectionName(overview.mapId or session.mapId,
         THEME:translate("OUTDOORS")),
       region = (compat.currentRegion() or "kanto"):upper(),
@@ -653,10 +771,15 @@ return function(
       canScan = canScan and assist("area_map"), encounterDetails = assist("encounter_details"),
       scanHint = canScan and not explorer.scanHintSeen,
       scanProgress = scanProgress,
+      scanReach = hg and hg.dowsingReach,
+      scanOrigin = hg and explorer.scanOrigin,
       showMapStats = areaEnabled,
       guideEnabled = guideEnabled, areaEnabled = areaEnabled,
       emptyHint = displayRuntime.discoveryMode() == "vanilla" and "NO KNOWN POKEMON HERE" or nil,
-      itemsText = (displayRuntime.discoveryMode() == "vanilla" and tostring(itemProgress.done)
+      -- A repeatable pickup can be the only thing here. Keep it out
+      -- of stamp totals without suggesting an empty Items tab.
+      itemsText = (hg and itemProgress.total==0 and itemProgress.repeatable>0 and "+"..itemProgress.repeatable
+        or displayRuntime.discoveryMode() == "vanilla" and tostring(itemProgress.done)
         or THEME:format("%d/%d", itemProgress.done, itemProgress.total)),
       itemProgress = itemProgress,
       trainersText = progress(allTrainers),
@@ -690,6 +813,9 @@ return function(
           marker.state ~= "open" and { 0.45, 0.45, 0.45, 1 } or nil)
       end,
       drawActor = function(row, x, y, scale, feet, maxSize)
+        if displayRuntime.ds and row.sprite then
+          return displayRuntime.ds:drawSprite(render.G,row.sprite,x,y,math.min(scale,(maxSize or 24)/24),feet,"down")
+        end
         return compat.drawMapActor(row.actor or row, x, y, scale, feet, nil, maxSize)
       end,
       drawPokemon = function(row, x, y, size, uncaught)
@@ -701,6 +827,11 @@ return function(
           uncaught and { 0.52, 0.52, 0.52, 1 } or nil)
       end,
     }
+    -- A rebuilt model has no painted layout yet. Resolve the visible
+    -- border now so its actors do not disappear for one refresh cycle.
+    if not mapOnly and model.mapFull and overview.connectedLand and THEME.hgss.explorerWalkLayout then
+      model.walkLayout=THEME.hgss.explorerWalkLayout(model)
+    end
     if not mapOnly then displayRuntime.refreshPeople(model,love.timer.getTime()) end
     explorer.renderModel, explorer.renderData = model, cached
     explorer.renderOverview, explorer.renderKey = overview, renderKey

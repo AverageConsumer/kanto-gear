@@ -55,7 +55,7 @@ return function(
       else
         displayRuntime.swapped = not displayRuntime.swapped
       end
-      resetSwapState()
+      resetSwapState(true)
       mod.log:info("screen swap: gear=%s", inlineDisplay()
         and (displayRuntime.gearPrimary()
             and "primary" or "secondary")
@@ -71,7 +71,15 @@ return function(
       displayRuntime.closeTravelPreview()
     end
     if displayRuntime.walk.trip or displayRuntime.walk.untilTime then displayRuntime.stepJourney(stepGame) end
-    if displayRuntime.walk.node or displayRuntime.walk.stick or displayRuntime.walk.paused
+    if displayRuntime.ds and displayRuntime.ds.four and stepGame==displayRuntime.sourceGame
+        and stepGame.route and stepGame.route.gearLift
+        and stepGame.motion and stepGame.motion.dest and stepGame.motion.dest.lift then
+      displayRuntime.walk.lift=stepGame.route.gearLift
+      stepGame.route.gearLift=nil
+    end
+    local goal=displayRuntime.ds and displayRuntime.ds.four and stepGame.route and stepGame.route.goal
+    if displayRuntime.walk.patrol or goal and (goal.gearPatrol or goal.gearBlocks)
+        or displayRuntime.walk.lift or displayRuntime.walk.node or displayRuntime.walk.stick or displayRuntime.walk.paused
         or displayRuntime.walk.preview and displayRuntime.walk.preview.job then displayRuntime.stepWalk(stepGame) end
     if session.battle then displayRuntime.stepEncounter(stepGame) end
     if closingPanel then hgssRuntime.beginAnimation(closingPanel) end
@@ -121,7 +129,7 @@ return function(
     else
       displayRuntime.swapped = not displayRuntime.swapped
     end
-    resetSwapState()
+    resetSwapState(true)
     return true
   end
 
@@ -349,7 +357,8 @@ return function(
     if not (session.active and hasDisplay()
         and (inline or bottomOnHandheld())) then return false end
     local layout = THEME.nativeWindowLayout
-    if inline and layout and layout.gameOnTop
+    local dragging=displayRuntime.ds and displayRuntime.ds.stylus and action~="down"
+    if inline and not dragging and layout and layout.gameOnTop
         and not (displayRuntime.notesShown() and displayRuntime.notes.down) then
       local gameRect = layout.game
       if x >= gameRect.x and x < gameRect.x + gameRect.w
@@ -366,6 +375,10 @@ return function(
       session.touchDown = nil
       return not inline
     end
+    if dragging and not insideRect then
+      displayRuntime.ds:menuTouch("cancel")
+      return true
+    end
     if displayRuntime.noticeShadeTouch(action, (x - rect.x) * 240 / rect.w,
         (y - rect.y) * 216 / rect.h) then return true end
     if displayRuntime.notesShown() then
@@ -375,7 +388,7 @@ return function(
         (y - rect.y) * 216 / rect.h)
       return true
     end
-    if inline and action ~= "down" and not session.touchDown then return false end
+    if inline and not dragging and action ~= "down" and not session.touchDown and not (displayRuntime.ds and displayRuntime.ds.menuDown) then return false end
     local tx = math.max(0, math.min(WIDTH - 1,
       math.floor((x - rect.x) * WIDTH / rect.w)))
     local ty = math.max(0, math.min(HEIGHT - 1,
@@ -488,13 +501,24 @@ return function(
     end
     local raw = battleState()
     local top = session.game and session.game.stack and session.game.stack:top()
+    -- Companion already draws DS commands. In single-screen mode the
+    -- native lower screen would otherwise replace the battlefield.
+    local ds = displayRuntime.ds
+    local companion = ds and ds.four and ds.splitAvailable
     local owned = bottomOwnsBattleUI(
-      customBattleLayout(), session.active,
+      customBattleLayout() or companion, session.active,
       hasDisplay(), session.displayReady, raw, session.battle)
     if displayRuntime.ds then
+      -- A pad press can change Game4's command between snapshots.
+      -- Use the live prompt for drawing only. Input still needs a
+      -- matching snapshot revision and a fresh gesture.
+      if ds.four then
+        return not (owned and ds.splitAvailable and raw and raw.native==state
+          and ds:battleNative()==state and ds:battlePrompt())
+      end
       local prompt = session.battle and session.battle.prompt
-      return not (owned and raw and raw.native == state and not displayRuntime.ds.panel and (prompt == "menu" or prompt == "moves")
-        and displayRuntime.ds:battlePrompt() == prompt)
+      return not (owned and raw and raw.native == state and not ds.panel
+        and (prompt == "menu" or prompt == "moves") and ds:battlePrompt()==prompt)
     end
     return not (owned
       and (state == raw or (state == top and top.isTextBox)))
@@ -511,6 +535,18 @@ return function(
     end
     return not displayRuntime.gen3 and companionMoveGrid(state)
   end)
+
+  if mod.generation == 4 then
+    mod.hooks:wrap("ui.naming.grid", function(next, grid, context)
+      grid = next(grid, context)
+      local ds = displayRuntime.ds
+      local panel = ds and ds.namingPanel
+      if panel and panel.gearKeyboard and context and context.game == ds.game then
+        return displayRuntime.NamingPage.heartGoldGrid(grid, context.page, panel.gearKeyboard)
+      end
+      return grid
+    end)
+  end
 
   mod.hooks:wrap("ui.party.grid_navigation", function(next, state)
     if next(state) == true then return true end
@@ -605,6 +641,10 @@ return function(
   -- Upstream owns the display seam; this mod only supplies its companion frame.
   mod.hooks:wrap("render.compose", function(next, renderer, context)
     if moduleShown() then
+      if displayRuntime.ds and displayRuntime.ds.four then
+        displayRuntime.ds:splitField(false)
+        displayRuntime.ds:splitBattle(false)
+      end
       return next(renderer, context)
     end
     local measured = displayRuntime.perf:start()
@@ -627,9 +667,23 @@ return function(
       local now = love.timer.getTime()
       if now >= (displayRuntime.dsPollAt or 0) then
         displayRuntime.perf:call("ds_refresh", displayRuntime.ds.refresh, displayRuntime.ds)
+        if displayRuntime.ds.four then displayRuntime.syncOfferProgress(displayRuntime.ds.offerKey) end
         displayRuntime.dsPollAt = now + 0.05
       end
       displayRuntime.ds.syncScreens()
+      if displayRuntime.ds.four then
+        local view = mod.options:get("battle_view") or "standard"
+        -- Swapping the two combined views keeps both visible. Only give
+        -- commands back to Game4 when Gear is actually hidden or info-only.
+        local connected = session.active and session.displayReady and hasDisplay()
+          and (not displayRuntime.overlayHidden or displayRuntime.gearPrimary())
+        local custom = view == "gear" or view == "full"
+        displayRuntime.ds:splitField(connected and not displayRuntime.displaySetupModal)
+        displayRuntime.ds:splitBattle(connected and (view == "standard" or custom), displayRuntime.dsPanelKey, custom)
+      end
+      local menu=displayRuntime.ds:fieldMenu()
+      if menu or displayRuntime.lastDsMenu then session.dirty=true end
+      displayRuntime.lastDsMenu=menu
       local mapId = session.game and session.game.save.player.map
       if mapId and mapId ~= session.mapId then
         session.mapId, session.localMap, session.dirty = mapId, nil, true
@@ -688,7 +742,8 @@ return function(
     end
     if not inline and (not session.companion or not session.companion.detected
         or not session.companion.pollTouch) then
-      if not session.bridgeWarned then
+      -- An unavailable phone shows its own error and has no native bridge.
+      if not session.bridgeWarned and THEME:displayMode(mod.options) ~= "phone" then
         session.bridgeWarned = true
         mod.log:warn("host SecondScreen bridge has no companion touch support")
       end
@@ -701,12 +756,43 @@ return function(
     end
 
     local now = love.timer.getTime()
+    -- A stationary detail preview also needs a redraw when streamed
+    -- terrain becomes available. The normal Explorer tick is inactive here.
+    local dex=displayRuntime.pokedex
+    if dex and dex.research then
+      if session.page~="POKEDEX" or (dex.view~="cry" and dex.view~="size" and dex.view~="area" and dex.view~="search") then displayRuntime.closeDexResearch()
+      elseif dex.view=="cry" then
+        local playing=dex.research:playing()
+        if playing~=dex.research.active then dex.research.active,session.dirty=playing,true end
+      elseif dex.view=="size" and dex.research:update(now,THEME.hgss.motionEnabled~=false) then session.dirty=true end
+    end
+    local album=displayRuntime.achievements
+    if album.locationRenderer and album.locationRenderer.land
+        and (session.page~="ACHIEVEMENTS" or album.view~="location") then
+      album.locationRenderer:release()
+      album.locationRenderer,album.locationMap=nil,nil
+    end
+    local preview=displayRuntime.travelPreview
+    local view=preview and preview.overview
+    if not view and (session.page=="ACHIEVEMENTS" and displayRuntime.achievements.view=="location"
+        or session.page=="LOCAL" and displayRuntime.explorer.locationPreview) then
+      local location=session.page=="LOCAL" and displayRuntime.explorer.locationPreview or displayRuntime.achievements
+      view=location.locationRenderer and location.locationRenderer.land or session.localMap
+    end
+    if preview and preview.refreshPeople and preview.refreshPeople(now) then session.dirty=true end
+    if view and view.refreshLand and view.refreshLand(now) then session.dirty=true end
     -- Continuous drawing/dragging runs every rendered frame; game snapshots
     -- retain their 50ms tick. A captured release is polled even after cancel.
     local notesActive = displayRuntime.notesShown()
     local shadeActive = displayRuntime.noticeShadeActive() or displayRuntime.noticeShadeOwnsTouch()
     local phoneMode = THEME:displayMode(mod.options) == "phone"
-    if notesActive or phoneMode or shadeActive then
+    -- Drain active Explorer gestures alongside native stylus panels.
+    -- The regular 50 ms poll batches several frames of map motion on Thor.
+    -- Keep theme, tools and battle snapshots on their normal schedule.
+    local dsTouch=displayRuntime.ds and displayRuntime.ds.four and
+      (displayRuntime.lastDsMenu or displayRuntime.ds.menuDown or displayRuntime.ds.stylus
+        or session.page=="LOCAL" and session.touchDown and session.touchDown.localMap)
+    if notesActive or phoneMode or shadeActive or dsTouch then
       if not inline and not bottomOnHandheld() then
         for _ = 1, 128 do
           local event = session.companion.pollTouch()
@@ -725,18 +811,21 @@ return function(
     -- Installed Stamps prepares in short, throttled slices during normal play.
     -- Menus, battles and loading retain priority over album preparation.
     local stamps = displayRuntime.achievements
+    local cache = session.page == "HOME" and displayRuntime.home.widgetCache
+    local stamp = cache and cache.model.stamps
     if THEME.style == "hgss" and not session.battle and not session.externalLoading
         and displayRuntime.homeCatalog.packages.achievements.installed
-        and (stamps.job or stamps.stale) and hasDisplay() and screenState() == "active" then
+        and (stamps.job or stamps.stale or stamp and stamp.pending) and hasDisplay() and screenState() == "active" then
       displayRuntime.perf:call("stamps_album", displayRuntime.updateAchievements, now)
     end
     if now >= session.nextPoll then
       local pollStarted = displayRuntime.perf:start()
       session.nextPoll = now + 0.05
+      if displayRuntime.observeJohtoMoments then displayRuntime.observeJohtoMoments() end
       refreshTheme()
       displayRuntime.perf:call("battle_snapshot", refreshBattle)
       displayRuntime.syncTouchGuard()
-      if not inline and not phoneMode and not notesActive and not shadeActive then
+      if not inline and not phoneMode and not notesActive and not shadeActive and not dsTouch then
         for _ = 1, 32 do
           local event = session.companion.pollTouch()
           if not event then break end
@@ -857,12 +946,40 @@ return function(
       if session.battle and customBattleLayout() and session.battle.prompt == "advance" then
         screenKey = screenKey .. ":" .. tostring(math.floor(now * 4))
       end
+      -- The Safari layout shares one map id, and the encounter period
+      -- can change while the player stands still on the same tile.
+      local ds = displayRuntime.ds
+      if ds and ds.four and (session.page=="LOCAL" or session.page=="SHINY"
+          or session.page=="ACHIEVEMENTS" or session.page=="HOME" or session.page=="POKEDEX"
+          or session.page=="CALENDAR") then
+        if session.page=="SHINY" then
+          screenKey=screenKey .. ":" .. displayRuntime.shinyEncounterKey()
+        else
+          screenKey = screenKey .. ":" .. ds:encounterPeriod() .. ":" .. tostring(ds:swarmIndex() or "")
+        end
+        if session.page=="POKEDEX" or session.page=="ACHIEVEMENTS" or session.page=="HOME" then
+          screenKey=screenKey .. ":" .. tostring(ds:contestDay() or "")
+        end
+        if session.page=="POKEDEX" then
+          screenKey=screenKey .. ":" .. (ds.dexRevision or 0)
+        end
+        if session.page=="LOCAL" or session.page=="POKEDEX" then
+          screenKey=screenKey .. ":" .. tostring(ds:regionalSound() or "")
+        end
+        if session.page=="LOCAL" or session.page=="POKEDEX" or session.page=="ACHIEVEMENTS"
+            or session.page=="HOME" then
+          screenKey=screenKey .. ":" .. tostring(ds:safariArea() or "") .. ":" .. (ds.safariRevision or 0)
+        end
+        if session.page=="LOCAL" then
+          screenKey=screenKey .. ":" .. ds:visitorMask()
+        end
+      end
       if session.page == "LOCAL" and mod.world and mod.world.current then
         if THEME.style ~= "hgss" then
           local pos = displayRuntime.worldPosition()
           screenKey = screenKey .. ":" .. tostring(pos and pos.facing)
         end
-        screenKey = screenKey .. ":" .. displayRuntime.fruitTrees.stateKey(session.game.save,
+        screenKey = screenKey .. ":" .. displayRuntime.fruitStateKey(
             displayRuntime.explorer.data and displayRuntime.explorer.data.fruits)
       end
       if party and (session.page == "PARTY" or session.page == "HOME") then
@@ -921,6 +1038,7 @@ return function(
     end
     local displayAvailable = hasDisplay()
     if not displayAvailable then
+      if session.displayReady then displayRuntime.cancelDsTouch() end
       displayRuntime.notes:suspend()
       displayRuntime.perf:call("notes_flush", displayRuntime.notes.flush, displayRuntime.notes, true)
       if not inline and displayRuntime.swapped ~= nil then

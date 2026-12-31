@@ -63,4 +63,31 @@ eq(H.plan({ appearances[5] }, "CAVE_1F", "DAY", {}, methods).rows[1].current,
 eq(H.plan({}, "CURRENT", "DAY", {}, {}).count, 0, "no wild habitats")
 eq(H.plan({ { mapId = "CUSTOM_BASEMENT", method = "WALK" } }, "CUSTOM_BASEMENT", "DAY", {}, {}).count,
   1, "custom map IDs require no special-case list")
+local usual = { mapId="A", method="GOOD", swarm=0, during=false }
+local special = { mapId="A", method="GOOD", swarm=0, during=true }
+local function daily(entries, seed) return H.plan(entries, "A", "DAY", {}, {}, seed) end
+eq(daily({special}).rows[1].status, "SWARM ONLY", "locked swarm")
+eq(daily({special}, 0).count, 1, "first swarm is active")
+eq(daily({usual}, 0).rows[1].status, "AFTER SWARM", "displaced species")
+eq(daily({usual}, 1).count, 1, "ordinary slots return")
+eq(#daily({usual,special}, 0).rows, 1, "no duplicate methods")
+eq(daily({usual,special}, 0).rows[1].appearance, special, "show active odds")
+local cup = { { mapId="PARK", method="CONTEST", contestDay=4 },
+  { mapId="PARK", method="CONTEST", contestDay=6 } }
+local function tournament(day) return H.plan(cup, "PARK", "DAY", {}, {}, nil, day) end
+eq(tournament(2).count, 0, "other weekday")
+eq(tournament(4).rows[1].current, true, "Thursday event")
+eq(tournament(4).rows[2].status, "SAT", "other roster labelled")
+eq(tournament(6).rows[1].appearance, cup[2], "Saturday first")
+eq(tournament(nil).count, 0, "closed or already finished")
+cup[1].contestDay=0
+eq(tournament(2).count, 1, "regional roster applies to all events")
+eq(tournament(nil).count, 0, "no regional event today")
+local safari = { { mapId="ZONE", method="WALK", safariArea=0 },
+  { mapId="ZONE", method="WALK", safariArea=7 } }
+local focus = H.plan(safari, "ZONE", "DAY", {}, {}, nil, nil, 7)
+eq(focus.rows[1].appearance.safariArea, 7, "current Safari area first")
+eq(focus.rows[1].current, true, "local Safari habitat")
+eq(focus.rows[2].current, false, "another area on same map is not here")
+eq(focus.rows[2].matches, true, "other Safari area remains available")
 print(checks .. "/" .. checks .. " habitat planning checks passed")

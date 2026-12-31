@@ -61,6 +61,23 @@ function Page.records(native, card, emerald)
   return rows
 end
 
+-- HeartGold splits the debut time and both battle totals across rows.
+-- The score and start date live on the original front, below the Dex.
+function Page.johtoRecords(front, back)
+  local rows = {}
+  local function add(row, value)
+    if row and row[1] and value then rows[#rows + 1] = { label = row[1], value = value } end
+  end
+  add(front[4], front[4][4])
+  add(front[6], front[6][4])
+  add(back[1], back[1][4])
+  add(front[5], back[2][4])
+  add(back[3], back[3][4])
+  add(back[4], back[4][4] .. " " .. back[5][1] .. " / " .. back[5][4] .. " " .. back[6][1])
+  add(back[7], back[7][4])
+  return rows
+end
+
 function Page.hit(x, y, pages)
   if y < 0 or y >= 28 then return end
   if x >= 0 and x < 27 then return "back" end
@@ -72,7 +89,7 @@ end
 
 function Page.key(model)
   local parts = { model.name, model.region, model.idText, model.money, model.time,
-    model.pokedex, model.badgeText, model.kind or "front" }
+    model.pokedex, model.badgeText, model.kind or "front", tostring(model.stars) }
   for index, owned in ipairs(model.badgeOwned) do parts[#parts + 1] = tostring(index) .. tostring(owned) end
   for _, row in ipairs(model.records or {}) do parts[#parts + 1] = row.label .. row.value end
   return table.concat(parts, "\31")

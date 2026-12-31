@@ -23,11 +23,11 @@ return function(
     if displayRuntime.ds then
       local rows = displayRuntime.ds:areaRows(maps, checkpoint)
       for index = 1, 3 do sections[index].rows = rows[index] end
-      if completion then return { sections = sections, pokemon = {} } end
+      if completion then return { sections = sections, pokemon = rows[4] } end
       displayRuntime.visibleAreaSections(sections)
       local screens = checklistPages(sections)
       return { name = areaName(session.mapId), screens = screens, pages = #screens,
-        sections = sections, pokemon = {}, remaining = Area.remaining(sections) }
+        sections = sections, pokemon = rows[4], remaining = Area.remaining(sections) }
     end
     if compat.isGen2() then
       local rows = Area.gen2Rows(data, save, mod.world, maps, checkpoint)
@@ -140,6 +140,19 @@ return function(
     return true
   end
 
+  -- Party and phone changes can happen without a flag event. Don't wait
+  -- for a tap to repaint an open trade, or reuse the pre-change snapshot.
+  function displayRuntime.syncOfferProgress(key)
+    if displayRuntime.lastOfferKey == key then return end
+    displayRuntime.lastOfferKey = key
+    displayRuntime.explorer.data = nil
+    local home = displayRuntime.home
+    local stamp = home.widgetCache and home.widgetCache.model.stamps
+    if stamp then home.widgetCache = nil end
+    if session.page == "LOCAL" or session.page == "AREA" or session.page == "ACHIEVEMENTS"
+        or session.page == "HOME" and stamp then session.dirty = true end
+  end
+
   function displayRuntime.invalidateAchievements(kind)
     local state = displayRuntime.achievements
     -- Only a Dex-only change can reuse evaluated field objectives. Any story,
@@ -157,6 +170,29 @@ return function(
       if state.source ~= source or state.progressKeys ~= keys then
         state.source = source
         state.progressKeys = keys
+        displayRuntime.invalidateAchievements()
+      end
+    end
+    local ds = displayRuntime.ds
+    if ds and ds.four and ds.game.player then
+      if state.safariRevision ~= ds.safariRevision then
+        state.safariRevision = ds.safariRevision
+        for _, group in ipairs(state.groups or {}) do
+          for _, id in ipairs(group.maps) do
+            if id == ds.safariMap then
+              if state.species then state.species[group.maps[1]] = nil end
+              if state.selected == group.id and state.view == "habitat" then
+                state.view, state.habitat = "finds", nil
+              end
+              break
+            end
+          end
+        end
+        displayRuntime.invalidateAchievements()
+      end
+      local national = ds.game.player.nationalDex == true
+      if state.national ~= national then
+        state.national, state.species = national, nil
         displayRuntime.invalidateAchievements()
       end
     end
@@ -215,7 +251,7 @@ return function(
           if groups[1] then break end
         end
         if displayRuntime.ds and groups[1] and not displayRuntime.ds:hasReadings(groups[1].maps) then
-          return { areas = {} }
+          return { areas = {}, pending = groups[1] }
         end
       end
       local build = currentOnly and Progress.build or Progress.begin
@@ -298,11 +334,19 @@ return function(
     local state = displayRuntime.achievements
     local package = displayRuntime.homeCatalog.packages.achievements
     if THEME.style ~= "hgss" or session.battle or not session.game
-        or not session.game.save or not session.mapId or not package.installed
-        or not (state.stale or state.job) then return end
+        or not session.game.save or not session.mapId or not package.installed then return end
     local visible = session.page == "ACHIEVEMENTS"
     if not visible and now < (state.nextWorkAt or 0) then return end
     state.nextWorkAt = now + 0.05
+    local cache = session.page == "HOME" and displayRuntime.home.widgetCache
+    local stamp = cache and cache.model.stamps
+    if stamp and stamp.pending then
+      if stamp.mapId ~= session.mapId or displayRuntime.ds:prepareStampGroup(stamp.pending.maps) then
+        displayRuntime.home.widgetCache, session.dirty = nil, true
+      end
+      return
+    end
+    if not (state.stale or state.job) then return end
     -- Background work spends at most one cooperative 0.5ms slice per 50ms.
     -- Opening the app can finish remaining work with a larger 3ms slice.
     return displayRuntime.achievementData(false, true, visible and 0.003 or 0.0005)
@@ -314,6 +358,9 @@ return function(
     if not area or not assist("habitats") or not assist("encounter_details") then return false end
     local period = compat.timePeriod(session.game.world) or "DAY"
     methods = methods or displayRuntime.habitatMethods()
+    local ds = displayRuntime.ds
+    local swarm = ds and ds.four and ds:swarmIndex() or nil
+    local contestDay = ds and ds.four and ds:contestDay() or nil
     local inArea = {}
     for _, id in ipairs(area.maps or {}) do inArea[id] = true end
     for _, row in ipairs(area.sections[4] and area.sections[4].rows or {}) do
@@ -321,6 +368,8 @@ return function(
         for _, appearance in ipairs(row.appearances or {}) do
           if inArea[appearance.mapId] and displayRuntime.knownMap(appearance.mapId)
               and (not appearance.time or appearance.time == period)
+              and not displayRuntime.Habitats.swarmReason(appearance, swarm)
+              and not displayRuntime.Habitats.contestReason(appearance, contestDay)
               and not methods[appearance.method] then return true end
         end
       end
@@ -330,10 +379,10 @@ return function(
 
   function displayRuntime.currentAchievement()
     local mode = displayRuntime.discoveryMode()
-    local area = displayRuntime.perf:call("stamps_current", displayRuntime.achievementData, true).areas[1]
-    area = area and displayRuntime.presentAchievement(area)
+    local data = displayRuntime.perf:call("stamps_current", displayRuntime.achievementData, true)
+    local area = data.areas[1] and displayRuntime.presentAchievement(data.areas[1])
     local step = area and displayRuntime.Achievements.nextStep(area, mode)
-    return { area = area, mode = mode, step = step,
+    return { area = area, mode = mode, step = step, pending = data.pending, mapId = session.mapId,
       now = step ~= nil and step.target == "gold" and displayRuntime.stampCatchableNow(area) }
   end
 
@@ -431,6 +480,9 @@ return function(
       earned = earned, entries = shown, mode = mode,
       category = state.category, canHabitat = assist("habitats"), canLocate = assist("area_map"), canExplore = area and area.current and assist("guide"),
       canEncounterDetails = assist("encounter_details"),
+      canPickup = state.view=="location" and state.category==2 and displayRuntime.ds and displayRuntime.ds.four
+        and displayRuntime.homeCatalog.packages.explorer.installed
+        and displayRuntime.travelTargets.pickup(state.location)~=nil,
       location = state.location,
       locationPoint = state.locationPoint or state.location,
       entrance = state.locationEntrance,
@@ -469,7 +521,8 @@ return function(
       session.dirty = true
       return
     end
-    if displayRuntime.achievements.stale then return end
+    local action, value = THEME.hgss:achievementsHit(x, y)
+    if state.stale and action ~= "view" then return end
     if state.view == "habitat" then
       local model = displayRuntime.achievementModel().habitat
       if model then
@@ -481,7 +534,6 @@ return function(
       end
       return
     end
-    local action, value = THEME.hgss:achievementsHit(x, y)
     if action == "view" then state.view, state.page, state.selected = value, 1, nil
     elseif action == "area" then
       state.parent, state.parentPage = state.view, state.page
@@ -499,11 +551,16 @@ return function(
     elseif action == "page" then displayRuntime.cycleAchievements(value)
     elseif action == "locate" and assist("area_map") then
       state.location, state.view = value, "location"
-      state.locationEntrance = not displayRuntime.ds and displayRuntime.LocationPreview.entrance(
+      local ds = displayRuntime.ds
+      state.locationEntrance = ds and ds.four and ds:findEntrance(displayRuntime.LocationPreview,
+        value, session.mapId, displayRuntime.knownMap) or not ds and displayRuntime.LocationPreview.entrance(
         compat.isGen2() and session.game.data.gen2Maps or session.game.data.maps, value,
         displayRuntime.gameGeneration(), session.mapId) or nil
       state.locationPoint = state.locationEntrance or value
       displayRuntime.loadAchievementLocation(state.locationPoint)
+    elseif action=="pickup" and state.view=="location" and state.category==2
+        and value==state.location and displayRuntime.achievementModel().canPickup then
+      displayRuntime.travelTargets.startPickup(value)
     elseif action == "location_scope" and state.view == "location" and state.locationEntrance
         and assist("area_map") then
       state.locationPoint = state.locationPoint == state.location and state.locationEntrance or state.location

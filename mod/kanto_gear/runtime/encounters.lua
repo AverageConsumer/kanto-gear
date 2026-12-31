@@ -57,7 +57,9 @@ return function(
 
   local function areaName(id)
     local entry = locationEntry(id)
-    local name = (entry and (entry.name or entry.label)) or id or "KANTO"
+    local name = (entry and (entry.name or entry.label))
+      or displayRuntime.ds and displayRuntime.ds.four and displayRuntime.ds:mapName(id)
+      or id or "KANTO"
     name = tostring(name):gsub("<LF>", " "):gsub("\n", " ")
     return fit(name, 23)
   end
@@ -68,7 +70,8 @@ return function(
     end
     local section = tostring(id or "OTHER AREA"):gsub("^%u%u_", ""):gsub("_", " ")
     local entry = locationEntry(id)
-    local name = entry and tostring(entry.name or entry.label or "") or ""
+    local name = entry and tostring(entry.name or entry.label or "")
+      or displayRuntime.ds and displayRuntime.ds:mapName(id) or ""
     for word in name:upper():gmatch("[%w]+") do
       section = section:gsub("^" .. word .. " ?", "")
     end
@@ -193,9 +196,10 @@ return function(
             { mapId = id, section = displayRuntime.sectionName(id) }) end
         end
       elseif displayRuntime.ds then
-        for _, pool in ipairs(displayRuntime.ds:encounters(id)) do
+        for _, pool in ipairs(displayRuntime.ds:encounters(id, mapIds ~= nil, not completion and id == session.mapId, completion)) do
           addEncounters(rows, bySpecies, pool.slots, pool.method, pool.weights,
-            { time = pool.time, mapId = id, section = displayRuntime.sectionName(id) })
+            { time = pool.time, mapId = id, swarm = pool.swarm, during = pool.during,
+              contestDay = pool.contestDay, safariArea = pool.safariArea, section = pool.section or displayRuntime.sectionName(id) })
         end
       -- Game path [Gen 2]: time periods, swarms, Bug Contest, Headbutt, Rock Smash and roaming encounters require separate native pools.
       elseif gen2 then
@@ -339,6 +343,7 @@ return function(
     end
     local ownedDex = compat.caughtDex(session.game.save)
     local areaCaught, currentTime = 0, compat.timePeriod(session.game.world) or "DAY"
+    local hg = displayRuntime.ds and displayRuntime.ds.four
     for order, row in ipairs(rows) do
       local def = data.pokemon[row.species] or {}
       row.name, row.caught = def.name or row.species, ownedDex[row.species] == true
@@ -396,7 +401,7 @@ return function(
     end)
     return { name = areaName(session.mapId), rows = rows, caught = areaCaught,
       complete = #rows > 0 and areaCaught == #rows,
-      pages = math.max(1, math.ceil(#rows / 3)), timed = compat.isGen2(),
+      pages = math.max(1, math.ceil(#rows / 3)), timed = hg or compat.isGen2(),
       time = currentTime, section = displayRuntime.sectionName(session.mapId) }
   end
 

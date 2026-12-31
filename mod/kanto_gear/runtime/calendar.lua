@@ -292,14 +292,16 @@ return function(
       return { unsupported = true, now = {}, today = {}, days = {} }
     end
     local now = love.timer.getTime()
-    if modelCache and modelCache.save == session.game.save and now - modelCache.at < 0.5
+    local ds = displayRuntime.ds
+    local swarm = ds and ds.four and ds:swarmIndex() or nil
+    if modelCache and modelCache.swarm == swarm and modelCache.save == session.game.save and now - modelCache.at < 0.5
         and modelCache.signature == session.discoveryPolicy.signature then return modelCache.model end
     local model
     if displayRuntime.gen3 then
       model = displayRuntime.gen3Calendar.build()
     elseif displayRuntime.ds then
       model = displayRuntime.ds:calendar({ schedule = assist("event_calendar"), gifts = assist("gifts"),
-        species = assist("unknown_species") }, displayRuntime.knownMap, Calendar.DAYS)
+        species = assist("unknown_species"), berries = assist("berries") }, displayRuntime.knownMap, Calendar.DAYS)
     else
       local env = gen2Env()
       model = Calendar.build(env)
@@ -311,7 +313,7 @@ return function(
       for day = 0, 6 do for _, row in ipairs(model.days[day]) do name(row) end end
     end
     model.dayNames, model.shortNames = Calendar.DAYS, Calendar.SHORT
-    modelCache = { save = session.game.save, at = now, model = model,
+    modelCache = { save = session.game.save, at = now, model = model, swarm = swarm,
       signature = session.discoveryPolicy.signature }
     return model
   end
@@ -329,12 +331,16 @@ return function(
         end
       end
       if not model.entry then state.view, state.selected, model.view = nil, nil, nil
-      else title = model.entry.title or title end
+      else
+        title = model.entry.title or title
+        model.detailPage = state.detailPage or 1
+      end
     end
     header(title, true, false)
     render.G.push(); render.G.scale(1 / THEME.hgssScale, 1 / THEME.hgssScale)
     THEME.hgss:calendar(model)
     state.page = model.page or 1
+    state.detailPage = model.detailPage or 1
     render.G.pop()
   end
 
@@ -351,7 +357,10 @@ return function(
       local model = displayRuntime.calendarModel()
       state.day, state.page = value ~= model.weekday and value or nil, 1
       state.view = nil
+    elseif action == "detailPage" then
+      state.detailPage = math.max(1,(state.detailPage or 1)+value)
     elseif action == "entry" then
+      state.detailPage = 1
       state.parent, state.view, state.selected = state.view, "detail", value
     elseif action == "page" then
       state.page = math.max(1, (state.page or 1) + value)

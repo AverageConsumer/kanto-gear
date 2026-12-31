@@ -71,7 +71,7 @@ local function expBar(x, y, w, ratio, selected)
       selected and render.MID or render.PAPER)
 end
 
-local function button(x, y, w, h, label, selected)
+local function button(x, y, w, h, label, selected, detail)
   selected = selected and THEME.nativeFocus ~= false
   if THEME.style == "hgss" then
     THEME.hgss:button(x, y, w, h, label, selected, 1, 4 / 3)
@@ -89,7 +89,10 @@ local function button(x, y, w, h, label, selected)
   local shown = fit(label, math.floor((w - 8) / 6))
   text(shown, x + math.max(4,
        math.floor((w - #glyphList(shown) * 6) / 2)),
-       y + math.floor((h - 7) / 2), c)
+       y + math.floor((h - 7) / 2) - (type(detail) == "string" and 5 or 0), c)
+  if type(detail) == "string" then
+    text(detail, x + math.floor((w - #glyphList(detail) * 6) / 2), y + math.floor((h - 7) / 2) + 5, c)
+  end
 end
 
 local function inside(x, y, left, top, width, height)

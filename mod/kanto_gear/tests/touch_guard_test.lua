@@ -145,6 +145,35 @@ T.eq(#keys,0,"buttons stay protected while a longer panel animation is running")
 now=6.7;touch("tap,80,124")
 T.eq(raw.menuIndex,4,"Run works once the animation and quiet interval finish")
 step();clear();runtime.animation=nil
+-- Simulate HeartGold's resolved command on the shared touch dispatcher.
+-- Leaving the row and returning must still cancel the original tap.
+do
+  local original=display.dsCommandAt
+  local actor={}
+  display.dsCommandAt=function(x) return "menu",x<82 and 4 or 3,actor end
+  local function press()
+    now=now+.05
+    touch("down,80,124")
+    local down=assert(upvalue(touch,"session").touchDown)
+    down.dsCommand,down.dsMove,down.dsUser=display.dsCommandAt(80)
+  end
+  for _,point in ipairs({"82,124","80,110"}) do
+    press()
+    touch("move,"..point)
+    touch("move,80,124")
+    touch("up,80,124")
+    T.eq(#keys,0,"return swipe cannot issue a command")
+  end
+  press()
+  touch("up,80,115")
+  T.eq(#keys,0,"large drift without a move event cannot issue a command")
+  press()
+  touch("moved,81,124")
+  touch("up,81,124")
+  T.eq(#keys,1,"small drift within one command is accepted")
+  display.dsCommandAt=original
+  step();clear()
+end
 -- Held text acceleration must be released when buttons replace the text.
 stack.states = { world, { isTextBox = true } }
 api.battle.snapshot = function() return nil end
@@ -174,5 +203,91 @@ clear(); now=9
 stack.states = { world, { isTextBox=true, done=true, choice=function() end } }
 sync(); now=10; touch("tap,80,90"); step()
 T.eq(#keys,0,"completed field text awaiting a choice does not send blind A")
+stack.states = { world }
+local session = upvalue(display.syncTouchGuard, "session")
+session.page, session.battle, session.toolsKey = "TOOLS", nil, "fish:OLD_ROD|bicycle"
+session.tools = {page=1}
+sync()
+local epoch = display.touchGuard.epoch
+session.tools = {page=1}
+sync()
+T.eq(display.touchGuard.epoch,epoch,"a fresh snapshot of the same tools keeps a held tap")
+session.toolsKey = "bicycle"
+sync()
+T.check(not display.touchGuard:allow(now+1,epoch),"a rod release cannot mount the bike after turning")
+epoch = display.touchGuard.epoch
+session.tools.page = 2
+sync()
+T.check(not display.touchGuard:allow(now+1,epoch),"a page change invalidates the previous tool gesture")
+-- Explorer controls and the active trip share one gesture owner. Crossing
+-- another row and returning must not commit a new travel preference.
+do
+  local pointer=upvalue(touch,"journeyPointer")
+  local state=upvalue(pointer,"screenState")
+  upvalue(pointer,"screenState",function() return "active" end,true)
+  session.page,session.battle,session.touchDown="LOCAL",nil,nil
+  display.explorer.mapFull=true
+  display.explorer.renderModel={placeY=29,optionsRight=73}
+  local opts={explorer=true,open=true,menu=1,controls={{choices={1,2,3}}}}
+  display.walk.options=opts
+  local guard={allow=function() return true end}
+  local chosen=0
+  display.chooseJourney=function(t,column,index)
+    T.check(t==opts and column==1 and index==2,"select only the intended mode")
+    chosen=chosen+1
+  end
+  for _,trip in ipairs({false,true}) do
+    opts.explorer=not trip
+    display.walk.trip=trip and opts or nil
+    for _,point in ipairs({{50,153},{84,123},{}}) do
+      T.check(pointer("down",50,123,guard),"mode row owns the press")
+      pointer("move",point[1],point[2],guard)
+      pointer("move",50,123,guard)
+      pointer("up",50,123,guard)
+      T.eq(chosen,trip and 1 or 0,"a swipe cannot change mode")
+    end
+    pointer("down",50,123,guard)
+    pointer("up",52,125,guard)
+    T.eq(chosen,trip and 2 or 1,"small drift still selects a mode")
+  end
+  upvalue(pointer,"screenState",state,true)
+end
+-- A new press after a Game4 warp may use the quiet time already spent
+-- walking. The same exception must never apply to a modal or an old map.
+do
+  local resume=upvalue(touch,"resumeFieldPress")
+  local state=upvalue(resume,"screenState")
+  upvalue(resume,"screenState",function() return "active" end,true)
+  local model={mapFull=true,overview={mapId="UPSTAIRS"}}
+  display.explorer.renderModel=model
+  display.ds={four=true}
+  display.sourceGame=game
+  session.mapId,session.localMap,session.touchDown="UPSTAIRS",model.overview,nil
+  runtime.animation=nil
+  local blocked,hit,read,player=false,nil,nil,false
+  api.world.isBusy=function() return blocked end
+  H.explorerHit=function() return hit end
+  display.readTile=function() return read end
+  display.beginMapDrag=function(down) down.localMap={onPlayer=player} end
+  local arrival={from="GROUND",to="UPSTAIRS",game=game,at=1,untilTime=3.25}
+  local function accepted(msg,expected)
+    local guard={quiet=.25,readyAt=3.25,epoch=42}
+    resume(arrival,guard,130,70,3.05)
+    T.eq(guard.readyAt<=3.05,expected,msg)
+    T.eq(guard.epoch,42,"previous gesture epochs stay invalid")
+  end
+  accepted("fresh terrain tap after a walk",true)
+  blocked=true;accepted("host still busy",false);blocked=false
+  hit="label";accepted("travel controls retain the guard",false);hit=nil
+  read={};accepted("a field sign is not terrain",false);read=nil
+  player=true;accepted("do not start a player gesture",false);player=false
+  arrival.at=3;accepted("ignore a rapid burst",false);arrival.at=1
+  arrival.untilTime=3.01;accepted("expired arrival",false);arrival.untilTime=3.25
+  session.localMap={mapId="UPSTAIRS"};accepted("stale painted layout",false);session.localMap=model.overview
+  session.touchDown={};accepted("held touch",false);session.touchDown=nil
+  runtime.animation={};accepted("animation owns input",false);runtime.animation=nil
+  display.ds.four=false;accepted("no exception on other hosts",false)
+  upvalue(resume,"screenState",state,true)
+end
 T.eq(#run.errors,0,"guard produces no runtime errors")
 T.finish("Touch transition guard Gen "..generation)

@@ -433,6 +433,20 @@ tap(5, 5)
 T.eq(page(), "HOME", "the app header back button returns Home")
 T.eq(home.activeApp, nil, "returning Home clears app ownership")
 
+do
+  local session = upvalue(inputHook, "session")
+  local installed = display.homeCatalog.packages.steps.installed
+  if not installed then display.setPackageInstalled("steps", true) end
+  T.check(display.openHomeApp("steps"), "step counter opens")
+  session.steps = 4321
+  tap(80, 114, { x = 80, y = 104 })
+  T.eq(session.steps, 4321, "sliding onto Reset preserves the counter")
+  tap(80, 114, { x = 80, y = 112 })
+  T.eq(session.steps, 0, "deliberate Reset clears the counter")
+  tap(5, 5)
+  if not installed then display.setPackageInstalled("steps", false) end
+end
+
 T.check(display.openHomeApp("map"), "Map opens from Home")
 T.eq(page(), "MAP", "Map app reuses the existing region map")
 tap(5, 5)
@@ -650,8 +664,8 @@ do
 end
 local oldRodSurface = catalog.surfaces.tool_widget_old_rod
 display.refreshToolSurfaces({})
-T.check(oldRodSurface.hidden,
-  "locked field gear stays out of the Home widget library")
+T.check(oldRodSurface.hidden and not oldRodSurface.ready and oldRodSurface.action == nil,
+  "locked field gear stays out of the library and existing shortcuts look inactive")
 game.save.inventory.OLD_ROD = 1
 local fishAction = { id = "fish", label = "FISH",
   rods = { { id = "OLD_ROD", label = "OLD ROD" } } }
@@ -690,6 +704,23 @@ T.eq(page(), "TOOLS",
   "a field widget that is not usable here opens its Field Kit")
 tap(5, 5)
 T.eq(page(), "HOME", "Field Kit back returns Home")
+do
+  local session = upvalue(inputHook, "session")
+  usedTool = nil
+  display.activateTool({ id = "teleport" })
+  tap(108, 91)
+  T.check(not session.pendingAction and not usedTool, "No closes the widget prompt without using Teleport")
+  display.activateTool({ id = "teleport" })
+  tap(51, 91)
+  T.eq(usedTool and usedTool.id, "teleport", "Yes reaches the prompt above Home")
+  local heal = { id = "milk_drink", sources = { { slot = 1, targets = { { slot = 2 } } } } }
+  display.activateTool(heal)
+  tap(5, 5)
+  T.check(not session.fieldChoice and page() == "HOME", "widget target picker can be cancelled")
+  display.activateTool(heal)
+  tap(35, 37)
+  T.eq(usedTool and usedTool.id, "milk_drink", "widget target tap reaches the visible party card")
+end
 do
   local inventory, party, badges = game.save.inventory, game.save.party, game.save.player.badges
   local availableTool = display.availableTool
@@ -808,6 +839,27 @@ T.check(home.editing, "Home editor is visible while the finger remains down")
 touchEvent(("tap,%d,%d"):format(downX, downY))
 T.eq(page(), "HOME", "the held touch cannot also open Map")
 touchEvent(("up,%d,%d"):format(downX, downY))
+do
+  local function holdAndDrop(action, targetY)
+    -- The plus slot changes the spacing when edit mode opens.
+    local tiles = display.homePageElements()
+    local x, y, w, h = theme.hgss:homeRect(tiles[1])
+    fakeTime = fakeTime + 1
+    touchEvent(("down,%d,%d"):format(math.floor((x+w/2)/scale), math.floor((y+h/2)/scale)))
+    fakeTime = fakeTime + display.Home.holdSeconds + 0.01
+    T.check(display.updateHomeLongPress(fakeTime), "hold captures a tile in edit mode")
+    touchEvent(("move,80,%d"):format(targetY))
+    touchEvent(("%s,80,%d"):format(action, targetY))
+  end
+  holdAndDrop("cancel", 105)
+  T.eq(home.layout.tiles[1].row, 1, "cancel keeps the original row")
+  holdAndDrop("up", 5)
+  T.eq(home.layout.tiles[1].row, 1, "dropping over the header does not change the layout")
+  holdAndDrop("up", 105)
+  T.eq(home.layout.tiles[1].row, 2, "a held tile moves to the visible plus slot")
+  T.eq(home.page, 1, "a drop cannot page through Home")
+  home.layout.tiles[1].row = 1
+end
 home.editing = false
 fakeTime = fakeTime + 1
 touchEvent(("down,%d,%d"):format(downX, downY))

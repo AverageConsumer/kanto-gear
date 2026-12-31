@@ -17,6 +17,21 @@ for _, entry in ipairs(M.CATALOG) do
   check(entry.title and entry.line and entry.glyph and entry.tone, "complete catalog entry: " .. entry.id)
 end
 check(M.available("first_shiny", true) and not M.available("first_shiny", false), "shiny moments need a shiny engine")
+check(M.available("safari_catch",true,M.family(4,"heartgold")) and not M.available("safari_catch",true,"johto"),
+  "HGSS has the Safari Zone while the older Johto games do not")
+check(M.available("red_gyarados",true,M.family(4,"heartgold")), "HGSS retains Johto stories")
+check(M.available("hollow_shell",true,"hgss") and not M.available("hollow_shell",true,"johto"), "Nincada in HGSS")
+check(M.legendary("GIRATINA") and not M.legendary("GARCHOMP"), "Sinnoh legendary catches")
+local forms={26,27}
+for i=0,24 do forms[#forms+1]=i end
+check(not M.alphabet(forms), "punctuation is not a letter")
+forms[#forms+1]=25
+check(M.alphabet(forms), "all letters in any order")
+local tree=M.newFight({kind="wild",species="SUDOWOODO"})
+tree.scripted=false
+check(#M.fightEnd(M.normalize(nil),tree,"caught")==0, "ordinary Sudowoodo is not the blocking tree")
+tree.scripted=true
+check(M.fightEnd(M.normalize(nil),tree,"caught")[1].id=="odd_tree", "the scripted tree counts")
 check(M.available("last_hp", false), "battle moments exist in every generation")
 check(M.legendary("HO-OH") and M.legendary("Mewtwo") and not M.legendary("PIDGEY"), "legendary names normalize")
 
@@ -81,6 +96,10 @@ M.fightThrow(f)
 M.fightSnapshot(f, { items = {} })
 check(ids(M.caught(f, { species = "SUICUNE", name = "SUICUNE", ballsLeft = f.balls })) == "last_ball,legend_first_ball",
   "the last ball, and a legend with the first ball")
+f.safari=true
+check(ids(M.caught(f,{species="RATTATA",ballsLeft=0}))=="safari_catch","Safari Balls are separate")
+f.safari,f.contest=nil,true
+check(#M.caught(f,{species="SCYTHER",ballsLeft=0})==0,"Sport Balls are separate")
 f = M.newFight({ kind = "wild" })
 for _ = 1, 10 do M.fightThrow(f) end
 check(ids(M.caught(f, { species = "ABRA", ballsLeft = 4 })) == "stubborn", "ten balls for one catch")

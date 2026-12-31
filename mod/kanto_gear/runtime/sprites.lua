@@ -346,6 +346,9 @@ return function(
     if not mon then return false end
     mon = mon.source or mon
     if mon.isEgg == true or mon.egg == true then return true end
+    -- Frontier slots refer to the current loan team. A field egg can
+    -- occupy the same slot as a perfectly ordinary rental or trade.
+    if displayRuntime.ds and mon.isEgg == false then return false end
     if displayRuntime.gen3 and displayRuntime.gen3.Pokemon.isEgg(mon) then return true end
     local live = mon.slot and session.game and session.game.save and session.game.save.party
       and session.game.save.party[mon.slot]

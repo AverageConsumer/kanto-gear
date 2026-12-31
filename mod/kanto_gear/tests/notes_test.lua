@@ -13,6 +13,40 @@ local function state()
    area=function()return area,area:gsub("_"," ") end,translate=function(s)return s end,leave=function()end})
 end
 local game={save={version="red",meta={playthroughId="one"}}}
+do
+  local pad=state()
+  pad:action("new");pad:action("finish");pad:action("view","draw")
+  local function line(y)
+    pad:pointer("down",35,y);pad:pointer("move",120,y);pad:pointer("up",197,y)
+  end
+  line(81);pad:action("width");line(119)
+  pad:pointer("down",109,166);pad:pointer("up",109,166)
+  local n=pad:note()
+  local first,second,dot=unpack(n.strokes)
+  pad:action("pen","eraser")
+  pad:pointer("down",109,49);pad:pointer("up",109,152)
+  check(#n.strokes==3,"no imaginary eraser path on a down/up-only host")
+  pad:pointer("down",109,49);pad:pointer("move",109,98);pad:pointer("up",109,152)
+  check(#n.strokes==1 and n.strokes[1]==dot and n.pointCount==1,"sparse eraser crosses two strokes and stops short of the dot")
+  pad:action("undo")
+  check(n.strokes[1]==first and n.strokes[2]==second and n.strokes[3]==dot and n.pointCount==7,"one undo restores stroke order and points")
+  pad:pointer("down",178,157);pad:pointer("moved",47,157);pad:pointer("up",35,157)
+  check(#n.strokes==2 and n.strokes[2]==second,"sweep reaches a dot at the edge of the eraser")
+  pad:pointer("down",190,109);pad:pointer("move",80,109);pad:pointer("up",30,109)
+  check(#n.strokes==2,"parallel near miss preserves ink")
+  pad:pointer("down",200,110);pad:pointer("move",75,110);pad:pointer("cancel")
+  check(#n.strokes==1 and n.strokes[1]==first,"parallel pass within the radius erases thick ink")
+  pad:action("undo")
+  check(n.strokes[2]==second,"cancelled erase remains undoable")
+  pad:action("delete")
+  pad:action("new");pad:action("finish");pad:action("view","draw")
+  pad:action("pen","pen");line(62)
+  pad:action("pen","eraser");pad:pointer("down",80,62);pad:pointer("up",80,62)
+  local other=pad:note()
+  pad:action("back");pad:action("back");pad:action("restore");pad:action("undo")
+  check(pad:note()==n and #n.strokes==3 and n.strokes[3]==dot,"restored note retains its own erase history")
+  check(#other.strokes==0 and other.pointCount==0,"undo leaves the intervening note untouched")
+end
 local a=state();a:bind(game,storage);a:action("new");a:type("Remember äöü");a:action("finish")
 check(a:note().title=="Remember äöü","Unicode title")
 a:action("edit","text");a:type("Return with Cut.");a:action("finish")
@@ -80,3 +114,17 @@ check(#old.records[1].strokes==strokes+1,"retry writes to the original playthrou
 local unavailable=state();unavailable:bind(game,nil);unavailable:action("new")
 check(unavailable.readFailed and #unavailable.records==0,"unavailable storage does not accept unsavable notes")
 print(count.." Notes checks passed")
+
+do
+  local original={version="heartgold",meta={playthroughId="route34"}}
+  local hg={save=function() error("must not save the game") end,adopted={player=original}}
+  local notes=state()
+  notes:bind(hg,{read=function() return nil,"not_found" end,write=function(_,bound)
+    assert(bound.save==original)
+    return true
+  end})
+  notes:action("new");notes:type("Day Care");notes:action("finish")
+  hg.adopted.player={}
+  notes:flush(true)
+  assert(not notes.saveAt and not notes.error)
+end

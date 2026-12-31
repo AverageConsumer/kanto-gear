@@ -27,6 +27,7 @@ for _, identity in ipairs({
   {name="RED", version="firered", generation=3},
   {name="LEAF", version="leafgreen", generation=3},
   {name="MAY", version="emerald", generation=3},
+  {name="LYRA", version="heartgold", generation=4},
 }) do
   Client.reset(); Connect.reset()
   local relay = Relay.new()
@@ -112,6 +113,28 @@ recovery:pump(); Client.update(0); model:refresh()
 check(model.state=="online" and model.error==nil,"host recovery clears a previous app error")
 model:close()
 Connect.disconnect()
+do
+  local m=Pss.new({})
+  local called=0
+  function m:action() called=called+1 end
+  local function paint(action,value)
+    m.hits={{x=5,y=6,w=12,h=14,action=action,value=value}}
+  end
+  for _,case in ipairs({{"player","a","b"},{"accept",1,2},{"decline",1,2},
+      {"ready",false,true},{"battle","a","b"},{"trade","a","b"},{"page",1,-1}}) do
+    paint(case[1],case[2])
+    local down={}
+    down.pssAction,down.pssValue=m:target(7,9)
+    paint(case[1],case[3])
+    check(not m:hit(7,9,down),"replaced target ignored")
+    paint("disconnect",nil)
+    check(not m:hit(7,9,down),"changed action ignored")
+    paint(case[1],case[2])
+    check(m:hit(7,9,down),"same target survives redraw")
+  end
+  check(not m:hit(7,9,{}) and called==7,"blank press cannot activate a new button")
+  check(m:hit(7,9) and called==8,"single-event tap still works")
+end
 local probes=0
 local missing=Pss.new({resolve=function() probes=probes+1; error("older host") end,identity=function() return {} end})
 missing:open(); missing:action("connect")

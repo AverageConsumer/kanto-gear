@@ -75,6 +75,39 @@ return function(H, ui, K)
   ---------------------------------------------------------------------------
   -- Profile
   ---------------------------------------------------------------------------
+  local function formKey(self,x,y,w,h,label)
+    local pressed=self:beginPress(x,y,w,h,true)
+    self:v4Key(x,y,w,h)
+    self:partyInfoCentered(self:fitPartyInfo(label,w-8),x+4,y,w-8,h-2,self.colors.ink)
+    self:endPress(pressed)
+  end
+
+  function H:pokedexForms(model)
+    local colors,n=self.colors,#model.looks
+    for col=1,2 do
+      local x=col==1 and 7 or 122
+      local i=col==1 and model.left or model.right
+      local pressed=self:beginPress(x,30,111,120,true)
+      self:v4Window(x,30,111,120)
+      self:partyInfoCentered(self:fitPartyInfo(model.looks[i].label,103),x+4,33,103,14,colors.ink)
+      self:v4Seat(x+15,48,80)
+      model.drawLook(i,model.flip[col],x+15,48)
+      ART({"..#....",".#####.","..#...#","......#","#......",".#...#.","..####.",".....#."},
+        x+95,133,{["#"]=colors.green})
+      self:partyInfoCentered(i.."/"..n,x+10,131,91,14,colors.green)
+      self:endPress(pressed)
+      if model.canCycle then
+        if model.comparing then
+          pagerKey(self,x,151,54,28,true,true,true)
+          pagerKey(self,x+57,151,54,28,false,true,true)
+        else pagerKey(self,x,151,111,28,col==1,true,true) end
+      end
+    end
+    if not model.canCycle then self:partyInfoCentered(model.pokemon.name,7,151,226,28,colors.ink) end
+    formKey(self,7,183,n>1 and 111 or 226,27,translate("BACK"))
+    if n>1 then formKey(self,122,183,111,27,model.action) end
+  end
+
   function H:pokedexProfile(model)
     local colors = self.colors
     local mon = model.pokemon or {}
@@ -94,7 +127,11 @@ return function(H, ui, K)
     ART({ ".###.", "#...#", "#####", "#####", "#####" }, 152, 73, { ["#"] = colors.green })
     self:partyInfo(self:fitPartyInfo(mon.weight or translate("WEIGHT --"), 64), 160, 70, colors.ink)
     local status = mon.caught and "CAUGHT" or "NOT CAUGHT"
-    self:v4Pill(status, 78, 86, mon.caught and colors.hp or hex("d05040"))
+    if model.lookLabel then
+      if model.voice then formKey(self,77,82,43,21,translate("CRY")) end
+      if model.measure then formKey(self,122,82,48,21,translate("SIZE")) end
+      formKey(self,172,82,55,21,model.lookLabel)
+    else self:v4Pill(status, 78, 86, mon.caught and colors.hp or hex("d05040")) end
     -- description
     self:v4MessageWindow(7, 108, 226, 44)
     local lines = mon.description or { translate("NO DETAILS AVAILABLE") }
@@ -217,25 +254,37 @@ return function(H, ui, K)
       pager(self, model.page or 1, model.pages or 1, model.canUse)
       return
     end
-    -- from → to with an animated arrow
-    self:v4Seat(28, 88, 44)
-    if model.drawPokemon then model.drawPokemon(mon, 32, 92, 36, false) end
-    self:v4Seat(168, 88, 44)
-    if row.revealed ~= false and model.drawPokemon then model.drawPokemon(row, 172, 92, 36, false)
-    else self:partyInfoCentered("?", 168, 88, 44, 44, colors.mutedInk) end
+    -- The Shedinja branch can wrap to six lines. Reserve room above
+    -- the pager without dropping the last condition.
+    local lines = row.lines or row.conditions or {}
+    local dense = #lines > 3
+    local size, y = dense and 32 or 44, dense and 80 or 88
+    local mid = y + size / 2
+    local function portrait(entry, cx)
+      local x = cx - size / 2
+      self:v4Seat(x, y, size)
+      if entry.revealed ~= false and model.drawPokemon then
+        model.drawPokemon(entry, x + 4, y + 4, size - 8, false)
+      else
+        self:partyInfoCentered("?", x, y, size, size, colors.mutedInk)
+      end
+    end
+    portrait(mon, 50)
+    portrait(row, 190)
     local t = self:clock()
     local shift = self.motionEnabled == false and 0 or floor(t / 0.15) % 6
     for k = 0, 5 do
       local on = (k + 6 - shift) % 6 < 2
-      R(82 + k * 13, 108, 9, 4, on and hex("d05878") or colors.bandLight)
+      R(82 + k * 13, mid - 2, 9, 4, on and hex("d05878") or colors.bandLight)
     end
-    ART({ "#..", "##.", "###", "##.", "#.." }, 160, 107, { ["#"] = hex("d05878") })
+    ART({ "#..", "##.", "###", "##.", "#.." }, 160, mid - 3, { ["#"] = hex("d05878") })
     self:wantAmbient(0.3, 0.15)
-    self:partyInfo(self:fitPartyInfo(mon.name or "", 60), 20, 135, colors.mutedInk, 60, "center")
-    self:partyInfo(self:fitPartyInfo(row.name or "???", 70), 155, 135, colors.ink, 70, "center")
-    R(15, 150, 210, 1, colors.band)
-    local lines = row.lines or row.conditions or {}
-    local top = 156 + floor((36 - #lines * 10) / 2)
+    local labelY = y + size + 3
+    self:partyInfo(self:fitPartyInfo(mon.name or "", 60), 20, labelY, colors.mutedInk, 60, "center")
+    self:partyInfo(self:fitPartyInfo(row.name or "???", 70), 155, labelY, colors.ink, 70, "center")
+    local divider = dense and 127 or 150
+    R(15, divider, 210, 1, colors.band)
+    local top = (dense and 161 or 174) - #lines * 5
     for index, line in ipairs(lines) do
       self:partyInfoCentered(self:fitPartyInfo(line, 206), 17, top + (index - 1) * 10, 206, 10,
         row.blocked and (self.dark and colors.redLight or colors.red) or colors.green)
@@ -254,6 +303,7 @@ return function(H, ui, K)
     if model.drawPokemon then model.drawPokemon(mon, 12, 37, 31, false) end
     self:partyName(self:fitPartyInfo(mon.name or translate("POKEMON"), 100), 49, 37, colors.ink, 100)
     self:typeBadges(mon, 49, 55, false)
+    if model.hasArea then formKey(self,159,50,67,19,translate("MAP")) end
     local s = self:fitPartyInfo(model.summary or "", 80)
     self:partyInfo(s, 226 - self:partyInfoWidth(s), 38, colors.ink)
     self:partyInfo(self:fitPartyType(model.matchText or "", 212), 14, 70, colors.green, 212, "center")
@@ -281,7 +331,7 @@ return function(H, ui, K)
       end
     end
     if #(model.rows or {}) == 0 then
-      self:partyInfo(translate("NO WILD ENCOUNTERS"), 14, 124, colors.mutedInk, 212, "center")
+      self:partyInfo(translate(model.visitedOnly and "NO MATCHING AREA KNOWN" or "NO WILD ENCOUNTERS"), 14, 124, colors.mutedInk, 212, "center")
     end
     pager(self, model.page or 1, model.pages or 1, model.canUse)
   end
@@ -324,8 +374,8 @@ return function(H, ui, K)
       local enabled = model.canUse ~= false and not action.inert
       local pressed = self:beginPress(x, y, w, h, enabled)
       self:v4Key(x, y, w, h, not enabled and { cap = colors.bandLight, lip = colors.band, hi = colors.bandLight } or nil)
-      local label = self:fitPartyInfo(translate(action.label), w - 22)
       local glyph, tint = actionGlyph(action.label)
+      local label = self:fitPartyInfo(translate(action.label), w - (glyph and 22 or 10))
       if glyph and h >= 30 then
         -- tall keys: glyph above the label
         local G = ui.graphics
@@ -433,6 +483,16 @@ return function(H, ui, K)
 
   function H:pokedexArea(model)
     local colors = self.colors
+    if model.dsArea then
+      self:v4Window(29,25,182,135)
+      local G=ui.graphics
+      G.setColor(1,1,1,1)
+      G.draw(model.dsArea,32,27,0,176/256,176/256)
+      pagerKey(self,7,161,42,22,true,model.previous,true)
+      pagerKey(self,191,161,42,22,false,model.following,true)
+      self:partyInfo(self:fitPartyInfo(model.caption,136),52,166,colors.ink,136,"center")
+      return self:pokedexActions(model)
+    end
     hero(self, model, hex("48a858"), translate(model.region or "AREA"), translate("AREA"))
     local area = model.area
     local known = area and area.available and not area.unknown
@@ -463,7 +523,7 @@ return function(H, ui, K)
   local LCD_BG, LCD_INK, LCD_MID = hex("b4cc98"), hex("2c3c24"), hex("8aa474")
   function H:pokedexCry(model)
     local G = ui.graphics
-    hero(self, model, hex("4888e0"), translate("CRY"), translate(model.playing and "PLAYING" or "READY"))
+    hero(self, model, hex("4888e0"), translate("CRY"), translate(model.failed and "NOT AVAILABLE" or model.playing and "PLAYING" or "READY"))
     local tall = model.compactActions and 29 or 0
     screenWell(self, 7, 76, 226, 75 + tall, LCD_BG)
     local x0, y0, w0, h0 = 36, 82, 190, 62 + tall
@@ -522,6 +582,13 @@ return function(H, ui, K)
 
   -- Size: a measuring wall with a ruler, floor line and the caption plate.
   function H:pokedexSize(model)
+    if model.dsSize then
+      self:v4Window(16,28,208,156)
+      local G=ui.graphics
+      G.setColor(1,1,1,1)
+      G.draw(model.dsSize,20,31,0,200/256,200/256)
+      return self:pokedexActions(model)
+    end
     local colors = self.colors
     local mon = model.pokemon or {}
     hero(self, model, hex("e8a030"), translate("SIZE"), mon.height or "--")
@@ -581,7 +648,7 @@ return function(H, ui, K)
     end
   end
 
-  local destinationLabels={person="GO TALK",item="GO PICK UP",sign="READ SIGN",cell="PLAN TRIP"}
+  local destinationLabels={person="GO TALK",item="GO PICK UP",sign="READ SIGN",inspect="CHECK",cell="PLAN TRIP"}
   local function travelButton(self,x,w,label,enabled,primary)
     local pressed=self:beginPress(x,182,w,28,enabled)
     if enabled then
@@ -604,32 +671,60 @@ return function(H, ui, K)
     {field="textSpeed",row=2,index=2,x=86,y=122,w=68},
     {field="textSpeed",row=2,index=3,x=160,y=122,w=68},
   }
+  local hgKeys={
+    {field="mode",row=1,index=1,x=12,y=47,w=68},
+    {field="mode",row=1,index=2,x=86,y=47,w=68},
+    {field="mode",row=1,index=3,x=160,y=47,w=68},
+    {field="mode",row=1,index=4,x=12,y=73,w=105},
+    {field="mode",row=1,index=5,x=123,y=73,w=105},
+    departureKeys[5],departureKeys[6],departureKeys[7],
+  }
+  local function keysFor(view)
+    return view and view.departure and view.departure.ds and view.controls[3] and hgKeys or departureKeys
+  end
   function H:departureHit(x,y,view)
     if y>=182 and y<210 then
       if x>=6 and x<72 then return "back" end
       if x>=78 and x<234 then return "start" end
     end
+    if view and view.departure and view.departure.ds and not view.controls[3] then
+      for i=1,2 do
+        local b=departureKeys[i]
+        if x>=b.x and x<b.x+b.w and y>=b.y and y<b.y+22 then return b end
+      end
+      return
+    end
+    if view and view.allowRail~=nil and not view.menu and y>=29 and y<47 and x>=6 and x<234 then return "rail" end
     if y>=153 and y<176 and x>=6 and x<234 then return "encounters" end
     if view and view.menu==3 then
       local index=self:encounterHit(view,x,y,148)
       if index and index>0 then return index end
       return
     end
-    for _,b in ipairs(departureKeys) do
+    for _,b in ipairs(keysFor(view)) do
       if x>=b.x and x<b.x+b.w and y>=b.y and y<b.y+22 then return b end
     end
   end
   local function departureModes(self,view)
     local c=self.colors
     local accents={hex("20795c"),hex("386cba")}
-    for i=1,2 do
+    for i=1,math.min(2,#view.controls) do
       local y=i==1 and 29 or 105
       self:v4Window(6,y,228,i==1 and 71 or 43,{shadow=false})
       local ink=self.dark and (i==1 and hex("64dfaa") or hex("80caff")) or accents[i]
-      self:withoutShadow(self.partyInfoCentered,self,translate(view.controls[i].label),12,y,216,i==1 and 18 or 17,ink,0)
+      if i==1 and view.allowRail~=nil then
+        local rail=translate("MAGNET TRAIN")
+        local w=math.min(144,self:partyInfoWidth(rail)+4)
+        local left=math.floor((240-w-36)/2)
+        self:withoutShadow(self.partyInfoCentered,self,self:fitPartyInfo(rail,w),left,y,w,18,ink,0)
+        self:v4Pill(view.allowRail and "ON" or "OFF",left+w+3,y+3,view.allowRail and ink or c.silverDark,{w=33,maxW=33})
+      else
+        self:withoutShadow(self.partyInfoCentered,self,translate(view.controls[i].label),12,y,216,i==1 and 18 or 17,ink,0)
+      end
     end
-    for _,b in ipairs(departureKeys) do
-      local option=view.controls[b.row].choices[b.index]
+    for _,b in ipairs(keysFor(view)) do
+      local option=view.controls[b.row] and view.controls[b.row].choices[b.index]
+      if not option then break end
       local selected=option[2]==view[b.field]
       local pressed=self:beginPress(b.x,b.y,b.w,22,not selected)
       if selected then
@@ -642,6 +737,15 @@ return function(H, ui, K)
     end
   end
   function H:departure(view)
+    if view.departure and view.departure.ds and not view.controls[3] then
+      departureModes(self,view)
+      self:v4Window(6,105,228,70,{shadow=false})
+      self:partyInfoCentered(translate("ENCOUNTERS"),12,113,216,22,self.colors.ink)
+      self:partyInfoCentered(translate("MANUAL"),12,137,216,22,self.colors.ink)
+      travelButton(self,6,66,"BACK",true,false)
+      travelButton(self,78,156,"START",true,true)
+      return
+    end
     local open=view.menu==3
     if open then self:encounterPanel(view,148) else departureModes(self,view) end
     local pressed=self:beginPress(6,153,228,23,true)
@@ -673,8 +777,14 @@ return function(H, ui, K)
     if view.overview then
       local l=self:mapOverview(view.overview,6,29,228,147,{
         focus=view.focus,full=true,cellSize=view.size,borderless=true,
-        drawTrainer=view.drawTrainer,markers=view.markers})
+        player=view.player,drawPlayer=view.drawPlayer,drawTrainer=view.drawTrainer,markers=view.markers})
       view.frame=l
+      if l and view.sites then
+        G.setScissor(l.innerX,l.innerY,l.innerW,l.innerH)
+        local p=view.player
+        self:mapEntrances(l,view,p and l.left+(p.x+.5)*l.tileSize,p and l.top+(p.y+.5)*l.tileSize)
+        G.setScissor()
+      end
       if view.point and l then
         local p=view.point
         G.setScissor(l.innerX,l.innerY,l.innerW,l.innerH)
@@ -693,7 +803,7 @@ return function(H, ui, K)
       self:partyInfoCentered(translate("MAP PREVIEW UNAVAILABLE"),8,30,224,146,colors.mutedInk)
     end
     travelButton(self,6,66,"BACK",true,false)
-    travelButton(self,78,156,view.point and destinationLabels[view.point.kind] or view.hint or "TAP A DESTINATION",
+    travelButton(self,78,156,view.point and (view.point.dsGift and "GO TALK" or destinationLabels[view.point.kind]) or view.hint or "TAP A DESTINATION",
       view.point~=nil,true)
   end
 
@@ -764,6 +874,11 @@ return function(H, ui, K)
       plate(12,106,"PLAN TRIP")
       plate(122,106,"DETAIL MAP")
     else plate(12,216,dest and (dest.detail and "DETAIL MAP" or "PLAN TRIP")) end
+    if model.bothRegions then
+      self:v4Segments(12,190,216,{{"JOHTO","JOHTO"},{"KANTO","KANTO"},{"FLY","FLY"}},
+        model.fly and "FLY" or model.region,true)
+      return
+    end
     -- MAP | FLY
     local mapP = self:beginPress(12, 190, 104, 18, model.fly == true)
     self:endPress(mapP)

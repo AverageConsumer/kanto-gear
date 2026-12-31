@@ -305,5 +305,19 @@ end
 game.stack.states[2] = nil
 runtime.animation = nil
 G.newCanvas, G.draw, G.setScissor = newCanvas, drawImage, scissor
+-- A missed refresh window must not freeze the install icon or a selector.
+now = now + 5
+theme.motionEnabled, theme.ambientEnabled = true, true
+T.eq(theme:v4Enter("test_install", "steps", .42), 0, "install starts at the first frame")
+now = now + .72
+T.check(theme:ambientDue(now), "refresh once after skipping the install animation")
+T.eq(theme:v4Enter("test_install", "steps", .42), 1, "install reaches its final icon")
+T.eq(theme:ambientDue(now + 1), false, "finished animation does not poll forever")
+theme:v4Glide("test_cursor", 10)
+theme:v4Glide("test_cursor", 80)
+now = now + 2
+T.check(theme:ambientDue(now), "refresh a selector after a pause")
+T.eq(theme:v4Glide("test_cursor", 80), 80, "selector arrives at its target")
+T.eq(theme:ambientDue(now + 1), false, "settled selector no longer requests redraw")
 run.release()
 T.finish("Kanto Gear motion Gen " .. gen)

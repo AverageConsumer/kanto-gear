@@ -42,7 +42,14 @@ function Notes:bind(game, storage)
   self:suspend(); self:flush(true)
   -- Keep failed writes attached to their original playthrough until they save.
   if self.saveAt then self.pendingBind = { game = game, storage = storage }; return end
-  self.game, self.storage = { save = game and game.save }, storage
+  -- Freeze the active playthrough for delayed writes. On HeartGold
+  -- game.save is a method and the adopted player is the actual save.
+  local save = game and game.save
+  if game and type(save) ~= "table" then
+    if type(game.modSaveContext) == "function" then save = game:modSaveContext()
+    else save = game.adopted and game.adopted.player end
+  end
+  self.game, self.storage = { save = save }, storage
   self.records, self.dirtyNotes, self.nextId, self.selected = {}, {}, 1, nil
   self.view, self.page, self.undo, self.deleted = "list", 1, {}, nil
   self.saveAt, self.catalogDirty, self.error = nil, false, nil
@@ -200,6 +207,7 @@ function Notes:action(action, value)
     end
   elseif action == "restore" and self.deleted and #self.records < self.MAX_NOTES then
     table.insert(self.records, self.deleted.index, self.deleted.note)
+    self.undo, self.inkRevision = self.deleted.undo, self.inkRevision + 1
     self.selected, self.deleted, self.view = self.deleted.index, nil, "text"
     self.catalogDirty = true; self:touchData(self:note()); self:flush(true)
   elseif n then
@@ -209,7 +217,10 @@ function Notes:action(action, value)
       if n.area then n.area, n.areaName = nil, "" else n.area, n.areaName = self.ctx.area() end
       self:touchData(n)
     elseif action == "delete" then
-      self.deleted = { index = self.selected, note = n }; table.remove(self.records, self.selected)
+      -- The list can restore this note even after another sketch was edited.
+      self.deleted = { index = self.selected, note = n, undo = self.undo }
+      self.undo = {}
+      table.remove(self.records, self.selected)
       self.selected, self.view, self.page = nil, "list", 1
       self.catalogDirty = true; self:touchData(); self:flush(true)
     elseif action == "addTask" then
@@ -266,13 +277,36 @@ local function distance(px, py, ax, ay, bx, by)
   local t = dx == 0 and dy == 0 and 0 or clamp(((px-ax)*dx+(py-ay)*dy)/(dx*dx+dy*dy),0,1)
   return (px-ax-t*dx)^2+(py-ay-t*dy)^2
 end
-function Notes:erase(x, y)
+-- Sparse motion can cross an entire stroke between two samples. For
+-- disjoint segments the closest pair includes at least one endpoint.
+local function sweptHit(x, y, u, v, ax, ay, bx, by, radius)
+  if math.max(ax,bx) < math.min(x,u)-radius or math.min(ax,bx) > math.max(x,u)+radius
+      or math.max(ay,by) < math.min(y,v)-radius or math.min(ay,by) > math.max(y,v)+radius then return false end
+  local r2 = radius * radius
+  if distance(x,y,ax,ay,bx,by) <= r2 then return true end
+  if x == u and y == v then return false end
+  local dx, dy, sx, sy = u-x, v-y, bx-ax, by-ay
+  local det = dx*sy - dy*sx
+  if det ~= 0 then
+    local t = ((ax-x)*sy - (ay-y)*sx) / det
+    local k = ((ax-x)*dy - (ay-y)*dx) / det
+    if t >= 0 and t <= 1 and k >= 0 and k <= 1 then return true end
+  end
+  return distance(u,v,ax,ay,bx,by) <= r2 or distance(ax,ay,x,y,u,v) <= r2
+      or distance(bx,by,x,y,u,v) <= r2
+end
+function Notes:erase(x, y, sweep)
   local n = self:note(); x, y = x - 10, y - 36
+  local drag = self.eraseUndo
+  local u, v = sweep and drag.x or x, sweep and drag.y or y
+  drag.x, drag.y = x, y
   for i = #n.strokes, 1, -1 do
     local s, found = n.strokes[i], false
     for j = 1, #s.points, 2 do
       local k = math.max(1, j - 2)
-      if distance(x,y,s.points[k],s.points[k+1],s.points[j],s.points[j+1]) <= (5+s.width)^2 then found = true; break end
+      if sweptHit(x,y,u,v,s.points[k],s.points[k+1],s.points[j],s.points[j+1],5+s.width) then
+        found = true; break
+      end
     end
     if found then
       self.eraseUndo.removed[#self.eraseUndo.removed + 1] = { index = i, stroke = table.remove(n.strokes, i) }
@@ -300,7 +334,10 @@ function Notes:pointer(action, x, y)
     self.down = nil; return
   end
   if action == "down" then
-    self.down = { x = x, y = y }
+    -- Notes handles raw input before the shared touch guard. A layout
+    -- change can put a different key under the finger before release.
+    local target, value = self:hit(x, y)
+    self.down = { x = x, y = y, target = target, value = value }
     if self.view == "draw" and not self.colorOpen and inside(x, y, { x = 9, y = 35, w = 222, h = 138 }) then
       if self.tool == "eraser" then self.eraseUndo = { kind = "erase", removed = {} }; self:erase(x, y)
       elseif self:note().pointCount < self.MAX_POINTS and #self:note().strokes < self.MAX_STROKES then
@@ -310,7 +347,10 @@ function Notes:pointer(action, x, y)
       else self.error = "DRAWING LIMIT REACHED"; self:invalidate() end
     end
   elseif action == "move" or action == "moved" then
-    if self.stroke then self.liveMoves = self.liveMoves + 1; self:addPoint(x, y) elseif self.eraseUndo then self:erase(x, y) end
+    if self.stroke then self.liveMoves = self.liveMoves + 1; self:addPoint(x, y) elseif self.eraseUndo then
+      self.eraseUndo.moved = true
+      self:erase(x, y, true)
+    end
   elseif action == "up" then
     if self.stroke then
       if self.liveMoves == 0 and self.down and (x-self.down.x)^2+(y-self.down.y)^2 > 16 then
@@ -321,10 +361,16 @@ function Notes:pointer(action, x, y)
         self.inkRevision = self.inkRevision + 1
         self.error = "HOST MISSING LIVE DRAWING INPUT"; self:touchData(n)
       else self:addPoint(x, y); self:suspend() end
-    elseif self.eraseUndo then self:erase(x, y); self:suspend()
+    elseif self.eraseUndo then
+      -- A down/up-only host supplies no path. Keep the two endpoint hits.
+      self:erase(x, y, self.eraseUndo.moved)
+      self:suspend()
     elseif self.down then
       local down = self.down; self.down = nil
-      if math.abs(x-down.x)<8 and math.abs(y-down.y)<8 then local a,v=self:hit(x,y);if a then self:action(a,v) end end
+      if down.target and math.abs(x-down.x)<8 and math.abs(y-down.y)<8 then
+        local target, value = self:hit(x, y)
+        if target == down.target and value == down.value then self:action(target, value) end
+      end
     end
   elseif action == "cancel" then self:suspend()
   elseif action == "tap" then local a,v=self:hit(x,y);if a then self:action(a,v) end end

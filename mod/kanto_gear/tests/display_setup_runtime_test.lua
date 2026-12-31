@@ -100,6 +100,32 @@ game.boot.phase="title"; frame()
 T.eq(state.stage,"welcome","the settled Gen 3 title is a safe first-use entry")
 input:sourcePress("b","test"); frame(); input:sourceRelease("b","test"); frame(); frame()
 game.generation,game.phase,game.boot=nil,nil,nil
+local ds=display.ds
+display.ds={four=true,menuTouch=function() end,titleFlight={rate=30,delay=30,duration=2340}}
+game.time,game.title=10,{mode="title",since=0,opening={}}
+state.pending=true
+frame(); T.eq(state.stage,nil,"HeartGold opening shares title mode but cannot be paused")
+game.title.opening=nil
+game.title.since=9.8
+frame(); T.eq(state.stage,nil,"wait until the logo accepts Start")
+game.title.since=0
+for _,key in ipairs({"service","wipeAt","exitAt"}) do
+  game.title[key]=1
+  frame(); T.eq(state.stage,nil,"defer setup during title transition "..key)
+  game.title[key]=nil
+end
+game.title.mode="oak"
+frame(); T.eq(state.stage,nil,"HeartGold introduction continues")
+game.title.mode="title"
+frame(); T.eq(state.stage,"welcome","HeartGold interactive title offers setup")
+input:sourcePress("b","test"); frame(); input:sourceRelease("b","test"); frame(); frame()
+state.pending=true
+game.title.mode,game.title.notice="menu",true
+frame(); T.eq(state.stage,nil,"do not cover a save notice")
+game.title.notice=false
+frame(); T.eq(state.stage,"welcome","settled Continue menu also offers setup")
+input:sourcePress("b","test"); frame(); input:sourceRelease("b","test"); frame(); frame()
+display.ds,game.time,game.title=ds,nil,nil
 idle=true
 local set=api.options.set
 api.options.set=function() return false end

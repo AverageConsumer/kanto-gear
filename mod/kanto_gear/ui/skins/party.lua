@@ -130,7 +130,7 @@ return function(H, ui, K)
       self:detailChevron(x + (cg(self) and 100 or 105), y + (cg(self) and 3 or 6), ink)
     end
     if mon.egg then self:endPress(pressed); return end
-    self:typeBadges(mon, x + 1, y + 44, fainted)
+    if not mon.itemHint then self:typeBadges(mon, x + 1, y + 44, fainted) end
     -- level / status / gender
     self:partyInfo(mon.levelText, x + 46, y + 13, quiet)
     if mon.statusId then self:v4StatusPill(mon.statusId, x + 69, y + 16, mon.statusLabel) end
@@ -141,7 +141,11 @@ return function(H, ui, K)
     -- HP block
     self:v4HpBar(x + 46, y + 29, 61, mon.hp, mon.maxHp)
     self:partyInfo(mon.hpText, x + 46, y + 35, ink, 61, "right")
-    self:expBar(x + 46, y + 49, 61, mon.expProgress)
+    if mon.itemHint then
+      self:partyType(self:fitPartyType(mon.itemHint,102),x+5,y+44,ink,102)
+    else
+      self:expBar(x + 46, y + 49, 61, mon.expProgress)
+    end
     self:endPress(pressed)
   end
 end

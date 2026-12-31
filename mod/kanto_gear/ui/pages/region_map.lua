@@ -60,6 +60,13 @@ end
 
 function Page.tap(state, model, x, y, canFly)
   if y >= 190 and y < 208 and x >= 12 and x < 228 then
+    if model.bothRegions then
+      local sheet=x<84 and "johto" or x<156 and "kanto" or nil
+      local fly=sheet==nil
+      if (state.fly==true)==fly and (fly or model.region==sheet:upper()) then return end
+      state.sheet,state.fly,state.selected,state.key=sheet,fly,false,nil
+      return "mode"
+    end
     local fly
     if x < 116 then fly = false elseif x >= 124 then fly = true else return end
     if (state.fly == true) == fly then return end

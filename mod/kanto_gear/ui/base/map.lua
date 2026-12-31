@@ -107,6 +107,8 @@ return function(H, ui, draw)
     local baseHeight = math.max(1,
       tonumber(overview.height) or height / density)
     local tileSize = mapTileSize(baseWidth, baseHeight, innerW, innerH, opts)
+    local room = overview.indoorLand and overview.drawLand and not opts.full
+    if room and not opts.cellSize then tileSize = 10 end
     local scale = tileSize / density
     local focus = (overview.cave and opts.player) or opts.focus or opts.player or {}
     local focusX = (tonumber(focus.x) or (overview.width or 1) / 2) * density
@@ -130,14 +132,27 @@ return function(H, ui, draw)
       for _,n in ipairs(neighbors) do consider(n.x,n.y,n.w,n.h) end
       focusX,focusY = dx*density,dy*density
     end
-    local function origin(start,span,extent,center)
+    local bounds = room and opts.cellSize and overview.roomBounds
+    if bounds and opts.player and ((opts.player.x or 0)>=bounds.width or (opts.player.y or 0)>=bounds.height) then
+      bounds=nil
+    end
+    local function origin(start,span,extent,center,limit)
+      if limit then
+        local pixels = limit*tileSize
+        if pixels <= span then return math.floor(start+(span-pixels)/2+.5) end
+        return math.max(start+span-pixels,math.min(start,math.floor(start+span/2-center*scale+.5)))
+      end
       local offset = math.floor(start+span/2-center*scale+.5)
-      if neighbors then return offset end
+      if neighbors or room then return offset end
       if extent*scale <= span then return math.floor(start+(span-extent*scale)/2+.5) end
       return math.max(start+span-extent*scale,math.min(start,offset))
     end
-    local left = origin(innerX,innerW,width,focusX)
-    local top = origin(innerY,innerH,height,focusY)
+    local left = origin(innerX,innerW,width,focusX,bounds and bounds.width)
+    local top = origin(innerY,innerH,height,focusY,bounds and bounds.height)
+    if opts.walk and overview.extendLand then
+      local lx,ly=overview.extendLand(left-innerX,top-innerY,innerW,innerH,tileSize,focusX/density,focusY/density)
+      left,top=innerX+lx,innerY+ly
+    end
     return { rows = rows, width = width, height = height, density = density,
       innerX = innerX, innerY = innerY, innerW = innerW, innerH = innerH,
       neighbors = neighbors, scale = scale, left = left, top = top, tileSize = density * scale }
@@ -244,15 +259,23 @@ return function(H, ui, draw)
     if snapshot then
       local layout = mapLayout(overview, x, y, w, h, opts)
       if not layout then return nil end
-      local key = table.concat({ tostring(opts.cacheKey), tostring(opts.mapInk), x, y, w, h,
+      local key = table.concat({ tostring(opts.cacheKey), overview.landRevision or 0, tostring(opts.mapInk), x, y, w, h,
         layout.left, layout.top, layout.tileSize, tostring(layout.neighbors) }, ":")
-      if not snapshot.canvas or snapshot.canvasKey ~= key then
+      -- A newly attached DS renderer starts at revision zero, just like
+      -- a previous renderer that only had fallback tiles available.
+      if not snapshot.canvas or snapshot.canvasKey ~= key or snapshot.landSource ~= overview.drawLand then
         if not snapshot.canvas or snapshot.canvas:getWidth() ~= w + 1
             or snapshot.canvas:getHeight() ~= h + 1 then
           if snapshot.canvas then snapshot.canvas:release() end
           if snapshot.terrain then snapshot.terrain:release(); snapshot.terrain = nil end
           -- Keep the panel's one-pixel shadow inside the cached viewport.
-          snapshot.canvas = G.newCanvas(w + 1, h + 1)
+          -- The DS terrain pass uses a 1x depth canvas. Restoring a scissor
+          -- across different canvas DPIs clips the first frame on Android.
+          if overview.drawLand then
+            snapshot.canvas = G.newCanvas(w + 1, h + 1, {dpiscale=1})
+          else
+            snapshot.canvas = G.newCanvas(w + 1, h + 1)
+          end
           snapshot.canvas:setFilter("nearest", "nearest")
         end
         local previous = G.getCanvas()
@@ -284,7 +307,7 @@ return function(H, ui, draw)
         G.setCanvas(previous)
         G.pop()
         if not ok then error(err) end
-        snapshot.canvasKey = key
+        snapshot.canvasKey, snapshot.landSource = key, overview.drawLand
       end
       G.push("all")
       if opts.retainFrame then
@@ -331,7 +354,8 @@ return function(H, ui, draw)
       G.clear(0, 0, 0, 0)
     end
     box("fill", innerX, innerY, innerW, innerH,
-      self:mapColor(overview, 1, 1, density, 1))
+      overview.indoorLand and overview.drawLand and { .095, .14, .18, 1 }
+        or self:mapColor(overview, 1, 1, density, 1))
     if overview.drawTerrain then
       color({ 1, 1, 1, 1 })
       overview.drawTerrain(left, top, layout.tileSize, layout.neighbors and layout)
@@ -363,6 +387,11 @@ return function(H, ui, draw)
 
     if overview.detailRows and not overview.drawTerrain then
       self:mapDetail(overview.detailRows, left, top, layout.tileSize, innerX, innerY, innerW, innerH)
+    end
+    -- Native grass, counters and ledges cover the schematic fallback.
+    if overview.drawLand then
+      color({ 1, 1, 1, 1 })
+      overview.drawLand(left, top, layout.tileSize, innerX, innerY, innerW, innerH)
     end
 
     if opts.terrain then
@@ -411,6 +440,8 @@ return function(H, ui, draw)
           if opts.drawTrainer then
             opts.drawTrainer(marker, anchorX, my + tileSize, tileSize)
           end
+        elseif marker.kind=="fruit" and marker.source and marker.source.apricorn and opts.drawTrainer then
+          opts.drawTrainer(marker,anchorX,my+tileSize,tileSize)
         elseif marker.kind == "fruit" then
           local unit = math.max(1, math.floor(tileSize / 9))
           self:fruitIcon(anchorX - math.floor(7 * unit / 2),
@@ -505,7 +536,7 @@ return function(H, ui, draw)
   end
 
   function H:mapMarkerAt(x, y, overview, frame, opts)
-    local layout = mapLayout(overview, frame.x, frame.y, frame.w, frame.h,
+    local layout = opts and opts.paintedLayout or mapLayout(overview, frame.x, frame.y, frame.w, frame.h,
       opts or {})
     if not layout or x < layout.innerX or x >= layout.innerX + layout.innerW
         or y < layout.innerY or y >= layout.innerY + layout.innerH then
@@ -544,7 +575,7 @@ return function(H, ui, draw)
         local d = (x - mx) ^ 2 + (y - my) ^ 2
         local radius = opts and opts.full and math.max(5, layout.tileSize * 0.6) or math.max(12, layout.tileSize)
         local person = opts and opts.walking and marker.kind=="person"
-        if person then radius = math.max(11, layout.tileSize*.8) end
+        if person and not marker.partner then radius = math.max(11, layout.tileSize*.8) end
         if mx>=layout.innerX and mx<layout.innerX+layout.innerW
             and my>=layout.innerY and my<layout.innerY+layout.innerH
             and (not cave or cave.visible(layout, opts and opts.player, mx, my)) then
@@ -837,8 +868,8 @@ return function(H, ui, draw)
       local left = 7 + math.floor((226 - 14 - 6 - width) / 2)
       self:fruitIcon(left, 149, 2, selected.picked)
       self:partyInfo(name, left + 20, 152, colors.ink)
-      self:partyInfo(self:fitPartyInfo(translate(selected.picked
-        and "PICKED TODAY" or "READY TO PICK"), 210),
+      self:partyInfo(self:fitPartyInfo(translate(selected.status or (selected.picked
+        and "PICKED TODAY" or "READY TO PICK")), 210),
         15, 176, tint, 210, "center")
       self:partyType(self:fitPartyType(translate("REGROWS DAILY"), 210),
         15, 194, colors.green, 210)

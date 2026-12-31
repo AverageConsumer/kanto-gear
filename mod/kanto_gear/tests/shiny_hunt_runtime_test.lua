@@ -101,7 +101,21 @@ for index, row in ipairs(display.shinyHunt.pick.rows) do
   if row.section == "LAST MET" then lastRow = index end
 end
 T.check(lastRow ~= nil, "the picker offers the last Pokemon met")
-T.check(display.shinyHuntAction("target", lastRow), "picking a row starts its hunt")
+do
+  local down = {}
+  local h = upvalue(display.drawShinyHunt, "THEME").hgss
+  local y
+  for _, hit in ipairs(h.shinyHits) do
+    if hit.action == "target" and hit.value == lastRow then y = hit.y + 10 end
+  end
+  display.beginShinyTouch(down, 120, assert(y))
+  display.shinyHunt.pick = nil
+  display.drawShinyHunt()
+  display.tapShinyHunt(120, y, down)
+  T.eq(display.shinyHunt.view, "pick", "a rebuilt list cannot select a target on release")
+  display.beginShinyTouch(down, 120, y)
+  display.tapShinyHunt(120, y, down)
+end
 T.eq(display.shinyHunt.data.active, "PIDGEY", "Pidgey is the target")
 T.eq(display.shinyHunt.view, nil, "the hunt page returns after picking")
 
@@ -140,7 +154,15 @@ T.eq(theme:shinyHuntHit(120, 150), "plus", "the wide key is +1")
 T.eq(theme:shinyHuntHit(20, 150), "minus", "the left key is -1")
 T.eq(theme:shinyHuntHit(210, 150), "auto", "the right key switches automatic counting")
 T.eq(theme:shinyHuntHit(120, 90), "pick", "the target card changes the target")
-display.tapShinyHunt(120, 150)
+local down = {}
+display.beginShinyTouch(down, 45, 151)
+display.tapShinyHunt(58, 151, down)
+T.eq(display.shinyHuntModel().hunt.count, 2, "sliding from minus to plus leaves the count alone")
+display.beginShinyTouch(down, 182, 151)
+display.tapShinyHunt(196, 151, down)
+T.check(display.shinyHuntModel().auto, "sliding onto Auto does not pause counting")
+display.beginShinyTouch(down, 118, 150)
+display.tapShinyHunt(120, 150, down)
 T.eq(display.shinyHuntModel().hunt.count, 3, "+1 adds a manual roll")
 display.drawShinyHunt()
 display.tapShinyHunt(20, 150)
@@ -225,6 +247,35 @@ for _, hit in ipairs(theme.shinyHits or {}) do
   if hit.action == "resume" and hit.value == "PIDGEY" then resumed = display.shinyHuntAction("resume", hit.value) end
 end
 T.check(resumed and display.shinyHunt.data.active == "PIDGEY", "a shelved hunt resumes from the log")
+
+-- Clearing a target releases the travel guard without deleting the hunt.
+do
+  display.shinyHuntAction("pick")
+  display.drawShinyHunt()
+  local function clearY()
+    for _, hit in ipairs(theme.shinyHits) do
+      if hit.action == "target" and display.shinyHunt.pick.rows[hit.value].clear then return hit.y + 10 end
+    end
+  end
+  local y, down = assert(clearY()), {}
+  display.beginShinyTouch(down, 120, y)
+  display.shinyHunt.pick = nil
+  display.drawShinyHunt()
+  display.tapShinyHunt(120, y, down)
+  T.eq(display.shinyHunt.data.active, "PIDGEY", "a stale press cannot release hunt protection")
+  display.beginShinyTouch(down, 120, y)
+  display.tapShinyHunt(120, y, down)
+  T.eq(display.shinyHunt.data.active, nil, "No Target shelves the active hunt")
+  display.bindShinyHunt()
+  T.eq(display.shinyHunt.data.active, nil, "the cleared target stays clear on reload")
+  display.openShinyHunt()
+  T.eq(display.shinyHunt.view, nil, "shelved counters keep the Log tab accessible on open")
+  display.shinyHuntAction("pick")
+  display.drawShinyHunt()
+  T.eq(clearY(), nil, "no redundant clear option when idle")
+  T.check(display.shinyHuntAction("resume", "PIDGEY"), "resume after clearing the target")
+  T.eq(display.shinyHuntModel().hunt.count, 4, "No Target preserved the counter")
+end
 
 -- Home widgets draw in every state.
 local tile = { id = "shiny_widget", kind = "widget", widget = "shiny", column = 1, row = 1, columns = 12 }

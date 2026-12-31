@@ -7,6 +7,11 @@ return function(
     if displayRuntime.markNoticeRead then displayRuntime.markNoticeRead(id) end
     if id == "pokegear" or id == "pokenav" then
       local package = displayRuntime.homeCatalog.packages[id]
+      if displayRuntime.ds and id == "pokegear" and deviceTarget == "map" then
+        -- The native map owns both panels temporarily. Keep Home underneath.
+        return package.installed and package.available ~= false
+          and displayRuntime.canOpenDeviceApp(id, deviceTarget) and displayRuntime.ds:openGearMap()
+      end
       if not package.installed or package.available == false
           or not displayRuntime.queueDeviceApp(id, deviceTarget) then return false end
     elseif displayRuntime.deviceApp then
@@ -75,6 +80,7 @@ return function(
       displayRuntime.pokedex.movePage = 1
       displayRuntime.pokedex.descriptionPage = 1
       displayRuntime.pokedex.data = nil
+      displayRuntime.pokedex.query,displayRuntime.pokedex.results=nil,nil
     elseif id == "trainer" then
       displayRuntime.trainerPage = 1
     elseif id == "bag" then
@@ -132,7 +138,7 @@ return function(
         and mod.world:canReorderParty() then
       rows[#rows + 1] = { id = "swap", kind = "swap", label = THEME:translate("SWAP") }
     end
-    if mon and (compat.isGen2() or displayRuntime.gen3) and not compat.partyEgg(mon) then
+    if mon and (compat.isGen2() or displayRuntime.gen3 or displayRuntime.ds and displayRuntime.ds.four) and not compat.partyEgg(mon) then
       local held = displayRuntime.heldItem(mon)
       rows[#rows + 1] = { id = "item", kind = held and (held.mail and "mail" or "item") or "item_none",
         label = THEME:translate("ITEM"), sub = held and held.name or THEME:translate("NO ITEM"),
@@ -143,6 +149,7 @@ return function(
 
   function displayRuntime.canOpenHeldItem()
     if session.battle or screenState() ~= "active" then return false end
+    if displayRuntime.ds then return displayRuntime.ds.four and not mod.world:isBusy() end
     if displayRuntime.gen3 then
       local ui = displayRuntime.gen3Ui
       return not (ui.Stack.top() or ui.Message.isOpen() or ui.Choice.active)
@@ -156,6 +163,9 @@ return function(
   -- Game path [Gen 2 vs Gen 3]: Gen 2 opens HeldItemMenu; Gen 3 waits for its Party menu before entering the item action.
   function displayRuntime.openHeldItem(slot)
     local mon = session.game.save.party and session.game.save.party[slot]
+    if displayRuntime.ds and displayRuntime.ds.four then
+      return displayRuntime.canOpenHeldItem() and displayRuntime.ds:heldMenu(slot,mon)
+    end
     if not mon or compat.partyEgg(mon) or not (compat.isGen2() or displayRuntime.gen3)
         or not displayRuntime.canOpenHeldItem() then return false end
     if displayRuntime.gen3 then

@@ -113,8 +113,13 @@ return function(ART, CH, CIRC, H, K, P, R, RR, WHITE, cg, floor, hex, min, mix, 
       end
       local ink = focused and not disabled and WHITE or disabled and c.mutedInk or c.ink
       local reserved = target and 94 or entry.right and 78 or 0
+      local stats = target and self:battleTargetStats(entry, w - 46 - reserved)
       local label = self:fitPartyInfo(entry.label, w - 46 - reserved)
-      self:partyInfo(label, x + 36, y + floor((h - 2 - 9) / 2) - 1, ink)
+      local textY = y + floor((h - 2 - 9) / 2) - 1
+      self:partyInfo(label, x + 36, textY - (stats and 6 or 0), ink)
+      if stats then
+        self:partyInfo(stats, x + 36, textY + 7, ink)
+      end
       if target then
         local bx, by, bw, bh = x + w - 94, y + 5, 86, h - 12
         local fill = mix(c.surface, target, self.dark and 0.32 or 0.2)
@@ -156,7 +161,9 @@ return function(ART, CH, CIRC, H, K, P, R, RR, WHITE, cg, floor, hex, min, mix, 
       end)
     end
     local G = ui.graphics
-    local enter = self:v4Enter("choice", entryKey(model.entries, table.concat(model.prompt or {}, " ")), 0.24)
+    -- Script buttons are live on the first frame. Keep the visual bounds
+    -- aligned with their touch targets even on the last row of a full grid.
+    local enter = model.fixedButtons and 1 or self:v4Enter("choice", entryKey(model.entries, table.concat(model.prompt or {}, " ")), 0.24)
     for index, entry in ipairs(model.entries or {}) do
       local _, dy = self:v4Stagger(enter, index, 0.08, 10, #(model.entries or {}))
       if dy ~= 0 then G.push(); G.translate(0, dy) end

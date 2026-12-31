@@ -110,6 +110,7 @@ end
 function Discovery.row(mode, row, category, knownMap)
   if row.done or row.state == "done" then return true end
   if not knownMap then return false end
+  if row.dsGift and not Discovery.allows(mode, "gifts") then return false end
   if category == 3 and row.scanned == true then return true end
   if not Discovery.allows(mode, category == 1 and "trainers" or category == 4 and "gifts" or "items") then return false end
   if not Discovery.allows(mode, "future_tasks") and (row.available == false or row.excluded or row.missed

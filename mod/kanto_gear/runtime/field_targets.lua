@@ -45,7 +45,7 @@ return function(compat, display, session)
   end
 
   function display.refreshPeople(model, now)
-    if not model.mapFull or not model.mapSnapshot or model.overview.disabled
+    if not model.mapFull or not (model.mapSnapshot or model.compact) or model.overview.disabled
         or model.overview.mapId ~= session.mapId or model.peopleAt and now < model.peopleAt then return false end
     local world, adapter = field(), display.gen3Field
     if not world or not world.map or world.map.id ~= session.mapId then return false end
@@ -70,7 +70,21 @@ return function(compat, display, session)
         end
       end
     end
-    local people, keys, replaced = {}, {}, {}
+    local people, keys, replaced, partner = {}, {}, {}, nil
+    local function previousCell(npc,x,y)
+      -- Keep the previous displayed cell briefly tappable across map redraws.
+      local last = lastCells[npc]
+      if not last or last.x~=x or last.y~=y or last.mapId~=session.mapId then
+        local cell = {x=x, y=y, mapId=session.mapId}
+        if last and last.mapId==session.mapId and now-last.seen<.35
+            and math.abs(last.x-x)+math.abs(last.y-y)==1 then
+          cell.previous = {x=last.x,y=last.y,expires=now+.18}
+        end
+        lastCells[npc],last = cell,cell
+      end
+      last.seen = now
+      return last.previous
+    end
     local function collect(npc, id)
       if not visible(npc) then return end
       local x,y = npc.cellX,npc.cellY
@@ -83,24 +97,52 @@ return function(compat, display, session)
       local group = model.known[id] or model.known[def.index] or model.peopleAtCell[y*model.overview.width+x]
       local entry = group and group.entry
       if group then replaced[group] = true end
-      -- Keep the previous displayed cell briefly tappable across map redraws.
-      local last = lastCells[npc]
-      if not last or last.x~=x or last.y~=y or last.mapId~=session.mapId then
-        local cell = {x=x, y=y, mapId=session.mapId}
-        if last and last.mapId==session.mapId and now-last.seen<.35
-            and math.abs(last.x-x)+math.abs(last.y-y)==1 then
-          cell.previous = {x=last.x,y=last.y,expires=now+.18}
-        end
-        lastCells[npc],last = cell,cell
-      end
-      last.seen = now
       local ready=entry and entry.kind=="trainer" and entry.battleReady
       people[#people+1] = {kind="person", state=entry and entry.state or "open",
-        actor=actor, npc=npc, battleReady=ready, x=x, y=y, previous=last.previous}
+        actor=actor, npc=npc, battleReady=ready, x=x, y=y, previous=previousCell(npc,x,y)}
       keys[#keys+1] = table.concat({tostring(id),tostring(npc),x,y,tostring(npc.facing),
         tostring(npc.graphicsId or actor.spriteId),ready and "!" or ""},":")
     end
-    if adapter then
+    local ds = display.ds
+    if ds and ds.four and ds.origin and ds.origin.mapId == session.mapId then
+      local game = ds.game
+      local p = game.player
+      -- DSWorldAPI keys the guide by map and object ID. Follow the live
+      -- instance in walking mode, even after it leaves its original tile.
+      local prefix=session.mapId.."_obj_"
+      for i,m in ipairs(model.baseMarkers) do
+        if (m.kind=="trainer" or m.gift) and m.actor and type(m.actor.id)=="string"
+            and m.actor.id:sub(1,#prefix)==prefix then replaced[model.groups[i]]=true end
+      end
+      for _,obj in ipairs(game.world:objects(p.map)) do
+        if obj.script and obj.script > 0 and not obj.passable
+            and game.world:level(p.map,obj,p.y) then
+          local x,y = obj.x-ds.origin.x,obj.z-ds.origin.y
+          local cell = y*model.overview.width+x
+          if x>=0 and y>=0 and x<model.overview.width and y<model.overview.height
+              and not model.taken[cell] and not model.peopleAtCell[cell] then
+            local group=model.known[prefix..tostring(obj.id)]
+            local entry=group and group.entry
+            if group then replaced[group]=true end
+            local ready=entry and entry.kind=="trainer" and entry.battleReady
+            local state=entry and entry.state or "open"
+            people[#people+1] = {kind="person",state=state,npc=obj,script=obj.script,x=x,y=y,battleReady=ready,
+              previous=previousCell(obj,x,y),source={sprite=obj.sprite,facing=obj.dir}}
+            keys[#keys+1] = table.concat({tostring(obj.id),tostring(obj),obj.script,x,y,tostring(obj.sprite),tostring(obj.dir),state,ready and "!" or ""},":")
+          end
+        end
+      end
+      partner = ds.mapPartner and ds:mapPartner()
+      if partner then
+        local art = partner.source
+        people[#people+1] = partner
+        keys[#keys+1] = table.concat({"partner",tostring(partner.partner),tostring(partner.lead),
+          partner.x,partner.y,art.sprite,art.facing,tostring(art.shiny)},":")
+      end
+      if display.travelTargets and display.travelTargets.borderMarkers then
+        display.travelTargets.borderMarkers(model,people,keys)
+      end
+    elseif adapter then
       local objects = adapter.Objects
       if objects._mapId == session.mapId then
         for _,id in ipairs(objects.listActive()) do collect(objects.find(id),id) end
@@ -115,7 +157,7 @@ return function(compat, display, session)
     local markers = {}
     for i,m in ipairs(model.baseMarkers) do if not replaced[model.groups[i]] then markers[#markers+1] = m end end
     for _,m in ipairs(people) do markers[#markers+1] = m end
-    model.markers, model.peopleKey = markers, key
+    model.markers, model.peopleKey, model.partner = markers, key, partner
     model.mapCacheKey = (model.baseKey or "") .. "|" .. key
     return true
   end

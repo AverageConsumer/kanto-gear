@@ -402,13 +402,16 @@ body[data-theme^="cgear"] [data-button="select"]::before, body[data-theme^="cgea
 }
 [data-button="select"].held:not(:disabled), [data-button="start"].held:not(:disabled) { color: var(--accent); }
 
-/* L / R shoulders (Gen 3 only — JS shows them). */
-[data-shoulder] {
+/* Keep the saved L/R module positions. Separate Y and R for the DS second shortcut. */
+.shoulders {
   width: max(88px, calc(100px * var(--s))); height: max(44px, calc(40px * var(--s))); align-self: start;
-  color: var(--ab-ink);
+  display: flex; gap: 6px; z-index: 1;
 }
-[data-button="l"] { grid-area: l; justify-self: var(--l-x, center); }
-[data-button="r"] { grid-area: r; justify-self: var(--r-x, center); }
+.shoulders:not(:has(button:not([hidden]))) { display: none; }
+[data-shoulder] { flex: 1; min-width: 0; color: var(--ab-ink); }
+[data-module="l"] { grid-area: l; justify-self: var(--l-x, center); }
+[data-module="r"] { grid-area: r; justify-self: var(--r-x, center); }
+[data-button="x"]::before, [data-button="y"]::before { border-radius: 8px; }
 [data-shoulder]::before {
   content: ""; position: absolute; inset: 7px 0; z-index: -1;
   background: linear-gradient(180deg, color-mix(in srgb, var(--ab) 85%, #fff), var(--ab) 60%, var(--ab-2));
@@ -429,14 +432,14 @@ body[data-theme^="cgear"] [data-shoulder].held:not(:disabled) { color: var(--ab)
 /* Stacked spacing */
 #controller { --sel-x: end; --start-x: start; --l-x: start; --r-x: end; }
 #controller [data-button="select"] { margin-right: 6px; } #controller [data-button="start"] { margin-left: 6px; }
-#controller [data-shoulder] { margin-top: 4px; }
+#controller .shoulders { margin-top: 4px; }
 #controller[data-layout="wide"] { --sel-x: center; --start-x: center; --l-x: center; --r-x: center; }
 #controller[data-layout="wide"] [data-button="select"], #controller[data-layout="wide"] [data-button="start"] { margin: 0; }
-#controller[data-layout="wide"] [data-shoulder] { margin-top: 0; }
+#controller[data-layout="wide"] .shoulders { margin-top: 0; }
 @media (min-aspect-ratio: 5/4) {
   #controller[data-layout="auto"] { --sel-x: center; --start-x: center; --l-x: center; --r-x: center; }
   #controller[data-layout="auto"] [data-button="select"], #controller[data-layout="auto"] [data-button="start"] { margin: 0; }
-  #controller[data-layout="auto"] [data-shoulder] { margin-top: 0; }
+  #controller[data-layout="auto"] .shoulders { margin-top: 0; }
 }
 
 /* "Below Gear" on a short landscape screen: thumbs low in the corners, Select/Start centred under the Gear. */
@@ -451,7 +454,7 @@ body[data-theme^="cgear"] [data-shoulder].held:not(:disabled) { color: var(--ab)
   #controller[data-layout="stacked"] :is(.dpad, .actions) { align-self: end; margin-bottom: 8px; }
   #controller[data-layout="stacked"] [data-button="select"] { margin: 0 6px 0 0; }
   #controller[data-layout="stacked"] [data-button="start"] { margin: 0 0 0 6px; }
-  #controller[data-layout="stacked"] [data-shoulder] { margin-top: 0; justify-self: center; }
+  #controller[data-layout="stacked"] .shoulders { margin-top: 0; justify-self: center; }
 }
 
 /* Tablets: the Gear is already large, so buttons keep their full chosen size. */
@@ -688,7 +691,7 @@ body[data-theme^="cgear"] #forget-settings { border-radius: 4px; }
 }
 #controller[data-layout="custom"] .actions { display: contents; }
 #controller[data-layout="custom"] .actions::before { display: none; }
-#controller[data-layout="custom"] [data-shoulder] { width: clamp(76px, 12cqw, 100px); }
+#controller[data-layout="custom"] .shoulders { width: clamp(76px, 12cqw, 100px); }
 #controller[data-layout="custom"] [data-module] {
   position: absolute; margin: 0; z-index: 1;
   left: calc(var(--mx) * 100cqw); top: calc(var(--my) * 100cqh); translate: -50% -50%; scale: var(--ms, 1);
@@ -873,7 +876,10 @@ body:has(#setting-frame:not(:checked)) :is(.dpad, .actions)::before { opacity: .
     </form>
     <section id="controller" data-layout="auto" data-controls="true" aria-label="Wi-Fi controller" hidden>
       <div id="left-controls" class="controls">
-        <button type="button" data-module="l" data-button="l" data-shoulder aria-label="L" hidden disabled><svg class="px" style="--w:6;--h:7" aria-hidden="true"><use href="#g-l"/></svg></button>
+        <div class="shoulders" data-module="l">
+          <button type="button" data-button="l" data-shoulder aria-label="L" hidden disabled><svg class="px" style="--w:6;--h:7" aria-hidden="true"><use href="#g-l"/></svg></button>
+          <button type="button" data-button="y" data-shoulder aria-label="Y" hidden disabled><svg viewBox="0 0 6 7" class="px" style="--w:6;--h:7" aria-hidden="true"><path fill="currentColor" d="M0 0h1v2H0zM5 0h1v2H5zM1 2h1v1H1zM4 2h1v1H4zM2 3h2v4H2z"/></svg></button>
+        </div>
         <div id="dpad" class="dpad" data-module="dpad" role="group" aria-label="Directional pad">
           <span class="cross" aria-hidden="true"></span>
           <button type="button" data-button="up" data-dpad aria-label="Up" disabled><svg class="px" style="--w:7;--h:4" aria-hidden="true"><use href="#g-up"/></svg></button>
@@ -885,7 +891,10 @@ body:has(#setting-frame:not(:checked)) :is(.dpad, .actions)::before { opacity: .
       </div>
       <div class="screen" data-module="screen"><div id="gear-slot"><div class="lcd"><canvas id="gear" aria-label="Kanto Gear touch display"></canvas></div></div></div>
       <div id="right-controls" class="controls">
-        <button type="button" data-module="r" data-button="r" data-shoulder aria-label="R" hidden disabled><svg class="px" style="--w:6;--h:7" aria-hidden="true"><use href="#g-r"/></svg></button>
+        <div class="shoulders" data-module="r">
+          <button type="button" data-button="x" data-shoulder aria-label="X" hidden disabled><svg viewBox="0 0 6 7" class="px" style="--w:6;--h:7" aria-hidden="true"><path fill="currentColor" d="M0 0h1v2H0zM5 0h1v2H5zM1 2h1v1H1zM4 2h1v1H4zM2 3h2v1H2zM1 4h1v1H1zM4 4h1v1H4zM0 5h1v2H0zM5 5h1v2H5z"/></svg></button>
+          <button type="button" data-button="r" data-shoulder aria-label="R" hidden disabled><svg class="px" style="--w:6;--h:7" aria-hidden="true"><use href="#g-r"/></svg></button>
+        </div>
         <span class="ab-bridge" aria-hidden="true"></span>
         <div class="actions" role="group" aria-label="Action buttons"><button type="button" data-module="b" data-button="b" aria-label="B" disabled><svg class="px" style="--w:6;--h:7" aria-hidden="true"><use href="#g-b"/></svg></button><button type="button" data-module="a" data-button="a" aria-label="A" disabled><svg class="px" style="--w:6;--h:7" aria-hidden="true"><use href="#g-a"/></svg></button></div>
         <button type="button" data-module="start" data-button="start" aria-label="Start" disabled><svg class="px" style="--w:29;--h:7" aria-hidden="true"><use href="#g-start"/></svg></button>

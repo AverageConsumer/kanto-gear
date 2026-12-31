@@ -32,7 +32,13 @@ return function(ART, CH, CIRC, CIRCrows, Dex, H, R, RR, WHITE, base, box, cg, fl
     local statusY = model.tools and 36 or 40
     box(self, 7, stripY, 226, 64 - stripY)
     RR(9, stripY + 2, 222, 4, 1, mix(red, colors.surface, 0.15))
-    self:v4DexLens(12, model.tools and 37 or 41)
+    if model.searchable and not model.filtered then
+      self:v4Key(10,35,45,27)
+      self:partyInfoCentered(self:fitPartyInfo(translate("SEARCH"),42),11,35,43,24,colors.ink)
+    else self:v4DexLens(12, model.tools and 37 or 41) end
+    if model.filtered and model.total==0 then
+      self:partyInfo(translate("NO RESULTS"),10,125,colors.ink,220,"center")
+    end
     local region = self:fitPartyType(translate(model.region or "NATIONAL DEX"), 80)
     self:partyInfo(region, 58, statusY, colors.mutedInk)
     local count = tostring(model.caught or 0) .. " / " .. tostring(model.total or 0)
@@ -42,7 +48,7 @@ return function(ART, CH, CIRC, CIRCrows, Dex, H, R, RR, WHITE, base, box, cg, fl
       for index, tool in ipairs(model.tools) do
         local x, y, w, h = Dex.toolRect(index)
         local pressed = self:beginPress(x, y, w, h, model.canUse ~= false)
-        self:panel(x, y, w, h, false, nil, colors.redLight)
+        self:panel(x, y, w, h, tool.active, colors.green, tool.active and colors.green or colors.redLight)
         self:partyInfoCentered(self:fitPartyInfo(translate(tool.label), w - 8), x + 4, y, w - 8, h, colors.ink)
         self:endPress(pressed)
       end
@@ -161,6 +167,8 @@ return function(ART, CH, CIRC, CIRCrows, Dex, H, R, RR, WHITE, base, box, cg, fl
       { "8a8f9c", "d0d6e0" }, { "c8a020", "f8e070" } },
     kanto = { { "3a6ad0", "90b8f8" }, { "3f8a58", "88cc9c" }, { "9a6030", "d8a068" },
       { "8a8f9c", "d0d6e0" }, { "c8a020", "f8e070" } },
+    johto = { { "ce4a29", "ef8c6b" }, { "297bce", "6badef" }, { "4a9c73", "84c6a5" },
+      { "8442ce", "ad7bef" }, { "909098", "c6c6c6" }, { "302938", "51495a" } },
     plain = { { "4f9a6c", "8cd0a4" } },
   }
   return CARD_COLORS

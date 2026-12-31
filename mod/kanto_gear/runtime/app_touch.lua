@@ -108,8 +108,50 @@ return function(
   function displayRuntime.tapPokedex(x, y)
     local state, model = displayRuntime.pokedex, displayRuntime.pokedexModel()
     local action, index = displayRuntime.PokedexPage.hit(model, x * THEME.hgssScale, y * THEME.hgssScale)
-    if action == "back" then
+    if action=="action" and model.actions then action=model.actions[index].key end
+    if action=="search" then
+      local ds=displayRuntime.ds
+      local ok,panel=pcall(ds.dexSearch,ds,state.query)
+      if not ok then mod.log:warn("Dex search: %s",tostring(panel));return end
+      if panel then state.research,state.view,session.dirty=panel,"search",true end
+    elseif action=="edit" then
+      local panel=state.research
+      local ok,result=pcall(panel.input,panel,index.x,index.y)
+      if not ok then mod.log:warn("Dex filter: %s",tostring(result));result="cancel" end
+      if result=="apply" then
+        if not state.query then state.previousPage=state.page end
+        state.query,state.queryOwner,state.queryRegion=panel.want,state.owner,state.regional
+        state.page,state.selected,state.results=1,nil,nil
+      end
+      if result then displayRuntime.closeDexResearch();state.view="index" end
+      session.dirty=true
+    elseif action=="clear" or action=="back" and model.filtered then
+      state.query,state.results,state.selected=nil,nil,nil
+      state.page,session.dirty=state.previousPage or 1,true
+    elseif action=="cry" or action=="size" or action=="area" then
+      local ds=displayRuntime.ds
+      local reader=action=="area" and ds.dexArea or action=="cry" and ds.dexCry or ds.dexSize
+      local option=action=="area" and displayRuntime.knownMap or action=="size" and model.pokemon.look
+      local ok,panel=pcall(reader,ds,model.number,option)
+      if not ok then mod.log:warn("Dex research: %s",tostring(panel));return end
+      if not panel then return end
+      state.view,state.research,session.dirty=action,panel,true
+      if action=="cry" then panel:play() end
+      if action=="area" then panel.mode,panel.map=model.mode,session.mapId end
+    elseif model.dsArea and action and action~="back" then
+      state.research:select(action)
+      session.dirty=true
+    elseif action=="play" then
+      state.research:play()
+      session.dirty=true
+    elseif action=="height" or action=="weight" then
+      state.research:start(action=="weight")
+      session.dirty=true
+    elseif action == "back" then
+      displayRuntime.closeDexResearch()
       if state.view == "index" then session.page, displayRuntime.home.activeApp = "HOME", nil
+      elseif state.view=="search" then state.view="index"
+      elseif state.view == "area" then state.view = "habitat"
       elseif state.view == "profile" then state.view = "index"
       else state.view = "profile" end
       session.dirty = true
@@ -117,6 +159,25 @@ return function(
       if displayRuntime.PokedexPage.cycleDescription(state, model, action == "description_next" and 1 or -1) then session.dirty = true end
     elseif action == "prev" or action == "next" then
       displayRuntime.cyclePokedex(action == "next" and 1 or -1)
+    elseif action=="forms" then
+      state.view,state.lookSpecies="forms",model.pokemon.species
+      state.compare,state.flip,session.dirty=false,{false,true},true
+    elseif action=="flip" then
+      state.flip[index]=not state.flip[index]
+      session.dirty=true
+    elseif action=="compare" then
+      state.compare=not state.compare
+      state.otherIndex=model.left%#model.looks+1
+      state.flip,session.dirty={false,not state.compare},true
+    elseif action=="other_prev" or action=="other_next" then
+      state.otherIndex=displayRuntime.PokedexPage.nextLook(model,true,action=="other_prev" and -1 or 1)
+      session.dirty=true
+    elseif action=="tool" and state.switchDex and model.tools[index] then
+      local national=model.tools[index].national
+      if national~=state.national then
+        state.national,state.selected,state.page=national,nil,1
+        state.habitatPlan,session.dirty=nil,true
+      end
     elseif action == "species" then
       displayRuntime.selectPokedexSpecies(model.entries[index].index)
     elseif action == "stats" or action == "habitat" or action == "moves" or action == "evolutions" then
@@ -125,9 +186,26 @@ return function(
     end
   end
 
-  function displayRuntime.tapBag(x, y)
+  -- A registered tool can change Last Used while a finger is down.
+  -- Compare the displayed choice with the live one, including its item.
+  local function bagTarget(model,x,y)
+    if y<HEADER and x<22 then return "back" end
+    local action,index=THEME.hgss:bagHit(x*THEME.hgssScale,y*THEME.hgssScale,model)
+    if action=="recent" then return action,index,model.recent.id end
+    if action=="item" then return action,index,model.entries[index].id end
+    if action=="action" then return action,index,model.detail.id,model.actions[index].id end
+    return action,index
+  end
+
+  function displayRuntime.tapBag(x, y, down)
     local state = displayRuntime.bag
-    if y < HEADER and x < 22 then
+    local model = displayRuntime.bagModel()
+    local action,value,id,command=bagTarget(model,x,y)
+    if down and down.bagView then
+      local a,v,item,choice=bagTarget(down.bagView,down.x,down.y)
+      if a~=action or v~=value or item~=id or choice~=command then return end
+    end
+    if action=="back" then
       if state.detail then
         state.detail, state.message = nil, nil
       else
@@ -136,9 +214,6 @@ return function(
       session.dirty = true
       return
     end
-    local model = displayRuntime.bagModel()
-    local action, value = THEME.hgss:bagHit(
-      x * THEME.hgssScale, y * THEME.hgssScale, model)
     if action == "pocket" then
       displayRuntime.cycleBagPocket(value)
     elseif action == "page" then

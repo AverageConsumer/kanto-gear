@@ -155,14 +155,18 @@ return function(H, ui, K)
         self:startMenuIcon(entry.kind, sx + floor((d - 15) / 2), sy + floor((d - 15) / 2))
       end
       local reserved = target and 94 or entry.right and 78 or 0
+      local stats = target and self:battleTargetStats(entry, w - 52 - reserved)
       self:partyInfoCentered(self:fitPartyInfo(entry.label, w - 52 - reserved), x + 40,
-        y, w - 52 - reserved, h, entry.disabled and c.mutedInk or c.ink)
+        y - (stats and 6 or 0), w - 52 - reserved, h, entry.disabled and c.mutedInk or c.ink)
+      if stats then
+        self:partyInfoCentered(stats, x + 40, y + 7, w - 52 - reserved, h, c.ink)
+      end
       if target then
         local bx, by, bw, bh = x + w - 94, y + 5, 86, h - 10
         local fill = mix(c.surface, target, self.dark and 0.32 or 0.2)
         if cg(self) then CH(bx, by, bw, bh, 3, target); CH(bx + 1, by + 1, bw - 2, bh - 2, 2, fill)
         else RR(bx, by, bw, bh, 3, target); RR(bx + 1, by + 1, bw - 2, bh - 2, 2, fill) end
-        self:partyInfoCentered(self:fitPartyInfo(translate(entry.right), bw - 8), bx, by, bw, bh, c.ink)
+        self:battleTargetLabels(entry, bx, by, bw, bh)
       elseif entry.right then
         self:partyInfoCentered(self:fitPartyInfo(entry.right, 72), x + w - 80, y, 72, h, c.ink)
       end
@@ -224,8 +228,44 @@ return function(H, ui, K)
         self:partyInfo(delta, px + 3, y + 16, WHITE)
       end
     end
-    local pressed = self:beginPress(42, 170, 156, 34, model.enabled ~= false)
-    local a = K.rampOf(model.enabled == false and colors.silverDark or (cg(self) and hex("1ea5d8") or hex("3ea04c")))
+    self:continueButton(model.enabled)
+  end
+
+  function H:inscription(model)
+    self:v4Backdrop(1)
+    self:v4Window(12, 9, 216, 150)
+    if model.drawMap then model.drawMap(18, 15, 204, 111) end
+    self:partyInfoCentered(self:fitPartyInfo(model.area or translate("UNKNOWN AREA"), 196),
+      22, 128, 196, 24, self.colors.ink)
+    self:continueButton()
+  end
+
+  function H:dexRegistration(entry,G)
+    self:v4Backdrop(1)
+    self:v4Window(12,9,216,150)
+    self:partyInfoCentered(translate("POKEDEX"),22,13,196,22,self.colors.green)
+    self:v4Seat(76,36,88)
+    local w,h=entry.picture:getDimensions()
+    local scale=min(80/w,80/h)
+    G.setColor(1,1,1,1)
+    G.draw(entry.picture,120-w*scale/2,80-h*scale/2,0,scale,scale)
+    self:partyInfoCentered(self:fitPartyInfo(entry.label,196),22,126,196,24,self.colors.ink)
+    self:continueButton(entry.enabled)
+  end
+
+  function H:blackout(destination)
+    self:v4Backdrop(1)
+    self:v4Window(12, 16, 216, 140)
+    self:v4Seat(86, 27, 68)
+    self:partyInfoCentered(translate("DESTINATION"), 22, 98, 196, 22, self.colors.green)
+    self:partyInfoCentered(self:fitPartyInfo(destination, 196), 22, 120, 196, 24, self.colors.ink)
+    self:continueButton()
+  end
+
+  function H:continueButton(enabled)
+    local colors = self.colors
+    local pressed = self:beginPress(42, 170, 156, 34, enabled ~= false)
+    local a = K.rampOf(enabled == false and colors.silverDark or (cg(self) and hex("1ea5d8") or hex("3ea04c")))
     local off = self:v4Button(42, 170, 156, 34, a, { radius = 6, lip = 4, chamfer = 6 })
     self:partyInfoCentered(translate("CONTINUE"), 50, 168 + off, 140, 34, WHITE)
     self:endPress(pressed)
@@ -282,7 +322,9 @@ return function(H, ui, K)
     K.CIRCrows(38, 67, 42, 21, 42, mix(colors.surface, accent, self.dark and 0.42 or 0.32))
     self:toolIcon(action.icon, 45, 76, accent)
     self:partyInfo(self:fitPartyInfo(action.label, 116), 86, 72, colors.ink, 116, "center")
-    self:partyType(translate(action.prompt or "USE NOW?"), 86, 94, colors.green, 116)
+    local prompt = action.destination and self:fitPartyType(action.destination, 116)
+      or translate(action.prompt or "USE NOW?")
+    self:partyType(prompt, 86, 94, colors.green, 116)
     for index, option in ipairs({ "YES", "NO" }) do
       local x = index == 1 and 39 or 126
       local pressed = self:beginPress(x, 124, 75, 27)

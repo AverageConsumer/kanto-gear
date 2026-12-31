@@ -60,7 +60,12 @@ return function(H, ui, draw)
   end
 
   function H:pokedex(model)
+    if model.view=="search" then
+      ui.graphics.setColor(1,1,1,1)
+      return ui.graphics.draw(model.image,0,30,0,240/256,240/256)
+    end
     if model.view == "profile" then return self:pokedexProfile(model) end
+    if model.view == "forms" then return self:pokedexForms(model) end
     if model.view == "area" then return self:pokedexArea(model) end
     if model.view == "cry" then return self:pokedexCry(model) end
     if model.view == "size" then return self:pokedexSize(model) end

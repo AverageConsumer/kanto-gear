@@ -48,6 +48,9 @@ return function(CH, CIRC, H, K, R, RR, WHITE, cg, floor, hex, max, min, mix, tra
     if item.detail then
       self:partyInfo(self:fitPartyInfo(item.detail, 62), x + 41, y + 17, colors.green, 62)
     end
+    if item.registeredSlot then
+      qtyPill(self, "#" .. item.registeredSlot, x + 65, y + 28)
+    end
     qtyPill(self, count, x + 106, y + 28)
     self:detailChevron(x + 104, y + 7, colors.mutedInk, false)
     self:endPress(pressed)

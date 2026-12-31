@@ -20,6 +20,23 @@ return function(
     end
   end
 
+  -- Empty space between Gear cards is not part of the compact grid.
+  local function partyHit(x, y, count)
+    if THEME.style == "hgss" then return THEME.hgss:partySlot(x, y, count) end
+    return partySlotAt(x, y, count)
+  end
+
+  local function partyActionHit(x, y, rows)
+    if y < HEADER and x < 24 then return "back" end
+    if THEME.style == "hgss" then
+      local index = THEME.hgss:partyActionAt(x * THEME.hgssScale, y * THEME.hgssScale, #rows)
+      local row = index and rows[index]
+      return row and row.enabled ~= false and row.id
+    end
+    if inside(x, y, 14, 37, 132, 38) then return "stats" end
+    if inside(x, y, 14, 84, 132, 38) then return "swap" end
+  end
+
   local function tap(x, y, down)
     if displayRuntime.noticeTap and displayRuntime.noticeTap(x, y) then return end
     if session.battle and currentBattleUIMode() == "info" then
@@ -83,10 +100,8 @@ return function(
       if y < HEADER and x < 24 then
         press("b")
       else
-        local slot = THEME.style == "hgss"
-          and THEME.hgss:partySlot(x, y, #fieldPartyData)
-          or partySlotAt(x, y, #fieldPartyData)
-        if slot then
+        local slot = partyHit(x, y, #fieldPartyData)
+        if slot and (not down or partyHit(down.x, down.y, #fieldPartyData) == slot) then
           fieldParty.index = slot
           displayRuntime.bag.pending.mon = fieldPartyData[slot]
           press("a")
@@ -126,10 +141,12 @@ return function(
     end
     if mode ~= "active" then return end
     if THEME.style == "hgss" and (session.page == "POKEGEAR" or session.page == "POKENAV") then
-      displayRuntime.tapDeviceApp(x * THEME.hgssScale, y * THEME.hgssScale)
+      displayRuntime.tapDeviceApp(x * THEME.hgssScale, y * THEME.hgssScale, down)
       return
     end
-    if THEME.style == "hgss" and session.page == "HOME" then
+    -- Tool widgets keep Home underneath the target picker or confirmation.
+    if THEME.style == "hgss" and session.page == "HOME"
+        and not session.fieldChoice and not session.pendingAction then
       displayRuntime.tapHome(x * THEME.hgssScale, y * THEME.hgssScale)
       return
     elseif THEME.style == "hgss" and session.page == "STORE" then
@@ -151,7 +168,7 @@ return function(
       displayRuntime.tapCalendar(x * THEME.hgssScale, y * THEME.hgssScale)
       return
     elseif THEME.style == "hgss" and session.page == "SHINY" then
-      displayRuntime.tapShinyHunt(x * THEME.hgssScale, y * THEME.hgssScale)
+      displayRuntime.tapShinyHunt(x * THEME.hgssScale, y * THEME.hgssScale, down)
       return
     elseif THEME.style == "hgss" and session.page == "PSS" then
       if y * THEME.hgssScale < 30 and x * THEME.hgssScale < 27 then
@@ -159,11 +176,11 @@ return function(
         else
           session.page, displayRuntime.home.activeApp = "HOME", nil
         end
-      else displayRuntime.pss:hit(x * THEME.hgssScale, y * THEME.hgssScale) end
+      else displayRuntime.pss:hit(x * THEME.hgssScale, y * THEME.hgssScale, down) end
       session.dirty = true
       return
     elseif THEME.style == "hgss" and session.page == "BAG" then
-      displayRuntime.tapBag(x, y)
+      displayRuntime.tapBag(x, y, down)
       return
     elseif THEME.style == "hgss" and session.page == "SETTINGS" then
       displayRuntime.tapSettings(x * THEME.hgssScale, y * THEME.hgssScale)
@@ -177,28 +194,22 @@ return function(
         and mod.world:canReorderParty()
       if THEME.style == "hgss" and THEME.hgss.partyActionClosing then return end
       local rows = THEME.style == "hgss" and displayRuntime.partyActionRows(slot) or {}
-      local index = THEME.style == "hgss" and THEME.hgss:partyActionAt(
-        x * THEME.hgssScale, y * THEME.hgssScale, #rows)
-      local row = index and rows[index]
-      local action = row and (row.id == "stats" and 1 or row.id == "swap" and 2 or row.id)
-      if y < HEADER and x < 24 then
+      local action = partyActionHit(x, y, rows)
+      if down and action ~= partyActionHit(down.x, down.y, rows) then return end
+      if action == "back" then
         if THEME.style == "hgss" then
           THEME.hgss:endPartyAction(love.timer.getTime())
         else
           session.partyActionSlot = nil
         end
-      elseif mon and (action == 1
-          or THEME.style ~= "hgss" and inside(x, y, 14, 37, 132, 38)) then
+      elseif mon and action == "stats" then
         displayRuntime.openPartySummary(slot)
-      elseif canSwap and (action == 2
-          or THEME.style ~= "hgss" and inside(x, y, 14, 84, 132, 38)) then
+      elseif canSwap and action == "swap" then
         if THEME.style == "hgss" then
-          hgssRuntime.beginAnimation("party_swap", {
-            source = slot, actionCount = 2,
-          })
+          hgssRuntime.beginAnimation("party_swap", { source = slot, rows = rows })
         end
         session.partyActionSlot, session.partyMoveFrom = nil, slot
-      elseif mon and action == "item" and row.enabled ~= false then
+      elseif mon and action == "item" then
         if displayRuntime.openHeldItem(slot) then session.partyActionSlot = nil end
       end
       session.dirty = true
@@ -214,7 +225,7 @@ return function(
       return
     end
     if session.fieldChoice then
-      tapFieldChoice(x, y)
+      tapFieldChoice(x, y, down)
       return
     end
     if session.pendingFly then
@@ -284,7 +295,8 @@ return function(
       if y < HEADER and x < 22 then
         session.page, displayRuntime.home.activeApp = "HOME", nil
         session.dirty = true
-      elseif THEME.hgss:stepsHit(x, y) == "reset" then
+      elseif assist("journey_stats") and THEME.hgss:stepsHit(x, y) == "reset"
+          and (not down or THEME.hgss:stepsHit(down.x, down.y) == "reset") then
         session.steps = 0
         mod.save:set("steps", session.steps)
         session.dirty = true
@@ -295,7 +307,8 @@ return function(
     if session.trainerStepsOpen then
       if y < HEADER and x < 22 then
         session.trainerStepsOpen, session.dirty = false, true
-      elseif inside(x, y, 34, 105, 92, 28) then
+      elseif assist("journey_stats") and inside(x, y, 34, 105, 92, 28)
+          and (not down or inside(down.x, down.y, 34, 105, 92, 28)) then
         session.steps = 0
         mod.save:set("steps", session.steps)
         session.dirty = true
@@ -314,7 +327,7 @@ return function(
       displayRuntime.tapPokedex(x, y)
       return
     end
-    if THEME.style == "hgss" and displayRuntime.home.activeApp
+    if THEME.style == "hgss" and displayRuntime.home.activeApp and not session.partyMoveFrom
         and y < HEADER and x < 22
         and not (session.page == "LOCAL" and (displayRuntime.explorer.locationPreview or not displayRuntime.explorer.mapFull)) then
       if session.page == "LOCAL" then displayRuntime.stopWalk() end
@@ -344,8 +357,10 @@ return function(
     end
     if session.page == "LOCAL" and THEME.style == "hgss" then
       if displayRuntime.explorer.locationPreview then
-        local action = THEME.hgss:achievementsHit(x * 1.5, y * 1.5)
-        if action == "location_scope" then
+        local action,value = THEME.hgss:achievementsHit(x * THEME.hgssScale, y * THEME.hgssScale)
+        if action=="pickup" and value==displayRuntime.explorer.locationPreview.location then
+          displayRuntime.travelTargets.startPickup(value)
+        elseif action == "location_scope" then
           local preview = displayRuntime.explorer.locationPreview
           preview.locationPoint = preview.locationPoint == preview.location and preview.locationEntrance or preview.location
           session.dirty = true
@@ -378,16 +393,28 @@ return function(
         displayRuntime.stopWalk()
         return
       end
+      if (not action or action == "player_scan") and displayRuntime.ds and (not drag or drag.onPlayer)
+          and displayRuntime.tryStandingExit(model, x * THEME.hgssScale, y * THEME.hgssScale) then return end
       if action == "wild" or action == "items" or action == "trainers" then
         displayRuntime.stopWalk()
         displayRuntime.explorer.mapFull = false
         displayRuntime.explorer.view = action
         displayRuntime.explorer.selected, displayRuntime.explorer.page,
           displayRuntime.explorer.detailPage = nil, 1, 1
+      elseif action == "pickup" and model.canPickUp then
+        if model.selected.remote then
+          return displayRuntime.travelTargets.startPickup(model.selected)
+        end
+        local selected = model.selected
+        local plan, reason, approach = displayRuntime.ds:pickupRoute(selected)
+        displayRuntime.recenterExplorer()
+        if plan then
+          displayRuntime.followInteraction(plan,function() return displayRuntime.ds:pickupRoute(selected) end)
+        elseif approach then
+          displayRuntime.travelTargets.startPickup(selected)
+        else displayRuntime.walkField.blocked(reason) end
       elseif action == "map_toggle" or action == "recenter" or action == "show_target" then
-        displayRuntime.stopWalk()
-        local e = displayRuntime.explorer
-        e.mapFull, e.selected, e.view, e.page = true, nil, nil, 1
+        displayRuntime.recenterExplorer()
         if action == "show_target" then
           displayRuntime.focusTarget(model)
         end
@@ -407,6 +434,8 @@ return function(
         model.filters.wildScope = action == "wild_here" and "HERE" or "ROUTE"
         displayRuntime.explorer.page, displayRuntime.explorer.selected = 1, nil
       elseif action == "player_scan" then
+        local player=model.player
+        displayRuntime.explorer.scanOrigin=player and {x=player.x,y=player.y,mapId=player.mapId}
         displayRuntime.explorer.scanFrame = 0
         displayRuntime.explorer.scanStarted = love.timer.getTime()
         displayRuntime.explorer.scanHintSeen = true
@@ -439,9 +468,31 @@ return function(
       session.dirty = true
       return
     end
-    if session.page == "LOCAL" and assist("area_map") and inside(x, y, 126, 18, 34, 30) then
-      session.localMapZoom = session.localMapZoom % 3 + 1
-      session.dirty = true
+    if session.page == "LOCAL" and assist("area_map") then
+      local zoom = inside(x, y, 126, 18, 34, 30)
+      if down and down.compact and (down.compactMoved or (down.x-x)^2+(down.y-y)^2 >= 16
+          or zoom ~= inside(down.x, down.y, 126, 18, 34, 30)) then return end
+      if zoom then
+        session.localMapZoom = session.localMapZoom % 3 + 1
+        session.dirty = true
+        return
+      end
+      -- Use the painted transform from first contact, before a moving
+      -- camera can recenter. Never target a blank margin or a stale map.
+      local model = displayRuntime.explorer.compact
+      if down then
+        if not down.compact then return end
+        model,x,y = down.compact,down.x,down.y
+      end
+      if not model or model.overview ~= session.localMap or model.zoom ~= session.localMapZoom then return end
+      local l = model.walkLayout
+      x,y = x+.5,y+.5
+      if x<l.left or y<l.top or x>=l.left+model.overview.width*l.tileSize
+          or y>=l.top+model.overview.height*l.tileSize
+          or not inside(x,y,l.innerX,l.innerY,l.innerW,l.innerH) then return end
+      if not displayRuntime.tryStandingExit(model,x,y) then
+        displayRuntime.walkTo(model,x,y,down and displayRuntime.Home.longPress(love.timer.getTime()-down.at,0,0))
+      end
       return
     end
     if session.page == "MAP" and THEME.style == "hgss" then
@@ -487,9 +538,8 @@ return function(
         return
       end
       local party = session.game.save.party or {}
-      local slot = THEME.style == "hgss"
-        and THEME.hgss:partySlot(x, y, #party)
-        or partySlotAt(x, y, #party)
+      local slot = partyHit(x, y, #party)
+      if down and slot ~= partyHit(down.x, down.y, #party) then return end
       local mon = slot and party[slot]
       if mon and session.partyMoveFrom then
         local from = session.partyMoveFrom
@@ -518,7 +568,7 @@ return function(
         local action, index, rodIndex = THEME.hgss:toolsHit(x * THEME.hgssScale,
           y * THEME.hgssScale, view)
         local model = index and actions[index]
-        local armed = view.armed
+        local armed = view.armed and session.toolArmed
         -- Any other tap releases a waiting location move; it never fires late.
         if session.toolArmed then session.toolArmed, session.dirty = nil, true end
         if action == "prev" or action == "next" then
@@ -532,11 +582,12 @@ return function(
         elseif action == "action" and model.radar then
           session.radarOpen, session.radarFrame, session.radarStarted = true, 0, love.timer.getTime()
           session.dirty = true
-        elseif action == "action" and (model.id == "dig" or model.id == "teleport")
-            and armed ~= model.id then
-          -- Location moves leave the area, so they ask for a second tap in
-          -- place instead of opening a dialog.
-          session.toolArmed, session.dirty = { id = model.id, key = session.toolsKey }, true
+        elseif action == "action" and (model.id == "dig" or model.id == "teleport") then
+          if armed and armed.id == model.id then
+            useTool(armed)
+          else
+            session.toolArmed, session.dirty = displayRuntime.toolConfirmation(model.action), true
+          end
         elseif action == "action" then
           displayRuntime.activateTool(model.action, nil, true)
         end

@@ -107,8 +107,9 @@ return function(H, G, translate, format)
     local x, y, w, h = self:homeRect(tile)
     local accent = self.dark and c.greenLight or c.green
     self:homeTile(x, y, w, h, c.amber, selected)
-    self:homeWidgetHeader(x, y, w, area and area.name or "STAMPS",
-      c.green, c.greenLight, model.editing, area ~= nil)
+    local location = area or stamp.pending
+    self:homeWidgetHeader(x, y, w, location and location.name or "STAMPS",
+      c.green, c.greenLight, model.editing, location ~= nil)
     local step = stamp.step
     local ringed = area and mode ~= "vanilla" and area.tier and area.tier ~= "none"
     if ringed then
@@ -123,8 +124,8 @@ return function(H, G, translate, format)
       self:partyType(self:fitPartyType(value, width), left, top, tint, width)
     end
     if not area then
-      small(translate("UNKNOWN AREA"), y + 34, c.ink)
-      small(translate("KEEP EXPLORING"), y + 49, c.mutedInk)
+      small(translate(stamp.pending and "LOADING AREA" or "UNKNOWN AREA"), y + 34, c.ink)
+      if not stamp.pending then small(translate("KEEP EXPLORING"), y + 49, c.mutedInk) end
       return
     end
     local status = translate(area.complete and "AREA COMPLETE" or "KEEP EXPLORING")
@@ -272,12 +273,6 @@ return function(H, G, translate, format)
         self:detailChevron(215, y + 2, accent, true)
       end
     end
-    if model.loading then
-      self:panel(6, 76, 228, 68, false)
-      label(translate("LOADING AREA"), 12, 90, 216, 18, quiet)
-      label("...", 12, 115, 216, 12, accent, true)
-      return
-    end
     local view, area = model.view, model.area
     if view == "goals" or view == "album" or view == "moments" then
       for i, tab in ipairs({ { "GOALS", "goals" }, { "STAMP BOOK", "album" }, { "MOMENTS", "moments" } }) do
@@ -295,6 +290,13 @@ return function(H, G, translate, format)
         end
       end
       if self.v4AchievementTabs then self:v4AchievementTabs(view, model.momentsUnseen) end
+    end
+    -- Moments are stored independently of the area scan. Keep the tabs live.
+    if model.loading then
+      self:panel(6, 76, 228, 68, false)
+      label(translate("LOADING AREA"), 12, 90, 216, 18, quiet)
+      label("...", 12, 115, 216, 12, accent, true)
+      return
     end
     if (view == "moments" or view == "moment") and self.momentsView then
       return self:momentsView(model, { hit = hit, card = card, label = label, name = name })
@@ -514,15 +516,23 @@ return function(H, G, translate, format)
       self:pokedexHabitat(model.habitat)
     elseif view == "location" and model.location then
       local row, point = model.location, model.locationPoint or model.location
-      local height = model.entrance and 105 or 129
+      local height = (model.entrance or model.canPickup) and 105 or 129
       self:panel(6, 34, 228, height, false)
       if model.drawLocation then model.drawLocation(10, 38, 220, height - 8)
       else name(translate("MAP PREVIEW UNAVAILABLE"), 16, 65, 208, 60, quiet) end
       if model.entrance then
-        card(6, 145, 228, 21, "location_scope", nil, function()
+        local width=model.canPickup and 112 or 228
+        card(6, 145, width, 21, "location_scope", nil, function()
           self:partyInfoCentered(self:fitPartyInfo(
-            translate(model.inside and "SHOW ENTRANCE" or "SHOW INSIDE"), 216),
-            12, 145, 216, 21, accent)
+            translate(model.inside and "SHOW ENTRANCE" or "SHOW INSIDE"), width-12),
+            12, 145, width-12, 21, accent)
+        end)
+      end
+      if model.canPickup then
+        local x,width=model.entrance and 122 or 6,model.entrance and 112 or 228
+        card(x,145,width,21,"pickup",row,function()
+          self:partyInfoCentered(self:fitPartyInfo(translate(row.dsGift and "GO TALK" or "GO PICK UP"),width-12),
+            x+6,145,width-12,21,accent)
         end)
       end
       self:panel(6, 172, 228, 38, false)
@@ -530,10 +540,15 @@ return function(H, G, translate, format)
       local status = row.state == "later" and "LATER"
         or row.state == "unavailable" and "NO LONGER AVAILABLE"
       local floor = model.locationFloor == "ROOF" and translate("ROOF") or model.locationFloor
-      label(model.section .. (floor and "  " .. floor or "")
-        .. "  " .. (model.entrance and not model.inside and translate("ENTRANCE")
-        or status and translate(status) or format("TILE %d, %d", point.x, point.y)),
-        12, 196, 216, 10, quiet, true)
+      local section = model.section
+      if floor and section:sub(-#floor) ~= floor then section = section .. "  " .. floor end
+      local detail = model.entrance and not model.inside and translate("ENTRANCE")
+        or status and translate(status) or format("TILE %d, %d", point.x, point.y)
+      local line = section .. "  " .. detail
+      if self:fitPartyType(line, 216) ~= line then
+        line = self:fitPartyType(section, 136) .. "  " .. detail
+      end
+      label(line, 12, 196, 216, 10, quiet, true)
     end
   end
 end

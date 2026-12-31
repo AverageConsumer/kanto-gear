@@ -104,15 +104,21 @@ return function(
     end
   end
 
+  local function drawBattleBackdrop()
+    if displayRuntime.ds and displayRuntime.ds.four and session.battle.safariBalls ~= nil then
+      drawSafari()
+    else drawBattleRoot() end
+  end
+
   local function drawBattleLocked(title)
     if currentBattleUIMode() == "standard" then
-      drawBattleRoot()
+      drawBattleBackdrop()
       drawDim(0.48, session.battle.prompt == "advance" and not session.battle.nativeInputLocked)
     elseif currentBattleUIMode() ~= "info" then
       displayRuntime.drawOwnedBattleMessage(session.battle.nativeMessage or session.battle.message,
         session.battle.prompt == "advance", title and THEME:translate(title))
     elseif THEME.style == "hgss" then
-      drawBattleRoot(); drawDim(0.55)
+      drawBattleBackdrop(); drawDim(0.55)
     else
       drawUnavailableMenu()
     end
@@ -152,7 +158,8 @@ return function(
     for i, label in ipairs(labels) do
       local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
       button(3 + col * 78, 94 + row * 24, 76, 22,
-             THEME:translate(label), session.battle.menuIndex == i)
+             THEME:translate(label), session.battle.menuIndex == i,
+             i == (session.battle.safariBalls and 1 or 3) and displayRuntime.ballChanceLabel() or nil)
     end
   end
 
@@ -191,7 +198,8 @@ return function(
 
   local function drawFullBattleRoot()
     drawFullBattleStatuses()
-    drawFullBattleActions({ "FIGHT", "PKMN", "ITEM", "RUN" })
+    local item = session.battle.sportBalls and THEME:format("BALL x%d", session.battle.sportBalls) or "ITEM"
+    drawFullBattleActions({ "FIGHT", "PKMN", item, session.battle.itemUsed and "ITEM USED" or session.battle.backToFirst and "BACK" or "RUN" })
   end
 
   local function drawFullSafari()
@@ -265,7 +273,8 @@ return function(
           local rows = hgssRuntime.battleStatuses() or {}
           for _, row in ipairs(rows) do
             if row.side == "enemy" and not row.absent then
-              local ok, info = pcall(compat.enemyInfo, row, session.game.data, session.game.save)
+              local foe = displayRuntime.ds and displayRuntime.ds.four and row.source or row
+              local ok, info = pcall(compat.enemyInfo, foe, session.game.data, session.game.save)
               if ok and info and info.types[1] and assist("enemy_details") then
                 row.type, row.type2 = info.types[1], info.types[2] or info.types[1]
                 row.typeLabel = THEME:typeName(row.type, mod.content)
@@ -472,6 +481,25 @@ return function(
       drawMoveInfo(session.moveInfo)
     elseif session.battle.prompt == "forget" then
       displayRuntime.drawForgetMoves()
+    elseif displayRuntime.ds and displayRuntime.ds.four and session.battle.prompt == "target" then
+      local rows,title=displayRuntime.ds:targetRows(session.battle,assist("type_hints"))
+      if THEME.style~="hgss" and title=="CHOOSE TARGET" then title="TARGET" end
+      header(THEME:translate(title), true)
+      if THEME.style=="hgss" then
+        render.G.push()
+        render.G.scale(1/THEME.hgssScale,1/THEME.hgssScale)
+        THEME.hgss:startMenu({entries=rows,fixedLayout=true})
+        render.G.pop()
+      else
+        for i,row in ipairs(rows) do
+          local stats = {}
+          if row.targetPower then stats[#stats+1]=THEME:translate("PWR").." "..row.targetPower end
+          if row.targetAccuracy then stats[#stats+1]=THEME:translate("ACC").." "..row.targetAccuracy.."%" end
+          if row.effectiveness then stats[#stats+1]=effectLabel(row.effectiveness) end
+          button(4,18+(i-1)*31,152,28,row.label.."  "..THEME:translate(row.right),row.selected,
+            #stats>0 and fit(table.concat(stats,"  "),24) or nil)
+        end
+      end
     elseif session.battle.prompt == "moves" then
       drawMoves()
     elseif session.battle.prompt ~= "menu" then

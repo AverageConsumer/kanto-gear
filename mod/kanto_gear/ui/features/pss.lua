@@ -59,6 +59,8 @@ return function(H, G, tr, fmt)
     -- the skin draws real trainer sprites through this hook (see main.lua)
     self.pssDrawTrainer = state.drawTrainer
     local function hit(x,y,w,h,action,value)
+      if action=="battle" or action=="trade" then value=state.selected
+      elseif action=="ready" then value=state.enabled end
       state.hits[#state.hits+1]={x=x,y=y,w=w,h=h,action=action,value=value}
     end
     local function label(text,x,y,w,h,tint)
@@ -125,13 +127,14 @@ return function(H, G, tr, fmt)
     if state.selected then
       local row=state.selectedRow
       local available = row and row.canInvite
+      local place = row and places[row.where] and tr(places[row.where])
       local reason = state.notice or (not state.session and "HOST UPDATE NEEDED"
         or not state.ready and "SET YOUR STATUS TO READY" or not available and "PLAYER NOT READY")
       if self.v4PssCard then
         self:v4PssCard(row and row.name or tr(state.state == "online" and "PLAYER LEFT"
             or states[state.state] or "OFFLINE"), row and tr(versions[row.version] or "UNKNOWN GAME"),
           row and tr(row.ready and "READY" or statuses[row.status] or "ONLINE"), row and (row.ready and "ready" or "online") or "offline",
-          reason and tr(reason), 110, nil, row)
+          reason and tr(reason), 110, nil, row, place)
       else
       self:panel(7,33,226,110)
       person(120,43,row and c.blue or c.disabledInk)
@@ -142,6 +145,7 @@ return function(H, G, tr, fmt)
         label(tr(row.ready and "READY" or statuses[row.status] or "ONLINE"),15,102,210,15,
           row.ready and c.green or c.mutedInk)
       end
+      if place then label(place,12,107,216,12,c.mutedInk) end
       if reason then label(tr(reason),12,121,216,16,c.mutedInk) end
       end
       button("BATTLE",7,154,109,28,available and "battle" or nil)

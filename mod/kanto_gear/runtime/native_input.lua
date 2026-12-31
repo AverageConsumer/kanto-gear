@@ -135,13 +135,24 @@ return function(
 
   mod.hooks:wrap("item.use", function(next, useGame, ...)
     local id = select(2, ...)
+    local ds,battle=displayRuntime.ds,select(1, ...)
+    local previous,player
     local ours = useGame == displayRuntime.sourceGame or useGame == session.game
     if ours then
       if displayRuntime.gen3 then
         id = displayRuntime.gen3.Items.toNumericId(id)
         displayRuntime.gen3:refresh()
       end
-      displayRuntime.recentItem:watch(session.game.save, id)
+      local counter
+      if ds and ds.four and not battle then
+        previous,player=ds:toolState(id),ds.game.player
+        if previous==nil then counter=ds:bagUseCounter(id) end
+      end
+      if previous~=nil then
+        displayRuntime.recentItem.pending=nil
+      else
+        displayRuntime.recentItem:watch(session.game.save, id, counter)
+      end
     end
     local function capture(...) return { n = select("#", ...), ... } end
     local result = capture(next(useGame, ...))
@@ -149,7 +160,9 @@ return function(
     if ours then
       if displayRuntime.gen3 then displayRuntime.gen3:refresh() end
       if displayRuntime.recentItem:poll(session.game.save) then session.dirty = true end
-      -- Game path [Gen 3]: reusable tools report success directly; merely opening TM/berry containers or target prompts is not completed use.
+      if previous~=nil and ds.game.player==player and ds:toolState(id)~=previous then
+        if displayRuntime.recentItem:remember(session.game.save,id) then session.dirty=true end
+      end
       -- Reusable Gen3 field tools report success directly; opening a
       -- container or a target/teaching prompt is not successful use.
       if displayRuntime.gen3 and a == true and b ~= "tm" and b ~= "tm_case"

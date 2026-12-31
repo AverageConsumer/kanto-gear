@@ -353,6 +353,30 @@ do
     "Gen 2 guide uses native weighted encounter slots")
 end
 
+do
+  local function bag(odds)
+    return { itemIndex = 1, items = { { id = "POKE_BALL", count = 5 },
+      { id = "DUSK_BALL", count = 3, catchChance = odds } } }
+  end
+  assert(prepareBattleSnapshot({itemTargets={[2]="EMBARGO"}},{itemTargets={[2]=3}}))
+  assert(not prepareBattleSnapshot({itemTargets={[2]=3}},{itemTargets={[2]=3}}))
+  local locked=bag(33.7)
+  local rows={}
+  assert(prepareBattleSnapshot({ppRows=rows},{ppRows={}}))
+  assert(not prepareBattleSnapshot({ppRows=rows},{ppRows=rows}))
+  local blocked={itemBlocks={X_ATTACK="EMBARGO"}}
+  local more={itemBlocks={X_ATTACK="EMBARGO",DIRE_HIT="NO EFFECT"}}
+  assert(prepareBattleSnapshot(blocked,more) and prepareBattleSnapshot(more,blocked))
+  assert(prepareBattleSnapshot(blocked,{itemBlocks={X_ATTACK="NO EFFECT"}}))
+  assert(not prepareBattleSnapshot(blocked,{itemBlocks={X_ATTACK="EMBARGO"}}))
+  locked.ballBlock="NO SPACE"
+  assert(prepareBattleSnapshot(locked,bag(33.7)))
+  assert(not prepareBattleSnapshot(bag(33.7), bag(33.7)))
+  assert(prepareBattleSnapshot(bag(33.7), bag(100)))
+  assert(prepareBattleSnapshot(bag(100), bag(nil)))
+  assert(prepareBattleSnapshot(bag(nil), { itemIndex = 1, items = {} }))
+end
+
 assert(not prepareBattleSnapshot({}, {})
        and prepareBattleSnapshot({ moveIndex = 1 }, { moveIndex = 2 })
        and prepareBattleSnapshot({ itemIndex = 1 }, { itemIndex = 2 })

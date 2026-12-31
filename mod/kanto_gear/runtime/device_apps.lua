@@ -1,4 +1,4 @@
-return function(THEME, compat, displayRuntime, header, render, screenState, session)
+return function(THEME, compat, displayRuntime, header, render, screenState, session, assist)
   local keys = { "left", "up", "down", "right", "a", "b" }
   local labels = { "<", "^", "v", ">", "A", "B" }
   local navSlots = { map = 0, condition = 1, contacts = 2, ribbons = 3 }
@@ -117,7 +117,8 @@ return function(THEME, compat, displayRuntime, header, render, screenState, sess
   local function refresh(app)
     local live = function() return active(app) end
     if displayRuntime.ds then
-      app.view = displayRuntime.ds:gearView(app.native, app.view, live)
+      local ds = displayRuntime.ds
+      app.view = ds:gearView(app.native, app.view, live, ds.four and not app.native.card and assist("area_map"))
     elseif app.id == "pokegear" then
       app.view = displayRuntime.PokegearPage.project(app.native, session.game, app.view, live)
     else
@@ -200,7 +201,9 @@ return function(THEME, compat, displayRuntime, header, render, screenState, sess
       end
       app.nav.Host.handleInput(app.input)
       app.nav.Host.update(dt or 1 / 60)
-    elseif not displayRuntime.ds then
+    elseif displayRuntime.ds then
+      displayRuntime.ds:stepRadio(app.native, dt)
+    else
       if game.currentLandmark then app.native.currentLandmark = game:currentLandmark() end
       app.native:update(dt or 1 / 60)
     end
@@ -231,14 +234,36 @@ return function(THEME, compat, displayRuntime, header, render, screenState, sess
     G.pop()
   end
 
-  function displayRuntime.tapDeviceApp(x, y)
+  -- Gear rebuilds rows on every refresh. Keep stable IDs, including
+  -- the caller and the particular ring behind an Answer button.
+  function displayRuntime.gearTouch(x, y)
+    local app = displayRuntime.deviceApp
+    local model = app and app.view and app.view.pokegearModel
+    if not model then return end
+    local action, arg = displayRuntime.PokegearPage.hit(model, x, y)
+    return action, type(arg) == "table" and arg.id or arg, app.native.contact, app.native.ring,
+      action == "station" and arg.current or false
+  end
+
+  function displayRuntime.tapDeviceApp(x, y, down)
     local app = displayRuntime.deviceApp
     if not app or app.target or not ready(app) then return end
     refresh(app)
     local press = function(key) app.pressed[key] = true end
     if displayRuntime.ds and not app.view then return end
     if app.id == "pokegear" then
+      if down and displayRuntime.ds then
+        local action, id, contact, ring, playing = displayRuntime.gearTouch(x, y)
+        if down.gearApp ~= app or down.gearAction ~= action or down.gearId ~= id
+            or down.gearContact ~= contact or down.gearRing ~= ring or down.gearPlaying ~= playing then return end
+      end
       local action, arg = displayRuntime.PokegearPage.hit(app.view.pokegearModel, x, y)
+      if action == "travel" and displayRuntime.ds then
+        local cursor = displayRuntime.regionCursor
+        cursor.fly, cursor.selected, cursor.sheet, cursor.key = false, false, nil, nil
+        displayRuntime.openHomeApp("map")
+        return
+      end
       if action and displayRuntime.ds then
         if displayRuntime.ds:applyGear(app.native, app.view.pokegearModel, action, arg) == "close" then
           displayRuntime.closeDeviceApp()

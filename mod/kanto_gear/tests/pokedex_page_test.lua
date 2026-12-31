@@ -181,6 +181,20 @@ _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
     detail=display.pokedexModel()
     T.eq(detail.rows[1].name,"???","hidden target names never leak through the actual model")
     T.eq(detail.rows[1].revealed,false,"hidden target sprites stay hidden")
+    -- Check the actual text rectangles on a wrapped Shedinja card.
+    local centered, count = H.partyInfoCentered, 0
+    H.partyInfoCentered = function(self, text, x, y, w, h, ...)
+      if text:match("^CONDITION ") then
+        count = count + 1
+        T.check(y > 127 and y + h <= 192, "each condition clears the divider and bottom border")
+      end
+      return centered(self, text, x, y, w, h, ...)
+    end
+    detail.rows[1].lines = {}
+    for i=1,6 do detail.rows[1].lines[i]="CONDITION "..i end
+    H:pokedexEvolutions(detail)
+    H.partyInfoCentered = centered
+    T.eq(count, 6, "long evolution cards retain every wrapped condition")
     display.knownSpecies=known
     def.evolutions={};detail=display.pokedexModel()
     T.eq(detail.emptyText,"NO FURTHER EVOLUTION","final forms have an explicit empty state")

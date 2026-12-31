@@ -98,11 +98,17 @@ def main():
         env = dict(os.environ)
         for key in ("node_modules", "chromium"):
             if config.get(key): env["KANTO_GEAR_" + key.upper()] = config[key]
-        browser = subprocess.run([config.get("node", "node"), str(MOD / "tests/phone_browser_test.cjs")],
-                                 cwd=ROOT, env=env, capture_output=True, timeout=120)
         log = args.report.parent / "phone-browser.log"
-        log.write_bytes(browser.stdout + browser.stderr)
-        results.append({"edition": "browser", "test": "phone_browser_test", "passed": browser.returncode == 0, "log": str(log)})
+        # The fullscreen stream alone runs for 70 seconds after the layout and video suites.
+        try:
+            browser = subprocess.run([config.get("node", "node"), str(MOD / "tests/phone_browser_test.cjs")],
+                                     cwd=ROOT, env=env, capture_output=True, timeout=240)
+            log.write_bytes(browser.stdout + browser.stderr)
+            passed = browser.returncode == 0
+        except subprocess.TimeoutExpired as exc:
+            log.write_bytes((exc.stdout or b"") + (exc.stderr or b"") + b"\nTIMEOUT after 240 seconds\n")
+            passed = False
+        results.append({"edition": "browser", "test": "phone_browser_test", "passed": passed, "log": str(log)})
     args.report.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
     failed = [r for r in results if not r["passed"]]
     for row in failed: print("FAIL", row["edition"], row["test"], "->", row["log"])

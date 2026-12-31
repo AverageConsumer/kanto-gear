@@ -17,6 +17,20 @@ if native then
     gen2Constants = dofile(native .. "/constants.lua"), gen2EventTables = dofile(native .. "/events.lua"),
     items = dofile(native .. "/items.lua"), pokemon = dofile(native .. "/pokemon.lua"),
     gen2Trainers = dofile(native .. "/trainers.lua") }, { __index = run.data })
+elseif generation == 2 then
+  -- The SDK has no imported weekly scripts. Give the Friday row tap
+  -- a real callback to discover, without touching the shared fixture.
+  data = setmetatable({
+    gen2Maps = { ROUTE_36 = {
+      callbacks = { { callback = "MAPCALLBACK_OBJECTS", scriptKey = "friday" } },
+      objects = { { scriptKey = "merchant" } } } },
+    gen2Scripts = {
+      friday = { { op = "readvar", var = 11 }, { op = "ifnotequal", value = 5, script = "closed" },
+        { op = "appear", args = { 2 } }, { op = "endcallback" } },
+      closed = { { op = "disappear", args = { 2 } }, { op = "endcallback" } },
+      merchant = { { op = "pokemart" } },
+    },
+  }, { __index = run.data })
 end
 local events, flags = {}, {}
 local world = { map = { id = "ROUTE_36" }, tod = "NITE",

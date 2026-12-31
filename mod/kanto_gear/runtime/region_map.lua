@@ -51,7 +51,14 @@ return function(
       return displayRuntime.gen3Region:model(areaName(session.mapId), compat.drawMapMarker)
     end
     if displayRuntime.ds then
-      return displayRuntime.ds:regionModel(areaName(session.mapId), compat.drawMapMarker)
+      local ds=displayRuntime.ds
+      local area=areaName(session.mapId)
+      local room=ds.four and ds.maps[ds.ids.mapNumber(session.mapId)]
+      if room and room.kind==4 then
+        -- The player marker opens this room directly, bypassing door navigation.
+        area=displayRuntime.explorerLocationName(session.mapId,displayRuntime.sectionName(session.mapId,area))
+      end
+      return ds:regionModel(area, compat.drawMapMarker, regionOverride)
     end
     local asset = loadMap()
     local region = regionOverride or compat.currentRegion() or "kanto"
@@ -173,7 +180,9 @@ return function(
       return model
     end
     if displayRuntime.ds then
-      local model = displayRuntime.homeRegionMap(true)
+      if state.sourceRegion~=region then state.sheet,state.sourceRegion=nil,region end
+      local model = displayRuntime.homeRegionMap(true,not state.fly and state.sheet or nil)
+      if not model.bothRegions then state.sheet=nil end
       if model.width then displayRuntime.RegionPage.bind(state, model) end
       return model
     end

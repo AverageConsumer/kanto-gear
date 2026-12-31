@@ -304,9 +304,13 @@ return function(H, ui, K)
     local ink = WHITE
     local shade = a.D
     local nameX = self:moveCategoryMark(move.category, x + 6, y + 6) and 10 or 0
-    self:partyName(move.name or "-", x + 7 + nameX, y + 4, ink, 88 - nameX)
-    if stab and not disabled then ART(STAR, x + 98, y + 6, { ["#"] = hex("f8e070") })
-    else self:detailChevron(x + 101, y + 8, ink) end
+    local showStar = stab and not disabled
+    local details = move.details ~= false
+    -- Keep both glyphs inside the existing detail hit area (94..111).
+    local available = (showStar and 86 or details and 92 or 99) - nameX
+    self:partyName(move.name or "-", x + 7 + nameX, y + 4, ink, available)
+    if showStar then ART(STAR, x + (details and 95 or 98), y + 6, { ["#"] = hex("f8e070") }) end
+    if details then self:detailChevron(x + (showStar and 104 or 101), y + 8, ink) end
     -- labels follow the summary rows: dark on light types, pale on dark ones,
     -- and power/accuracy sit in a recessed well that reads on every colour
     local lum = a.L[1] * 0.3 + a.L[2] * 0.59 + a.L[3] * 0.11
@@ -328,7 +332,8 @@ return function(H, ui, K)
       disabled and colors.redLight or (ppLow and hex("f8e070") or ink), 35, "right")
     RR(x + 5, y + 37, 102, 14, 3, mix(a.D, { 0, 0, 0, 1 }, 0.2))
     RR(x + 6, y + 38, 100, 12, 2, mix(a.D, a.M, 0.25))
-    local powerText, accuracyText = move.powerText or "--", move.accuracyText or "--"
+    local powerText = details and move.powerText or "--"
+    local accuracyText = details and move.accuracyText or "--"
     -- Reserve each value's measured width and a two-pixel gap before fitting
     -- translated labels; the fallback font can be wider than the Latin face.
     local powerWidth = max(0, 42 - self:partyInfoWidth(powerText) - 2)
@@ -633,6 +638,8 @@ return function(H, ui, K)
   local SAFARI = {
     bait = { art = { "....gg....", "...g.g....", ".oooooooo.", "o########o", "o#yy##yy#o", "o##yyyy##o",
       "o#yy##yy#o", "o########o", ".oooooooo." }, pal = { ["#"] = "d89848", y = "f8d878", g = "58b848" } },
+    mud = { art = { ".....oo...", ".oo.o##o..", "o##oo##do.", ".oo####do.", "..o#ww##o.", ".o######do",
+      "o######ddo", "odddddddo.", ".ooooooo.." }, pal = { ["#"] = "ae673b", w = "e9ad72", d = "754228" } },
     rock = { art = { "...oooo...", "..o####o..", ".o##ww##o.", "o###w####o", "o########o", "o#######do",
       ".o#####ddo", "..ooooooo." }, pal = { ["#"] = "a8a8a0", w = "e8e8e0", d = "707068" } },
     pokeblock = { art = { ".oooooooo.", "o#ww#####o", "o#w######o", "o######yyo", "o######yyo", "o##yy###do",
@@ -839,6 +846,16 @@ return function(H, ui, K)
     end
   end
 
+  function H:battleTargetStats(entry, width)
+    local power = entry.targetPower and translate("PWR") .. " " .. entry.targetPower
+    if not entry.targetAccuracy then return power end
+    local percent = entry.targetAccuracy .. "%"
+    if not power then return translate("ACC") .. " " .. percent end
+    local both = power .. "  " .. percent
+    if self:partyInfoWidth(both) <= width then return both end
+    return entry.targetPower .. "  " .. percent
+  end
+
   -- Target picker badge: side on top, the matchup as the shared chip below.
   function H:battleTargetLabels(entry, x, y, w, h)
     local colors = self.colors
@@ -936,7 +953,10 @@ return function(H, ui, K)
       end
       local lx = sx + d + 2
       self:partyInfoCentered(self:fitPartyInfo(label, rect.w - 12 - (lx - rect.x)),
-        lx, rect.y, rect.w - (lx - rect.x), rect.h - 4, action.enabled and WHITE or c.disabledInk)
+        lx, rect.y - (action.chance and 7 or 0), rect.w - (lx - rect.x), rect.h - 4, action.enabled and WHITE or c.disabledInk)
+      if action.chance then
+        self:partyInfoCentered(action.chance, lx, rect.y + 7, rect.w - (lx - rect.x), rect.h - 4, WHITE)
+      end
       self:endPress(pressed)
     end
   end

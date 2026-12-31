@@ -27,7 +27,7 @@ return function(
     if not ok then mod.log:warn("battle intent %s rejected: %s", kind, err) end
     if ok and kind ~= "back" then displayRuntime.haptic("confirm") end
     displayRuntime.perf:call("battle_snapshot", refreshBattle)
-    return ok == true
+    return ok == true, err
   end
 
   local function back()
@@ -52,15 +52,36 @@ return function(
     if displayRuntime.touchDispatch then displayRuntime.touchGuard.pending = true end
     if displayRuntime.ds then
       local kind, fields = displayRuntime.ds:press(key)
-      if type(kind) == "string" and submit(kind, fields) ~= true then displayRuntime.ds:refusePanel() end
+      if type(kind) == "string" then
+        local ok, reason = submit(kind, fields)
+        if not ok then displayRuntime.ds:refusePanel(reason) end
+      end
       session.dirty = true
       return
     end
     mod.input:tap(displayRuntime.sourceGame or session.game, key)
   end
 
-  function displayRuntime.tapPpItemMoves(menu, x, y)
-    if menu.enabled == false or menu.valid and not menu.valid() then return end
+  function displayRuntime.dsPanelKey(key)
+    local ds = displayRuntime.ds
+    if not session.active or not session.displayReady or not session.battle
+        or session.game.stack:top() ~= ds.panel or displayRuntime.noticeShadeActive()
+        or displayRuntime.gearModules.anyShown() then return false end
+    local panel = ds.panel
+    if key == "z" and panel.kind == "bag" then
+      local row = panel.items[panel.index]
+      if row and row.value then displayRuntime.recentItem:watch(session.game.save, row.value) end
+    end
+    if key == "z" or key == "x" then
+      press(key == "z" and "a" or "b")
+    elseif not ds:movePanelCursor(key, displayRuntime.PartyPage.direction) then
+      return false
+    end
+    session.dirty = true
+    return true
+  end
+
+  function displayRuntime.ppItemAt(menu, x, y)
     local action
     if THEME.style == "hgss" then
       action = displayRuntime.MovePage.hit(displayRuntime.moveSelectionModel(menu), x * THEME.hgssScale, y * THEME.hgssScale)
@@ -69,6 +90,12 @@ return function(
       local row = math.floor((y - 25) / 28) + 1
       if x >= 8 and x < 152 and row >= 1 and row <= #menu.items then action = row end
     end
+    return action
+  end
+
+  function displayRuntime.tapPpItemMoves(menu, x, y)
+    if menu.enabled == false or menu.valid and not menu.valid() then return end
+    local action = displayRuntime.ppItemAt(menu, x, y)
     if action == "back" then press("b")
     elseif type(action) == "number" then
       (menu.native or menu)[menu.cursor or "index"] = action
@@ -105,8 +132,16 @@ return function(
   end
 
   local function useTool(action, opts)
+    -- A release can arrive between two Field Kit polls.
+    if displayRuntime.toolTargetChanged(action) then session.dirty = true return end
     local world = displayRuntime.gen3Field or mod.world
     local ok, err = world:useFieldAction(action.id, opts)
+    -- Game4 Field Kit actions bypass the native item.use hook. Record only
+    -- deliberate tool use here, leaving automatic journey changes alone.
+    if ok and displayRuntime.ds and displayRuntime.ds.four then
+      local item=action.id=="bicycle" and "BICYCLE" or action.id=="fish" and opts and opts.rod
+      if item then displayRuntime.recentItem:remember(session.game.save,item) end
+    end
     if not ok then mod.log:warn("field action %s rejected: %s",
       tostring(action.id), tostring(err)) end
     displayRuntime.perf:call("tools", refreshTools)
@@ -122,12 +157,16 @@ return function(
     elseif action.id == "fly" and THEME.style == "hgss" then
       session.page, displayRuntime.regionCursor.fly, displayRuntime.regionCursor.selected = "MAP", true, false
     elseif (action.id == "dig" or action.id == "teleport") and not confirmed then
-      session.pendingAction = action
+      session.pendingAction = displayRuntime.toolConfirmation(action)
     elseif action.id == "fish" and #(action.rods or {}) > 1 then
       session.fieldChoice = { kind = "fish", action = action }
     elseif action.id == "fish" then
       useTool(action, { rod = action.rods[1].id })
-    elseif action.id == "softboiled" then
+    elseif action.id == "softboiled" or action.id == "milk_drink" then
+      if displayRuntime.ds and displayRuntime.ds.four then
+        action = displayRuntime.ds:healingAction(action.id)
+        if not action then return false end
+      end
       if #(action.sources or {}) == 1 then
         session.fieldChoice = { kind = "soft_target", action = action,
           source = action.sources[1] }

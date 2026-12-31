@@ -305,19 +305,30 @@ return function(H, G, translate, format)
       wrapped(self, translate("PICK IT UP FROM THE DAY-CARE MAN"), x, 166, w, quiet)
       if model.partyFull then
         self:v4Pill(translate("PARTY FULL"), x, 192, c.red, { raw = true, maxW = 120 })
+      elseif model.generation == 4 and egg.speciesName then
+        self:partyInfo(fitted(self, egg.speciesName, w), x, 192, c.ink)
       end
     elseif egg then
       local title = egg.stepsToCheck and format("NEXT EGG CHECK IN %d STEPS", egg.stepsToCheck)
         or translate("AN EGG CAN APPEAR")
-      wrapped(self, title, x, 153, w, c.ink)
+      local grid = model.generation == 4 and egg.moves and #egg.moves > 2
+      local lines = wrapped(self, title, x, grid and 151 or 153, w, c.ink)
+      local nameY = grid and (lines == 1 and 168 or 172) or 176
       if egg.speciesName then
         local prefix = translate("HATCHES INTO")
         local prefixW = self:partyInfoWidth(prefix)
         if prefixW + 6 + self:partyInfoWidth(egg.speciesName) <= w then
-          self:partyInfo(prefix, x, 176, quiet)
-          self:partyInfo(egg.speciesName, x + prefixW + 5, 176, c.ink)
+          self:partyInfo(prefix, x, nameY, quiet)
+          self:partyInfo(egg.speciesName, x + prefixW + 5, nameY, c.ink)
         else
-          self:partyInfo(fitted(self, egg.speciesName, w), x, 176, c.ink)
+          self:partyInfo(fitted(self, egg.speciesName, w), x, nameY, c.ink)
+        end
+        if grid then
+          for i, move in ipairs(egg.moves) do
+            local px, py = x + (i - 1) % 2 * 93, nameY + 12 + floor((i - 1) / 2) * 12
+            self:v4Pill(self:fitPartyType(move, 80), px, py, c.blue, { raw = true, maxW = 90 })
+          end
+          return
         end
         local pillX = x
         for _, move in ipairs(egg.moves or {}) do

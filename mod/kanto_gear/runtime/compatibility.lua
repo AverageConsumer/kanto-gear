@@ -64,6 +64,8 @@ return function(
 
   -- Host path [Gen 2]: hosts expose tod or daytime and DARK or NITE; normalize labels without changing the native clock.
   function compat.timePeriod(world)
+    local ds=displayRuntime.ds
+    if ds and ds.four and world and world==ds.world then return ds:encounterPeriod() end
     local period = world and tostring(world.tod or world.daytime or ""):upper()
     if period == "DARK" then period = "NITE" end
     return (period == "MORN" or period == "DAY" or period == "NITE")

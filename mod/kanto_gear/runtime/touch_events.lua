@@ -8,7 +8,8 @@ return function(
     local down = session.touchDown
     if not down or down.blockedUntilRelease or not down.homeTile
         or THEME.style ~= "hgss" or session.page ~= "HOME"
-        or displayRuntime.home.editing
+        or down.homeHeld or displayRuntime.home.library
+        or session.battle or session.fieldChoice or session.pendingAction
         or displayRuntime.homeHelpActive() then return false end
     local dx = ((down.currentX or down.x) - down.x) * THEME.hgssScale
     local dy = ((down.currentY or down.y) - down.y) * THEME.hgssScale
@@ -17,12 +18,16 @@ return function(
     end
     displayRuntime.home.editing = true
     displayRuntime.home.swapSource = nil
-    down.blockedUntilRelease = true
+    if down.homeTile == "__empty" then down.blockedUntilRelease = true
+    else down.homeHeld = down.homeTile end
     displayRuntime.haptic("hold")
     session.dirty = true
     return true
   end
 
+  -- Only a released walk to a warp can arm one follow-up field press.
+  -- Keep the normal epoch changes through Game4's busy/active transition.
+  local crossing
   function displayRuntime.syncTouchGuard()
     local mode, top = screenState()
     local raw = battleState()
@@ -31,6 +36,51 @@ return function(
       and raw.phase ~= "choose-forget" and raw.phase ~= "stats-box"
       and raw.phase ~= "mimicSelect"
       and (raw.phase == "messages" or raw.message ~= nil) or false
+    local ds, revision = displayRuntime.ds
+    if crossing then
+      if session.page ~= "LOCAL" or not displayRuntime.explorer.mapFull or raw or text
+          or displayRuntime.travelPreview or displayRuntime.explorer.locationPreview
+          or displayRuntime.noticeShadeActive() or displayRuntime.sourceGame ~= crossing.game
+          or mode ~= "active" and not (top and top.screenId == "DS:busy") then
+        crossing = nil
+      elseif crossing.to and crossing.to ~= session.mapId then
+        crossing = nil
+      elseif session.mapId == crossing.from then
+        if not displayRuntime.walk.node and mode == "active" and not mod.world:isBusy() then crossing = nil end
+      elseif session.mapId then
+        crossing.to = session.mapId
+        if crossing.untilTime and love.timer.getTime() >= crossing.untilTime then
+          crossing = nil
+        elseif not crossing.untilTime and mode == "active" and not mod.world:isBusy() then
+          crossing.untilTime = love.timer.getTime() + displayRuntime.touchGuard.quiet
+        end
+      end
+    end
+    local summary = displayRuntime.localSummary
+    local home = displayRuntime.home
+    local team = ds and ds.four and session.page == "HOME" and home.layout
+      and displayRuntime.Home.find(home.layout, "party_team_widget")
+    if ds and ds.four and not session.battle
+        and (session.page == "PARTY" or summary or team and team.page == home.page) then
+      revision = ds:partyRevision()
+      if revision ~= displayRuntime.partyRevision then
+        displayRuntime.partyRevision = revision
+        home.widgetCache = nil
+        session.partyActionSlot, session.partyMoveFrom, session.dirty = nil, nil, true
+      end
+      -- The detail overlay holds a copy. Follow PP changes, but never
+      -- switch the open description to a different move in the same slot.
+      local info = session.moveInfo
+      if summary and info and info.summarySlot then
+        local moves = summary.mon.moves
+        local move = moves and moves[info.summarySlot]
+        if not move or move.id ~= info.id then
+          session.moveInfo, session.dirty = nil, true
+        elseif move.pp ~= info.pp or move.maxPp ~= info.maxPp then
+          session.moveInfo, session.dirty = hgssRuntime.summaryMove(summary, info.summarySlot), true
+        end
+      end
+    end
     local nativeMenu = displayRuntime.startMenu()
     local key = table.concat({ tostring(top), text and "text" or tostring(top and top.phase),
       tostring(top and top.submenu), tostring(top and top.page),
@@ -42,7 +92,8 @@ return function(
       tostring(top and top.confirm), tostring(top and top.selecting),
       tostring(not text and top and top.message ~= nil),
       tostring(session.moveInfo), tostring(session.fieldChoice), tostring(session.pendingFly), tostring(session.battleInfoDetail), tostring(displayRuntime.enemyInfoSelection),
-      tostring(session.partyActionSlot), tostring(displayRuntime.localSummary),
+      tostring(session.pendingAction), tostring(session.partyActionSlot), tostring(revision),
+      tostring(revision and session.partyMoveFrom), tostring(displayRuntime.localSummary),
       tostring(displayRuntime.localSummary and displayRuntime.localSummary.page),
       tostring(displayRuntime.nativeSummary and displayRuntime.nativeSummary.page), tostring(session.page), tostring(mode),
       tostring(session.page == "MAP" and displayRuntime.regionCursor.fly),tostring(displayRuntime.travelPreview),
@@ -59,6 +110,11 @@ return function(
       tostring(displayRuntime.noticeShadeActive()),
       tostring(displayRuntime.noticeShadeActive() and displayRuntime.notices.historyPage),
       tostring(displayRuntime.autoBattle.shown) }, ":")
+    -- A turn away from water can put Bicycle under a held rod button.
+    -- Track the action layout, not the table rebuilt on each field poll.
+    if session.page == "TOOLS" and not session.battle then
+      key = key .. ":" .. tostring(session.toolsKey) .. ":" .. tostring(session.tools.page or 1)
+    end
     if session.battle and currentBattleUIMode() == "info" then
       key = "battle-info:" .. tostring(raw) .. ":" .. tostring(displayRuntime.enemyInfoSelection)
         .. ":" .. tostring(session.battleInfoDetail)
@@ -77,10 +133,23 @@ return function(
     return displayRuntime.touchGuard
   end
 
+  local function sameCommand(down,x,y)
+    -- Eight input pixels match the 12-pixel slop in Gear's 240-wide view.
+    if down.dsCommand~=nil and (x-down.x)^2+(y-down.y)^2>=64 then return false end
+    local target,move,user,itemState=displayRuntime.dsCommandAt(x,y)
+    return target==down.dsCommand and move==down.dsMove
+      and user==down.dsUser and itemState==down.dsItemState
+  end
+
   function displayRuntime.dispatchTouchTap(fn, x, y, down)
     -- Pointer hooks can run between the regular 50ms snapshots. Never send
     -- an old "advance" action to a battle that has already reached its menu.
     if battleState() then displayRuntime.perf:call("battle_snapshot", refreshBattle) end
+    -- A small drift between adjacent DS rows can turn a foe into an
+    -- ally. Check after the live snapshot, including the acting partner.
+    if down and (down.dsCommand~=nil or session.battle and displayRuntime.ds and displayRuntime.ds.four) then
+      if down.dsSlid or not sameCommand(down,x,y) then return end
+    end
     displayRuntime.motion.started, displayRuntime.motion.cached = nil, nil
     displayRuntime.touchDispatch = true
     fn(x, y, down)
@@ -92,6 +161,7 @@ return function(
   -- Save the tile under the finger before the camera follows the next step.
   -- The avatar and current goal stop travel. Let guide tabs open immediately.
   local function redirect(x, y, guard)
+    if session.page == "LOCAL" and THEME.style ~= "hgss" and displayRuntime.explorer.compact then return end
     local down = { epoch = guard.epoch, at = love.timer.getTime(),
       x=x/THEME.hgssScale, y=y/THEME.hgssScale }
     displayRuntime.beginMapDrag(down, x, y)
@@ -140,8 +210,9 @@ return function(
     local column,index
     if visible and x and y then
       local model=displayRuntime.explorer.renderModel
+      local top=model and model.placeY or 29
       if t.explorer and mode=="active" and model and model.optionsRight
-          and x>=5 and x<model.optionsRight and y>=29 and y<47 then
+          and (not t.menu or top==29) and x>=5 and x<model.optionsRight and y>=top and y<top+18 then
         column=-1
       elseif not t.explorer or t.open or mode=="textbox" then
         column,index=THEME.hgss:journeyHit(t,x,y)
@@ -156,17 +227,34 @@ return function(
       end
     end
     if owned then
+      -- Keep consuming a cancelled swipe so it cannot turn into a map tap
+      -- or change the saved travel mode when it returns to the first row.
+      if not x or not y or t~=owned or column~=down.column or index~=down.index or t.menu~=down.menu then
+        down.journeyCancelled=true
+      else
+        local dx,dy=x-down.x*THEME.hgssScale,y-down.y*THEME.hgssScale
+        if dx*dx+dy*dy>=144 then down.journeyCancelled=true end
+      end
       if action=="up" or action=="cancel" then
         session.touchDown=nil
         session.dirty=true
-        if action=="up" and t==owned and index~=0 and column==down.column and index==down.index
-            and t.menu==down.menu and guard:allow(now,down.epoch) then
+        if action=="up" and not down.journeyCancelled and index~=0 and guard:allow(now,down.epoch) then
           displayRuntime.chooseJourney(t,column,index)
         end
       end
       return true
     end
-    if not column then return end
+    if not column then
+      -- A stop never issues input. Honor it even during the short
+      -- post-crossing guard, but leave all new destinations guarded.
+      if visible and mode=="active" and walk.trip and displayRuntime.atExplorerGoal
+          and displayRuntime.atExplorerGoal(displayRuntime.explorer.renderModel,x,y,t) then
+        displayRuntime.endJourney()
+        if action=="down" then session.touchDown={blockedUntilRelease=true} end
+        return true
+      end
+      return
+    end
     if index==0 then
       if action=="down" then session.touchDown={blockedUntilRelease=true} end
       return true
@@ -190,7 +278,65 @@ return function(
     if walk.paused and walk.paused.phase=="return" then displayRuntime.stopWalk() end
   end
 
+  -- Keep the selected handle on its original track, even when the finger
+  -- crosses the other handle or ends over the confirmation strip.
+  local function dexSlider(down,x)
+    local panel=down.dexPanel
+    if panel~=displayRuntime.pokedex.research or session.page~="POKEDEX" then return end
+    local pos=math.max(52,math.min(204,math.floor(x*256/240)))
+    if pos==down.dexPos then return end
+    down.dexPos=pos
+    local ok,err=pcall(panel.input,panel,pos,down.dexTrack)
+    if not ok then
+      mod.log:warn("Dex slider: %s",tostring(err))
+      displayRuntime.closeDexResearch()
+      displayRuntime.pokedex.view="index"
+    end
+    session.dirty=true
+  end
+
+  local function resumeFieldPress(previous, guard, x, y, now)
+    if not previous.to or previous.to ~= session.mapId or previous.game ~= displayRuntime.sourceGame
+        or not displayRuntime.ds or not displayRuntime.ds.four or displayRuntime.travelPreview
+        or previous.untilTime and now >= previous.untilTime
+        or now >= guard.readyAt or now < previous.at + guard.quiet or guard.pending
+        or session.touchDown or session.battle or hgssRuntime.animation
+        or THEME.style ~= "hgss" or screenState() ~= "active"
+        or mod.world:isBusy() then return end
+    local model = displayRuntime.explorer.renderModel
+    if not model or not model.overview or model.overview ~= session.localMap
+        or model.overview.mapId ~= previous.to then return end
+    local probe = {}
+    displayRuntime.beginMapDrag(probe,x,y)
+    if not probe.localMap or probe.localMap.panOnly or probe.localMap.onPlayer
+        or displayRuntime.readTile(model,x,y)
+        or THEME.hgss:explorerHit(x/THEME.hgssScale, y/THEME.hgssScale, model) then return end
+    -- Count the quiet interval from lift-off for this terrain press only.
+    -- Stale releases still fail the epoch check.
+    guard.readyAt = now
+  end
+
+  -- A visible pin can be dismissed during the page guard. Own the whole
+  -- gesture so sliding off the crosshair can never select a walk target.
+  local function itemCrosshair(x,y,guard)
+    local walk,e = displayRuntime.walk,displayRuntime.explorer
+    if not x or session.page ~= "LOCAL" or guard.pending or guard.text
+        or not displayRuntime.ds or not displayRuntime.ds.four or THEME.style ~= "hgss"
+        or not walk.focus or walk.focus.kind ~= "item" or walk.node or walk.trip
+        or walk.options and walk.options.menu or session.radarOpen or session.moveInfo or session.pendingFly
+        or session.battle or session.fieldChoice or session.pendingAction or displayRuntime.travelPreview
+        or displayRuntime.displaySetupModal or e.locationPreview or not e.mapFull then return end
+    local model = e.renderModel
+    if model and model.mapFull and model.overview and model.overview.mapId == session.mapId
+        and screenState() == "active"
+        and THEME.hgss:explorerHit(x/THEME.hgssScale,y/THEME.hgssScale,model) == "recenter" then
+      return walk.focus
+    end
+  end
+
   local function touchEvent(value, sourceWidth, sourceHeight)
+    local previous = crossing
+    crossing = nil
     if displayRuntime.gearModules.anyShown()
         and not displayRuntime.noticeShadeOwnsTouch()
         and not (displayRuntime.noticeOwnsTouch and displayRuntime.noticeOwnsTouch("canvas")) then return end
@@ -205,6 +351,11 @@ return function(
     -- long-press detection or legacy coordinate quantization can see it.
     local noticeX = x and x * 240 / (sourceWidth or WIDTH)
     local noticeY = y and y * 216 / (sourceHeight or HEIGHT)
+    if displayRuntime.ds and displayRuntime.ds.four and displayRuntime.ds:menuTouch(action,noticeX,noticeY) then
+      session.touchDown=nil
+      session.dirty=true
+      return
+    end
     if displayRuntime.noticeShadeTouch(action, noticeX, noticeY) then return end
     if displayRuntime.noticeCanvasTouch and displayRuntime.noticeCanvasTouch(action, noticeX, noticeY) then
       return
@@ -235,6 +386,34 @@ return function(
       end
       return
     end
+    -- A held Home tile owns the gesture until release, even over a
+    -- remove badge. A swipe before the hold threshold still changes pages.
+    local held = session.touchDown
+    if held and held.itemCrosshair then
+      if action == "cancel" or action == "up" then session.touchDown = nil end
+      if guard.epoch ~= held.epoch or itemCrosshair(mapX,mapY,guard) ~= held.itemCrosshair then
+        held.cancelled = true
+      elseif action == "up" and not held.cancelled then
+        displayRuntime.recenterExplorer()
+      end
+      return
+    end
+    if held and held.homeHeld then
+      if action == "cancel" or action == "up" then
+        local home = displayRuntime.home
+        if action == "up" and x and session.page == "HOME" and home.editing
+            and not home.library and not session.battle and not session.fieldChoice
+            and not session.pendingAction and guard:allow(love.timer.getTime(), held.epoch)
+            and (x - held.x)^2 + (y - held.y)^2 > (displayRuntime.Home.dragSlop / THEME.hgssScale)^2 then
+          displayRuntime.dropHomeTile(held.homeHeld, mapX, mapY)
+        end
+        session.touchDown = nil
+      elseif action == "move" or action == "moved" then
+        held.currentX, held.currentY = x, y
+      end
+      session.dirty = true
+      return
+    end
     if journeyPointer(action,mapX,mapY,guard) then return end
     if displayRuntime.travelPreview and session.page=="MAP" and screenState()=="active"
         and not session.battle and not session.pendingFly and not session.pendingAction
@@ -244,7 +423,14 @@ return function(
     if action == "down" and x then
       session.textSpeedReleasePending = false
       holdTextSpeed(false)
-      if not guard:allow(love.timer.getTime()) then
+      local now = love.timer.getTime()
+      local pin = itemCrosshair(mapX,mapY,guard)
+      if pin then
+        session.touchDown = {itemCrosshair=pin,epoch=guard.epoch,x=x,y=y,at=now}
+        return
+      end
+      if previous then resumeFieldPress(previous, guard, mapX, mapY, now) end
+      if not guard:allow(now) then
         session.touchDown = { blockedUntilRelease = true }
         return
       end
@@ -270,7 +456,24 @@ return function(
           or displayRuntime.fieldBagParty()
           or compat.levelUpMon(top) or displayRuntime.levelUp:fieldMon(top)
           or pcSession() }
+      if session.battle and displayRuntime.ds and displayRuntime.ds.four then
+        local down=session.touchDown
+        down.dsCommand,down.dsMove,down.dsUser,down.dsItemState=displayRuntime.dsCommandAt(x,y)
+      elseif mode=="active" and session.page=="SHINY" and THEME.style=="hgss" then
+        displayRuntime.beginShinyTouch(session.touchDown,x*THEME.hgssScale,y*THEME.hgssScale)
+      elseif mode=="active" and session.page=="POKEGEAR" and displayRuntime.ds then
+        local down=session.touchDown
+        down.gearApp=displayRuntime.deviceApp
+        down.gearAction,down.gearId,down.gearContact,down.gearRing,down.gearPlaying=
+          displayRuntime.gearTouch(x*THEME.hgssScale,y*THEME.hgssScale)
+      elseif mode=="active" and session.page=="PSS" and THEME.style=="hgss" then
+        local down=session.touchDown
+        down.pssAction,down.pssValue=displayRuntime.pss:target(x*THEME.hgssScale,y*THEME.hgssScale)
+      elseif mode=="active" and session.page=="BAG" and THEME.style=="hgss" then
+        session.touchDown.bagView=displayRuntime.drawnBag
+      end
       if mode == "active" and THEME.style == "hgss" and session.page == "HOME"
+          and not session.fieldChoice and not session.pendingAction
           and not displayRuntime.home.library
           and not displayRuntime.homeHelpActive() then
         local hx, hy = x * THEME.hgssScale, y * THEME.hgssScale
@@ -280,7 +483,9 @@ return function(
           or (emptyHome and hy >= 30 and "__empty" or nil)
       end
       session.touchDown.homeHelp = displayRuntime.homeHelpActive()
-      if mode == "active" and session.page == "LOCAL" then
+      if mode == "active" and session.page == "LOCAL" and THEME.style ~= "hgss" then
+        session.touchDown.compact = displayRuntime.explorer.compact
+      elseif mode == "active" and session.page == "LOCAL" then
         displayRuntime.beginMapDrag(session.touchDown, mapX, mapY)
         local drag = session.touchDown.localMap
         if drag then
@@ -291,6 +496,18 @@ return function(
             drag.person, drag.noAim, drag.onPlayer = displayRuntime.explorer.renderModel.markers[slot], true, false
           elseif hit == "recenter" then session.touchDown.localMap = nil
           else drag.noAim = hit ~= nil end
+        end
+      end
+      if mode=="active" and not session.battle and session.page=="POKEDEX"
+          and displayRuntime.pokedex.view=="search" and not session.fieldChoice then
+        local panel=displayRuntime.pokedex.research
+        if panel and (panel.notice==5 or panel.notice==6) then
+          local sx,sy=mapX*256/240,(mapY-30)*256/240
+          local track=sy>=46 and sy<74 and 60 or sy>=118 and sy<146 and 132
+          if track and sx>=26 and sx<230 then
+            session.touchDown.dexPanel,session.touchDown.dexTrack=panel,track
+            return dexSlider(session.touchDown,mapX)
+          end
         end
       end
       if mode == "active" and not session.battle and session.page == "STORE" and THEME.style == "hgss"
@@ -322,6 +539,17 @@ return function(
       if speed then holdTextSpeed(true) end
       session.dirty = true
     elseif (action == "move" or action == "moved") and x and session.touchDown then
+      local contact = session.touchDown
+      -- A return swipe can otherwise spend an item or commit a move.
+      -- Reject only the tap, leaving vertical Bag paging available.
+      if contact.dsCommand~=nil and not contact.dsSlid and not sameCommand(contact,x,y) then
+        contact.dsSlid=true
+      end
+      if contact.compact and (x-contact.x)^2+(y-contact.y)^2 >= 16 then contact.compactMoved = true end
+      if session.touchDown.dexPanel then
+        if guard:allow(love.timer.getTime(),session.touchDown.epoch) then dexSlider(session.touchDown,mapX) end
+        return
+      end
       if session.touchDown.localMap and displayRuntime.updateWalkAim(love.timer.getTime(), mapX, mapY) then return end
       if session.touchDown.redirect then
         local drag = session.touchDown.localMap
@@ -397,6 +625,7 @@ return function(
         holdTextSpeed(false)
         return
       end
+      if down.dexPanel then return dexSlider(down,mapX) end
       if down.localMap and displayRuntime.dragLocalMap(down, mapX, mapY) then return end
       if down.stopOnly then return end
       if down.localMap and displayRuntime.releasePlayer(down) then return end
@@ -446,6 +675,10 @@ return function(
         return
       elseif down.input then
         displayRuntime.dispatchTouchTap(tap, x, y, down)
+        local walk = displayRuntime.walk
+        if down.localMap and displayRuntime.ds and displayRuntime.ds.four and walk.node and walk.warp then
+          crossing = { from=walk.mapId, game=walk.game, at=love.timer.getTime() }
+        end
       end
       mod.log:info("touch up x=%d y=%d", x, y)
     end

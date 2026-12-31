@@ -130,11 +130,23 @@ return function(ART, CH, CIRC, DOWN, H, K, PG_TINT, R, RR, UP, WHITE, cg, floor,
       -- the device's clock, always at hand under the cards
       local clock = m.clock
       if clock then
-        lcdPanel(self, 7, 172, 226, 38)
+        lcdPanel(self, 7, 172, m.travel and 110 or 226, 38)
         local _, _, on = lcdColors(self)
         local colon = floor(self:clock()) % 2 == 0
         self:wantAmbient(1)
         local time = string.format("%d:%02d", clock.h12, clock.minute)
+        if m.travel then
+          self:partyInfoCentered(clock.day, 9, 174, 106, 15, on)
+          bigLcd(self, time, 52, 192, 1, colon)
+          self:partyInfo(clock.pm and "PM" or "AM", 78, 191, on, 30)
+          local b = Page.travel
+          local pressed = self:beginPress(b.x, b.y, b.w, b.h, true)
+          local offset = self:v4Button(b.x, b.y, b.w, b.h, K.rampOf(pgAccent(self, "map")),
+            { radius = 6, lip = 3, chamfer = 5 })
+          self:partyInfoCentered(translate("PLAN TRIP"), b.x, b.y + offset, b.w, b.h - 3, WHITE, 4)
+          self:endPress(pressed)
+          return
+        end
         bigLcd(self, time, 120, 182, 2, colon)
         self:withoutShadow(function()
           self:partyInfo(clock.day, 16, 185, on, 70)
@@ -283,6 +295,13 @@ return function(ART, CH, CIRC, DOWN, H, K, PG_TINT, R, RR, UP, WHITE, cg, floor,
             litText(self, lit, self:fitPartyInfo(row.name, w - 10), x + 5, y + 4 + off, c.ink, w - 10)
           end
           self:endPress(pressed)
+        end
+      end
+      if radio.lines and (radio.lines[1] or radio.lines[2]) then
+        self:v4Window(7, 165, 226, 44, { radius = 4 })
+        for i = 1, 2 do
+          local line = radio.lines[i] or ""
+          self:partyInfo(self:fitPartyInfo(line, 214), 13, 171 + (i-1)*15, c.ink, 214, "center")
         end
       end
     elseif m.map then

@@ -3,6 +3,7 @@ return function(H, G, translate)
     qwerty = { "qwertyuiop", "asdfghjkl", "zxcvbnm" },
     qwertz = { "qwertzuiop", "asdfghjkl", "yxcvbnm" },
   }
+  local shifted = { ["ä"] = "Ä", ["ö"] = "Ö", ["ü"] = "Ü" }
   local cache
   function H:releaseNotesInk()
     if cache and cache.canvas and cache.canvas.release then cache.canvas:release() end
@@ -131,7 +132,7 @@ return function(H, G, translate)
       local layout=state.ctx.keyboardLayout and state.ctx.keyboardLayout() or "qwerty"
       local keys=state.symbols and {"1234567890",".,!?-:;()/","äöüß@+\""} or keyboardRows[layout] or keyboardRows.qwerty
       for row,letters in ipairs(keys) do
-        local cells={};for char in letters:gmatch("[%z\1-\127\194-\244][\128-\191]*") do cells[#cells+1]=state.shift and char:upper() or char end
+        local cells={};for char in letters:gmatch("[%z\1-\127\194-\244][\128-\191]*") do cells[#cells+1]=state.shift and (shifted[char] or char:upper()) or char end
         local cell=math.floor(((row==1 and 226 or row==2 and 210 or 186)-(#cells-1)*3)/#cells)
         local left=math.floor((240-(#cells*cell+(#cells-1)*3))/2)
         for i,char in ipairs(cells) do button(char,left+(i-1)*(cell+3),keyY+(row-1)*32,cell,27,"char",char,false,true) end

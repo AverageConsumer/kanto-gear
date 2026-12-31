@@ -18,6 +18,7 @@ return function(
     displayRuntime.loadAchievementLocation(point, state)
     return { view = "location", location = state.location, locationPoint = point,
       entrance = state.locationEntrance, inside = point == state.location,
+      canPickup = displayRuntime.ds and displayRuntime.ds.four and displayRuntime.travelTargets.pickup(state.location)~=nil,
       locationFloor = displayRuntime.LocationPreview.floor(point.mapId),
       section = displayRuntime.sectionName(point.mapId),
       drawLocation = (state.locationImage or state.locationRenderer)
@@ -26,11 +27,17 @@ return function(
 
   function displayRuntime.loadAchievementLocation(row, preview)
     local state = preview or displayRuntime.achievements
-    if state.locationMap == row.mapId and state.locationDark == THEME.hgss.dark then return end
+    local ds = displayRuntime.ds
+    local hidden = ds and ds.four and session.discoveryPolicy.mode ~= "spoiler" and ds:darkCave(row.mapId)
+    local remote=ds and ds.four and row.mapId~=session.mapId
+    if state.locationRemote==remote and state.locationMap == row.mapId and state.locationDark == THEME.hgss.dark
+      and state.locationHidden == hidden then return end
+    state.locationHidden,state.locationRemote = hidden,remote
     if state.locationImage and state.locationImage.release then state.locationImage:release() end
     if state.locationRenderer then state.locationRenderer:release(); state.locationRenderer = nil end
     state.locationMap, state.locationImage = row.mapId, nil
     state.locationDark = THEME.hgss.dark
+    if hidden then return end
     -- Build a detached, read-only map. Never enter/warp the live world or touch
     -- its MapLoader cache just because the user browses a different area.
     -- Game path [Gen 1/2/3]: remote map previews use each native tileset/map reader; all builds stay detached from the live world.
@@ -43,13 +50,31 @@ return function(
         return nil, 1
       end
       if displayRuntime.ds then
-        local overview = displayRuntime.ds:readMap(row.mapId)
+        local overview,_,x0,y0 = displayRuntime.ds:readMap(row.mapId)
         if not overview or #overview.rows == 0 then return nil end
+        local ds = displayRuntime.ds
+        if ds.four and row.mapId ~= session.mapId and row.x and row.y then
+          local room = ds.ids.mapNumber(row.mapId)
+          if room then
+            ds.attachTerrain = ds.attachTerrain or assert(load(mod:read("adapters/ds/terrain.lua"), "@kanto_gear/adapters/ds/terrain.lua"))()
+            local image = ds.attachTerrain(ds, overview, room)
+            if image then return image, 8 end
+            local world=require("src.core.game4.World").new(ds.game.cart)
+            world:setPlayer(ds.game.player)
+            ds.attachTerrain(ds,overview,nil,{world=world,ds=room,x0=x0,y0=y0,focus=row})
+          end
+        end
         local pixels = love.image.newImageData(overview.width, #overview.rows)
         for y, line in ipairs(overview.rows) do for x = 1, #line do
           pixels:setPixel(x - 1, y - 1, unpack(THEME.hgss:mapColor(overview, x, y, 1, 0)))
         end end
         local image = render.G.newImage(pixels); image:setFilter("nearest", "nearest")
+        if overview.releaseLand then
+          state.locationRenderer={land=overview,width=overview.width,height=overview.height,
+            draw=function(_,left,top,scale) render.G.draw(image,left,top,0,scale,scale) end,
+            release=function() overview.releaseLand();image:release() end}
+          return nil,1
+        end
         return image, 1
       end
       local gen2 = compat.isGen2()
@@ -84,7 +109,16 @@ return function(
     if not (image or renderer) or not row then return end
     local iw, ih
     if renderer then iw, ih = renderer.width, renderer.height else iw, ih = image:getDimensions() end
-    local scale = math.max(1, w / iw, h / ih)
+    -- For a find on the current map, overlay the Explorer's cached terrain
+    -- on the schematic and draw the pin last. Keep remote previews detached.
+    local localView=renderer and renderer.land and renderer.land.drawLand and renderer.land
+    if displayRuntime.ds and displayRuntime.ds.four and row.mapId==session.mapId then
+      local view=loadLocalMap()
+      if view and view.drawLand and not view.cave and view.width==iw and view.height==ih then
+        localView=view
+      end
+    end
+    local scale = math.max(localView and 6 or 1, w / iw, h / ih)
     local px, py = (row.x + .5) * state.locationDensity, (row.y + .5) * state.locationDensity
     local left = math.floor(math.max(x + w - iw * scale, math.min(x, x + w / 2 - px * scale)))
     local top = math.floor(math.max(y + h - ih * scale, math.min(y, y + h / 2 - py * scale)))
@@ -94,6 +128,7 @@ return function(
     render.G.setScissor(sx, sy, right - sx, bottom - sy)
     render.G.setColor(1, 1, 1, 1)
     if renderer then renderer:draw(left, top, scale) else render.G.draw(image, left, top, 0, scale, scale) end
+    if localView then localView.drawLand(left,top,scale,x,y,w,h) end
     for _, point in ipairs(row.points or { row }) do
       local mx = math.floor(left + (point.x + .5) * state.locationDensity * scale)
       local my = math.floor(top + (point.y + .5) * state.locationDensity * scale)
@@ -105,6 +140,8 @@ return function(
   end
 
   local function drawLocalMap()
+    local previous = displayRuntime.explorer.compact
+    displayRuntime.explorer.compact = nil
     local enhanced = assist("hidden_items")
     local overview = loadLocalMap()
     if THEME.style == "hgss" then
@@ -143,6 +180,19 @@ return function(
         and (pos.y + 0.5) * density
       local scale, left, top = localMapLayout(
         width, height, session.localMapZoom, focusX, focusY, density)
+      if displayRuntime.ds and displayRuntime.ds.four and pos and pos.mapId == overview.mapId then
+        -- Share the Explorer's throttled object scan. Each painted layout
+        -- keeps its own marker list while the next scan can replace it.
+        local people = previous and previous.overview == overview and previous.people
+          or {compact=true,mapFull=true,overview=overview,markers={}}
+        displayRuntime.refreshPeople(people,love.timer.getTime())
+        displayRuntime.explorer.compact = {
+          overview=overview, mapFull=true, zoom=session.localMapZoom, player=pos,
+          people=people, markers=people.markers,
+          walkLayout={left=left,top=top,tileSize=density*scale,
+            innerX=2,innerY=20,innerW=156,innerH=106}
+        }
+      end
       render.G.setScissor(2, 20, 156, 106)
       box("fill", left - 2, top - 2, width * scale + 4,
           height * scale + 4, THEME.localMap.border)
@@ -172,6 +222,18 @@ return function(
           end
         end
       end
+      -- DS land streams in after the grid. Keep the compact map's
+      -- margins clear of neighboring routes and its markers above roofs.
+      if overview.drawLand then
+        local x,y = math.max(2,left),math.max(20,top)
+        local w,h = math.min(158,left+width*scale)-x,math.min(126,top+height*scale)-y
+        if w>0 and h>0 then
+          render.G.setScissor(x,y,w,h)
+          render.G.setColor(1,1,1,1)
+          overview.drawLand(left,top,density*scale,x,y,w,h)
+          render.G.setScissor(2,20,156,106)
+        end
+      end
       if enhanced then
         for _, marker in ipairs(overview.markers or {}) do
           local x = math.floor(left + (marker.x + 0.5) * density * scale + 0.5)
@@ -180,6 +242,34 @@ return function(
             or marker.kind == "item" and MAP_ITEM or MAP_HIDDEN
           local size = density * scale
           box("fill", x - size / 2, y - size / 2, size, size, c)
+        end
+      end
+      local walk = displayRuntime.walk
+      if displayRuntime.explorer.compact and walk.node and walk.mapId == overview.mapId then
+        local step, size = walk.node.next, density * scale
+        while step do
+          local x = math.floor(left + (step.x + .5) * size)
+          local y = math.floor(top + (step.y + .5) * size)
+          local radius = size < 4 and 0 or step.next and 1 or 2
+          box("fill",x-radius,y-radius,2*radius+1,2*radius+1,THEME.localMap.border)
+          box("fill",x,y,1,1,step.next and THEME.localMap.playerCore or THEME.localMap.player)
+          step = step.next
+        end
+      end
+      local compact = displayRuntime.explorer.compact
+      if compact then
+        local size = density * scale
+        for _,marker in ipairs(compact.markers) do
+          local x = left + (marker.x + .5) * size
+          local y = top + (marker.y + .5) * size
+          if x>=2 and x<158 and y>=20 and y<126 then
+            if size < 4 then
+              box("fill",math.floor(x),math.floor(y),1,1,MAP_EXIT)
+            else
+              local side = math.max(9,size+2)
+              displayRuntime.ds:drawPerson(THEME.hgss,x,y+side/2,side,false,marker.source)
+            end
+          end
         end
       end
       if pos and pos.mapId == overview.mapId and pos.x and pos.y then
@@ -199,7 +289,10 @@ return function(
       button(134, 22, 22, 16, session.localMapZoom .. "x", false)
     end
     box("fill", 4, 126, 152, 14, render.DARK)
-    if enhanced then
+    local message = displayRuntime.explorer.compact and displayRuntime.walk.message
+    if message then
+      centered(fit(message, 24), 130, render.PAPER, nil, true)
+    elseif enhanced then
       local remaining = areaData({ overview and overview.mapId or session.mapId }).remaining
       box("fill", 8, 132, 3, 3, MAP_EXIT)
       text(fit(THEME:translate("EXIT"), 7), 14, 130, render.PAPER)

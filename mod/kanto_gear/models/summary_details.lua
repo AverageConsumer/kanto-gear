@@ -52,6 +52,7 @@ end
 -- Game path [Gen 2 vs Gen 3]: hatch cycles live in eggSteps vs friendship, and native step phases use different tick offsets.
 function Details.egg(mon, generation, save, native)
   if not Details.isEgg(mon) then return nil end
+  if generation == 4 then return { cycles = mon.eggCycles, steps = mon.hatchSteps } end
   if generation > 3 then return {} end
   local cycles = tonumber(generation == 3 and (mon.friendship or mon.eggCycles or mon.cycles) or mon.eggSteps)
   local out = { cycles = cycles }

@@ -3,6 +3,27 @@ return function(
   hgssRuntime, invalidateLocalMap, localMapMode, mod, refreshTheme, reloadSteps,
   resetSwapState, session
 )
+  -- Game4 keeps the Gear runtime alive across Continue and slot changes.
+  -- Rebuilding the Home layout alone leaves the previous app and even
+  -- its destructive confirmation buttons live against the new save.
+  local function resetGame4Ui()
+    local home = displayRuntime.home
+    displayRuntime.endJourney()
+    displayRuntime.closeDeviceApp()
+    displayRuntime.closeDexResearch()
+    if session.page == "PSS" then displayRuntime.pss:close() end
+    home.storeConfirm, home.storeConfirmKind, home.storeReceived = nil, nil, nil
+    home.storeDetail, home.page = nil, 1
+    displayRuntime.localSummary, displayRuntime.nativeSummary = nil, nil
+    displayRuntime.pendingPartyItem, displayRuntime.touchChoice = nil, nil
+    session.partyActionSlot, session.partyMoveFrom, session.moveInfo = nil, nil, nil
+    session.pendingAction, session.pendingFly, session.fieldChoice = nil, nil, nil
+    session.touchDown, session.trainerStepsOpen = nil, false
+    hgssRuntime.animation = nil
+    displayRuntime.motion.started, displayRuntime.motion.cached = nil, nil
+    session.page = THEME.style == "hgss" and "HOME" or "MAP"
+  end
+
   -- Game path [Gen 3 / FRLG]: save.created precedes field entry, and FRLG Continue may replay Quest Log before the session is ready for tool storage.
   function displayRuntime.reloadSavedUi()
     if displayRuntime.travelPreview then displayRuntime.closeTravelPreview() end
@@ -17,6 +38,16 @@ return function(
     if displayRuntime.gen3 then
       displayRuntime.gen3:refresh()
       displayRuntime.gen3.syncScreens()
+    end
+    if displayRuntime.ds and displayRuntime.ds.four then
+      resetGame4Ui()
+      -- A slot switch can keep the same map ID. Bind the new player before
+      -- rebuilding progress and discard any scan from the previous save.
+      displayRuntime.ds:refresh(true)
+      local explorer=displayRuntime.explorer
+      explorer.scanMapId,explorer.scanFrame,explorer.scanOrigin=nil,nil,nil
+      explorer.scanRevealed,explorer.scanStarted={},nil
+      session.radarOpen,session.radarFrame,session.radarStarted=false,0,nil
     end
     Area.pickupData = nil
     invalidateLocalMap()
@@ -93,6 +124,7 @@ return function(
       if payload.key == "ui_haptics" and payload.value == true then
         displayRuntime.haptic()
       end
+      if payload.key == "language" and displayRuntime.ds then displayRuntime.ds:refreshLocationNames() end
       if payload.key == "theme_v3" then
         THEME.storedTheme = payload.value
         refreshTheme(true)

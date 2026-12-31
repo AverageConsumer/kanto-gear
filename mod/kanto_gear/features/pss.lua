@@ -160,11 +160,19 @@ end
 function Pss:step()
   if self.listener and self.session then self.session:step() end
 end
-function Pss:hit(x, y)
+function Pss:target(x, y)
   for _, hit in ipairs(self.hits or {}) do
     if x >= hit.x and x < hit.x + hit.w and y >= hit.y and y < hit.y + hit.h then
-      self:action(hit.action, hit.value); return true
+      return hit.action,hit.value
     end
   end
+end
+function Pss:hit(x, y, down)
+  local action,value=self:target(x,y)
+  -- A lobby delta can move another trainer or invitation into the
+  -- same rectangle. Compare identifiers across repaints, not hit tables.
+  if not action or down and (action~=down.pssAction or value~=down.pssValue) then return end
+  self:action(action,value)
+  return true
 end
 return Pss

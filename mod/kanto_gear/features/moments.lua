@@ -40,7 +40,7 @@ M.CATALOG = {
   { id = "snorlax_awake", title = "THE SLEEPER WAKES", line = "FACED THE SNORLAX THAT BLOCKED THE ROAD",
     glyph = "zzz", tone = "blue", games = { kanto = true, johto = true, frlg = true } },
   { id = "safari_catch", title = "SAFARI CATCH", line = "CAUGHT A POKEMON IN THE SAFARI ZONE",
-    glyph = "ball", tone = "green", games = { kanto = true, frlg = true, hoenn = true } },
+    glyph = "ball", tone = "green", games = { kanto = true, frlg = true, hoenn = true, hgss = true } },
   { id = "tower_ghost", title = "THE TOWER GHOST", line = "MET THE GHOST OF POKEMON TOWER",
     glyph = "ghost", tone = "purple", games = { kanto = true } },
   { id = "red_gyarados", title = "THE RED GYARADOS", line = "MET THE RED GYARADOS OF THE LAKE",
@@ -58,7 +58,7 @@ M.CATALOG = {
   { id = "pokerus", title = "A LUCKY VIRUS", line = "YOUR POKEMON CAUGHT POKERUS",
     glyph = "virus", tone = "purple", games = { johto = true, frlg = true, hoenn = true } },
   { id = "hollow_shell", title = "THE HOLLOW SHELL", line = "A SHEDINJA APPEARED AS NINCADA EVOLVED",
-    glyph = "ghost", tone = "purple", games = { hoenn = true } },
+    glyph = "ghost", tone = "purple", games = { hoenn = true, hgss = true } },
   { id = "rarest_fish", title = "THE RAREST FISH", line = "CAUGHT A FEEBAS",
     glyph = "fish", tone = "blue", games = { hoenn = true } },
 }
@@ -69,7 +69,8 @@ M.THRESHOLDS = { gap = 10, turns = 20, throws = 10, party = 3 }
 
 local LEGENDS = {}
 for name in ([[ARTICUNO ZAPDOS MOLTRES MEWTWO MEW RAIKOU ENTEI SUICUNE LUGIA HOOH CELEBI
-    REGIROCK REGICE REGISTEEL LATIAS LATIOS KYOGRE GROUDON RAYQUAZA JIRACHI DEOXYS]]):gmatch("%S+") do
+    REGIROCK REGICE REGISTEEL LATIAS LATIOS KYOGRE GROUDON RAYQUAZA JIRACHI DEOXYS
+    UXIE MESPRIT AZELF DIALGA PALKIA HEATRAN REGIGIGAS GIRATINA CRESSELIA PHIONE MANAPHY DARKRAI SHAYMIN ARCEUS]]):gmatch("%S+") do
   LEGENDS[name] = true
 end
 
@@ -87,7 +88,8 @@ function M.family(generation, edition)
   if generation == 3 then
     return (edition == "firered" or edition == "leafgreen") and "frlg" or "hoenn"
   end
-  return generation == 2 and "johto" or "kanto"
+  if generation==4 then return "hgss" end
+  return generation==2 and "johto" or "kanto"
 end
 
 -- Whether a moment can happen in this game at all.
@@ -95,7 +97,8 @@ function M.available(entry, shiny, family)
   entry = type(entry) == "table" and entry or M.byId[entry]
   if not entry then return false end
   if entry.shiny and not shiny then return false end
-  if entry.games and family and not entry.games[family] then return false end
+  if entry.games and family and not entry.games[family]
+      and not (family=="hgss" and entry.games.johto) then return false end
   return true
 end
 
@@ -310,7 +313,7 @@ function M.fightEnd(state, fight, result)
     out[#out + 1] = { id = "underdog", species = u.species, name = u.name, shiny = u.shiny, foe = u.foe }
   end
   -- Game packs: the famous wild Pokemon that stand in the way.
-  if fight.kind ~= "trainer" and (result == "win" or result == "caught") then
+  if fight.scripted~=false and fight.kind ~= "trainer" and (result == "win" or result == "caught") then
     local foe = { species = fight.species, name = fight.foe }
     if M.is(fight.species, "SNORLAX") then
       out[#out + 1] = { id = "snorlax_awake", species = foe.species, name = foe.name }
@@ -352,7 +355,7 @@ function M.caught(fight, catch)
     out[#out + 1] = { id = id, species = who.species, name = who.name, shiny = who.shiny }
   end
   local throws = math.max(fight.throws, 1)
-  if fight.kind == "wild" and fight.sawBalls and catch.ballsLeft == 0 then add("last_ball") end
+  if fight.kind == "wild" and not fight.safari and not fight.contest and fight.sawBalls and catch.ballsLeft == 0 then add("last_ball") end
   if throws == 1 and M.legendary(catch.name or catch.species) then add("legend_first_ball") end
   if throws >= M.THRESHOLDS.throws then add("stubborn") end
   if fight.safari then add("safari_catch") end
@@ -364,6 +367,15 @@ end
 ------------------------------------------------------------------------------
 -- Game-pack events outside battle
 ------------------------------------------------------------------------------
+-- HeartGold records ! and ? after the letters. Neither counts toward A-Z.
+function M.alphabet(forms)
+  if type(forms)~="table" or #forms<26 then return false end
+  local known={}
+  for _,form in ipairs(forms) do known[form]=true end
+  for i=0,25 do if not known[i] then return false end end
+  return true
+end
+
 -- An evolution: Magikarp into Gyarados; Nincada leaving a Shedinja behind
 -- (partyHas tells whether the party holds one).
 function M.evolved(from, to, partyHas)

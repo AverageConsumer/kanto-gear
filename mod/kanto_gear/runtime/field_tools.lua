@@ -19,6 +19,7 @@ return function(
   end
 
   function displayRuntime.toolUnlocked(def)
+    if def.gen == 4 and not (displayRuntime.ds and displayRuntime.ds.four) then return false end
     local native = displayRuntime.gen3 or displayRuntime.ds
     if native then return native:toolUnlocked(def) end
     return THEME.fieldTools.unlocked(def, session.game and session.game.save, compat.isGen2())
@@ -55,8 +56,10 @@ return function(
       local surface = displayRuntime.homeCatalog.surfaces[
         "tool_widget_" .. def.key]
       local unlocked = displayRuntime.toolUnlocked(def)
-      local action = unlocked and displayRuntime.availableTool(
-        actions, def.action, def.rod)
+      -- Placed shortcuts survive losing a move or item. A locked shortcut
+      -- must use the same inactive state as a locally unavailable action.
+      local action
+      if unlocked then action = displayRuntime.availableTool(actions, def.action, def.rod) end
       local label = displayRuntime.toolName(def)
       local hidden, ready = not unlocked, action ~= nil
       if surface.hidden ~= hidden or surface.ready ~= ready
@@ -93,7 +96,8 @@ return function(
     end
     -- The Itemfinder lives in the Field Kit too: its card opens the radar.
     if assist("item_radar") and not assist("hidden_items")
-        and ((save and save.inventory or {}).ITEMFINDER or 0) > 0 then
+        and (displayRuntime.ds and displayRuntime.ds:hasItemfinder()
+          or ((save and save.inventory or {}).ITEMFINDER or 0) > 0) then
       result[#result + 1] = {
         id = "itemfinder", icon = "itemfinder", radar = true, ready = true,
         label = THEME:translate("ITEM RADAR"),
@@ -110,6 +114,24 @@ return function(
     return ordered
   end
 
+  -- Keep the landing chosen on the first tap across subsequent tool polls.
+  function displayRuntime.toolConfirmation(action)
+    local ds = displayRuntime.ds
+    local confirmation = { id = action.id, label = action.label, key = session.toolsKey }
+    if ds and ds.four then
+      local key, map = ds:fieldReturn(action.id)
+      if not key then return end
+      confirmation.returnKey = key
+      confirmation.destination = ds:mapName(ds.ids.map(map))
+    end
+    return confirmation
+  end
+
+  function displayRuntime.toolTargetChanged(action)
+    return action and action.returnKey and (not displayRuntime.ds
+      or action.returnKey ~= displayRuntime.ds:fieldReturn(action.id))
+  end
+
   -- The Pokegear Field Kit draws and resolves touch from one layout, so the
   -- page count follows the cards that actually fit instead of a fixed size.
   function displayRuntime.toolsView()
@@ -118,6 +140,11 @@ return function(
     session.tools.page = math.max(1, math.min(layout.pages, session.tools.page or 1))
     local armed = session.toolArmed
     if armed and armed.key ~= session.toolsKey then armed, session.toolArmed = nil, nil end
+    if armed and armed.destination then
+      for _, model in ipairs(actions) do
+        if model.id == armed.id then model.destination = armed.destination end
+      end
+    end
     return { actions = actions, layout = layout, page = session.tools.page,
       pages = layout.pages, armed = armed and armed.id }
   end
@@ -148,6 +175,11 @@ return function(
       if session.toolArmed then session.toolArmed, session.dirty = nil, true end
       return
     end
+    -- Game4 exposes Fly separately from availableFieldActions.
+    if displayRuntime.ds and displayRuntime.ds.four and THEME.style=="hgss"
+        and world.canFly and world:canFly() and not displayRuntime.availableTool(nextTools,"fly") then
+      nextTools[#nextTools+1]={id="fly",label="FLY"}
+    end
     local keys = {}
     for i, action in ipairs(nextTools) do
       local key = action.id == "bicycle" and "BICYCLE"
@@ -174,7 +206,8 @@ return function(
     local pages = THEME.style == "hgss" and THEME.hgss:toolsLayout(displayRuntime.toolModels()).pages
       or math.max(1, math.ceil(#session.tools / 6))
     session.tools.page = math.max(1, math.min(pages, session.tools.page or 1))
-    if nextKey ~= session.toolsKey then
+    if nextKey ~= session.toolsKey or displayRuntime.toolTargetChanged(session.toolArmed)
+        or displayRuntime.toolTargetChanged(session.pendingAction) then
       session.toolsKey = nextKey
       session.pendingAction = nil
       session.fieldChoice = nil

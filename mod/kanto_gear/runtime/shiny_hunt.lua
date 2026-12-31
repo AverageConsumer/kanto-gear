@@ -43,7 +43,7 @@ return function(
   function displayRuntime.bindShinyHunt()
     local game = storageGame()
     state.data, state.error, state.durable = Hunt.normalize(nil), nil, false
-    state.view, state.page, state.pick, state.confirm = nil, 1, nil, nil
+    state.view, state.page, state.pick, state.confirm, state.here = nil, 1, nil, nil, nil
     state.pendingBattle, state.battleOpen, state.battleCounted, state.celebrate = nil, false, false, nil
     if not game then return end
     local storage = mod.storage
@@ -238,6 +238,26 @@ return function(
     end
   end
 
+  local function eggIndex(id)
+    if not id then return end
+    for i,key in ipairs(state.data.internationalEggs) do if key==id then return i end end
+  end
+
+  mod.events:on("breeding.egg_created",function(payload)
+    local ds=displayRuntime.ds
+    if not (ds and ds.four and payload and payload.mother and payload.father) then return end
+    local key=ds:eggHuntKey()
+    if not key then return end
+    local eggs=state.data.internationalEggs
+    local old=eggIndex(key)
+    if old then table.remove(eggs,old) end
+    if ds:internationalPair() then
+      table.insert(eggs,1,key)
+      if #eggs>546 then table.remove(eggs) end
+    elseif not old then return end
+    persist()
+  end)
+
   mod.events:on("egg.hatched", function(payload)
     if not displayRuntime.shinyHuntSupported() or not payload then return end
     local slot = tonumber(payload.slot)
@@ -256,6 +276,14 @@ return function(
     if not seen then return end
     seen.via = "egg"
     seen.boosted = gen2Boosted(mon)
+    local ds=displayRuntime.ds
+    if ds and ds.four and slot then
+      local index=eggIndex(ds:eggHuntKey(slot))
+      if index then
+        seen.international=true
+        table.remove(state.data.internationalEggs,index)
+      end
+    end
     record(seen)
   end)
 
@@ -330,6 +358,9 @@ return function(
       rows[#rows + 1] = row
     end
     add({ any = true, species = Hunt.ANY, name = THEME:translate("ANY POKEMON"), section = "ANYTHING" })
+    if Hunt.active(state.data) then
+      rows[#rows + 1] = { clear = true, name = THEME:translate("NO TARGET"), section = "ANYTHING" }
+    end
     local last = state.data.last
     if last and last.species ~= nil then
       add({ species = last.species, name = last.name or speciesName(last.species), section = "LAST MET",
@@ -356,8 +387,21 @@ return function(
     return rows
   end
 
+  -- Gear can stay open across an outbreak change, a radio stop or a
+  -- Safari zone boundary. Invalidate the list and the active hunt together.
+  function displayRuntime.shinyEncounterKey()
+    local ds = displayRuntime.ds
+    if not (ds and ds.four) then return end
+    return table.concat({ session.mapId or "", ds:encounterPeriod(), ds:swarmIndex() or "",
+      ds:regionalSound() or "", ds:visitorMask(), ds:safariArea() or "", ds.safariRevision or 0,
+      session.discoveryPolicy.signature or "" }, ":")
+  end
+
   function displayRuntime.shinyPickModel()
-    if not state.pick then state.pick = { rows = pickRows(), page = 1 } end
+    local key = displayRuntime.shinyEncounterKey()
+    if not state.pick or state.pick.key ~= key then
+      state.pick = { rows = pickRows(), page = state.pick and state.pick.page or 1, key = key }
+    end
     return state.pick
   end
 
@@ -365,11 +409,15 @@ return function(
     if not view.hunt or view.hunt.any or view.hunt.found then return nil end
     local cache = state.here
     local stamp = math.floor(love.timer.getTime() / 30)
-    if cache and cache.species == view.hunt.species and cache.map == session.mapId and cache.stamp == stamp then
+    local period=compat.timePeriod(session.game.world)
+    local key = displayRuntime.shinyEncounterKey()
+    if cache and cache.key==key and cache.period==period and cache.mode==session.discoveryPolicy.signature
+        and cache.species == view.hunt.species and cache.map == session.mapId and cache.stamp == stamp then
       return cache.value
     end
     local value = hereRows(view.hunt.species)
-    state.here = { species = view.hunt.species, map = session.mapId, stamp = stamp, value = value }
+    state.here = { key=key, period=period, mode=session.discoveryPolicy.signature,
+      species = view.hunt.species, map = session.mapId, stamp = stamp, value = value }
     return value
   end
 
@@ -383,6 +431,10 @@ return function(
     elseif state.view == "odds" then
       view.here = hereFor(view)
       view.boost = displayRuntime.shinyBreedingBoost()
+      local ds=displayRuntime.ds
+      if ds and ds.four and (ds:internationalBreeding() or view.hunt and view.hunt.international>0) then
+        view.internationalRolls=Hunt.INTERNATIONAL_ROLLS
+      end
     elseif state.view == nil then
       view.here = hereFor(view)
     end
@@ -394,7 +446,11 @@ return function(
 
   local function setTarget(row)
     if not row then return false end
-    Hunt.setTarget(state.data, row.any and Hunt.ANY or row.species, not row.any and row.name or nil, now())
+    if row.clear then
+      Hunt.clearTarget(state.data)
+    else
+      Hunt.setTarget(state.data, row.any and Hunt.ANY or row.species, not row.any and row.name or nil, now())
+    end
     state.view, state.pick, state.confirm, state.here = nil, nil, nil, nil
     changed()
     return true
@@ -410,7 +466,8 @@ return function(
       state.view, state.pick, state.confirm = "pick", nil, nil
     elseif action == "target" then
       local pick = state.pick
-      return setTarget(pick and pick.rows[value])
+      if not pick or pick.key ~= displayRuntime.shinyEncounterKey() then session.dirty = true; return false end
+      return setTarget(pick.rows[value])
     elseif action == "resume" then
       local hunt = data.hunts[value]
       if not hunt then return false end
@@ -451,14 +508,27 @@ return function(
     return true
   end
 
-  function displayRuntime.tapShinyHunt(x, y)
-    if y < 30 and x < 35 then
+  local function target(x, y)
+    if y < 30 and x < 35 then return "back" end
+    return THEME.hgss:shinyHuntHit(x, y)
+  end
+
+  function displayRuntime.beginShinyTouch(down, x, y)
+    down.huntAction, down.huntValue = target(x, y)
+    down.huntKey, down.huntPick = state.data.active, state.pick
+  end
+
+  function displayRuntime.tapShinyHunt(x, y, down)
+    local action, value = target(x, y)
+    -- A new encounter period can replace the species at the same row.
+    if down and (action ~= down.huntAction or value ~= down.huntValue
+        or state.data.active ~= down.huntKey or action == "target" and state.pick ~= down.huntPick) then return end
+    if action == "back" then
       if state.view == "pick" then state.view, state.pick = nil, nil
       else session.page, displayRuntime.home.activeApp = "HOME", nil end
       state.confirm, session.dirty = nil, true
       return
     end
-    local action, value = THEME.hgss:shinyHuntHit(x, y)
     if not action then
       if state.confirm then state.confirm, session.dirty = nil, true end
       return
@@ -472,6 +542,13 @@ return function(
 
   function displayRuntime.openShinyHunt()
     state.view, state.pick, state.confirm, state.page, state.here = nil, nil, nil, 1, nil
-    if not Hunt.active(state.data) then state.view = "pick" end
+    if not Hunt.active(state.data) then
+      -- Keep the log tab accessible after putting a hunt aside. Only a
+      -- fresh start without any resumable counters needs the picker.
+      for _, hunt in pairs(state.data.hunts) do
+        if hunt.found or Hunt.count(hunt) > 0 then return end
+      end
+      state.view = "pick"
+    end
   end
 end
