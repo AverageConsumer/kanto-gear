@@ -88,9 +88,31 @@ local function prepareBattleSnapshot(a, b, state, data, ownsMoveFocus)
     end
   end
   if a and b then
+    if a.ballBlock ~= b.ballBlock or a.ppRows ~= b.ppRows then return true end
+    if a.itemBlocks or b.itemBlocks then
+      if not a.itemBlocks or not b.itemBlocks then return true end
+      for id,reason in pairs(a.itemBlocks) do if b.itemBlocks[id]~=reason then return true end end
+      for id in pairs(b.itemBlocks) do if not a.itemBlocks[id] then return true end end
+    end
+    if a.itemTargets or b.itemTargets then
+      if not a.itemTargets or not b.itemTargets then return true end
+      for i=1,6 do if a.itemTargets[i]~=b.itemTargets[i] then return true end end
+    end
+    if a.ballChance ~= b.ballChance or a.safariBalls ~= b.safariBalls or a.sportBalls ~= b.sportBalls then return true end
+    -- Dusk Ball odds can change with the clock while the bag stays
+    -- open, without a new battle revision or cursor movement.
+    if a.itemIndex and b.itemIndex then
+      local old, new = a.items or {}, b.items or {}
+      if #old ~= #new then return true end
+      for index, item in ipairs(new) do
+        local previous = old[index]
+        if previous.id ~= item.id or previous.count ~= item.count
+            or previous.catchChance ~= item.catchChance then return true end
+      end
+    end
     for slot = 1, 4 do
       local before, after = (a.moves or {})[slot] or {}, (b.moves or {})[slot] or {}
-      if before.type ~= after.type or before.effectiveness ~= after.effectiveness
+      if before.type ~= after.type or before.power ~= after.power or before.effectiveness ~= after.effectiveness
           or before.pp ~= after.pp or before.disabled ~= after.disabled
           or before.disabledReason ~= after.disabledReason then return true end
     end

@@ -4,7 +4,7 @@ return function(H, ui, draw)
     draw.translate
   function H:battleEffectLabel(move)
     local effectiveness = move.effectiveness
-    if move.power == 0 or move.powerText == "--" then effectiveness = nil end
+    if not move.variablePower and (move.power == 0 or move.powerText == "--") then effectiveness = nil end
     local effectLabel = effectiveness == nil and "--"
       or effectiveness == 0 and "0X"
       or effectiveness >= 40 and "4X"
@@ -18,7 +18,7 @@ return function(H, ui, draw)
   function H:moveHasStab(mon, move)
     if mon and mon.typeHints == false then return false end
     if not (mon and move and move.type)
-        or move.power == 0 or move.powerText == "--" then return false end
+        or not move.variablePower and (move.power == 0 or move.powerText == "--") then return false end
     local moveType = tostring(move.type):upper()
     for _, monType in ipairs(mon.types or { mon.type, mon.type2 }) do
       if tostring(monType):upper() == moveType then return true end

@@ -192,6 +192,85 @@ return function(
     render.G.setBlendMode("alpha")
     render.G.clear(render.PAPER[1], render.PAPER[2], render.PAPER[3], render.PAPER[4])
     render.G.setLineWidth(1)
+    local ds=displayRuntime.ds
+    local menu=ds and ds:fieldMenu(true)
+    local levelStats,levelGain
+    if menu and ds.four then
+      local window=ds:fieldLevelWindow(menu)
+      if window then levelStats,levelGain=ds:levelResult(window) end
+    end
+    if ds and ds.four then
+      ds.titleModel=ds:titleChoices(menu)
+      ds.promptModel=ds:fieldPrompt(menu)
+      ds.listModel=THEME.style=="hgss" and ds:fieldList(menu,THEME.hgss) or nil
+      local model=ds.titleModel or ds.promptModel or ds.listModel
+      if model then
+        render.G.push()
+        if THEME.style=="hgss" then
+          render.G.scale(session.canvas:getWidth()/240,session.canvas:getHeight()/216)
+          THEME.hgss.v4Page=nil
+          THEME.hgss:setTouch(nil,nil,false)
+          THEME.hgss:v4Backdrop(1)
+          THEME.hgss:headerBar(THEME:translate("CHOOSE"))
+          local focus=THEME.hgss.nativeFocus
+          THEME.hgss.nativeFocus=true
+          THEME.hgss:choiceScreen(model)
+          THEME.hgss.nativeFocus=focus
+        else
+          header(THEME:translate("CHOOSE"))
+          for _,entry in ipairs(model.entries) do
+            button(entry.x*WIDTH/240,entry.y*HEIGHT/216,entry.w*WIDTH/240,entry.h*HEIGHT/216,
+              entry.label,entry.selected,true)
+          end
+        end
+        render.G.pop()
+        render.G.setCanvas()
+        return
+      end
+    end
+    if menu then displayRuntime.nativeHandoff=true end
+    if menu and not levelStats then
+      local ride=ds:transportRoute(menu)
+      local destination=ds:blackoutDestination(menu)
+      local slab=ds:inscription(menu)
+      local entry=ds:dexRegistration(menu)
+      if (ride or destination or slab or entry) and THEME.style=="hgss" then
+        render.G.push()
+        render.G.scale(session.canvas:getWidth()/240,session.canvas:getHeight()/216)
+        if entry then THEME.hgss:dexRegistration(entry,render.G)
+        elseif slab then THEME.hgss:inscription(slab)
+        elseif destination then THEME.hgss:blackout(destination)
+        else THEME.hgss:transportJourney(ride,render.G) end
+        render.G.pop()
+      elseif entry then
+        header(THEME:translate("POKEDEX"))
+        local w,h=entry.picture:getDimensions()
+        local scale=math.min(64/w,64/h)
+        render.G.setColor(1,1,1,1)
+        render.G.draw(entry.picture,(WIDTH-w*scale)/2,56-h*scale/2,0,scale,scale)
+        centered(fit(entry.label,18),92,render.INK)
+        button(28,114,104,22,THEME:translate("CONTINUE"),false,entry.enabled)
+      elseif ride then
+        centered(fit(ride.from,16),42,render.INK)
+        centered(ride.ship or ride.stage.." / 3",64,render.DARK)
+        centered(fit(ride.to,16),86,render.INK)
+      else
+        ds:drawFieldMenu(render.G,session.canvas:getWidth(),session.canvas:getHeight())
+        if ds.four and ds:albumBack(menu) then
+          local label=THEME:translate("BACK")
+          if THEME.style=="hgss" then
+            render.G.push()
+            render.G.scale(session.canvas:getWidth()/240,session.canvas:getHeight()/216)
+            THEME.hgss:button(42,198,156,18,label)
+            render.G.pop()
+          else
+            button(42*WIDTH/240,198*HEIGHT/216,156*WIDTH/240,18*HEIGHT/216,label,false,true)
+          end
+        end
+      end
+      render.G.setCanvas()
+      return
+    end
     local highResolution = THEME.style == "hgss"
     if highResolution then
       render.G.push(); render.G.scale(THEME.hgssScale, THEME.hgssScale)
@@ -214,11 +293,16 @@ return function(
     local naming = namingKeys and top or nil
     local unsupportedSpecial = (learnScreen and not learn and not fieldPp)
       or (compat.isScreen(top, "naming") and not naming)
-    local levelStats = compat.levelUpMon(top)
+    levelStats = levelStats or compat.levelUpMon(top)
       or displayRuntime.levelUp:fieldMon(top)
+    if session.battle and displayRuntime.ds and displayRuntime.ds.four then
+      levelStats,levelGain=displayRuntime.ds:levelResult()
+    end
     local pressTouch
     if THEME.style == "hgss" then
-      THEME.hgss.nativeFocus = session.battle ~= nil and customBattleLayout() and not session.battle.nativeUnsupported
+      THEME.hgss.nativeFocus = session.battle ~= nil
+        and (customBattleLayout() or displayRuntime.ds and displayRuntime.ds.four and displayRuntime.ds.splitAvailable)
+        and not session.battle.nativeUnsupported
       local owned = learn or naming or levelStats or session.battle or fieldPp
         or fieldParty or hgssSummary or pcKind or startMenu
       local battlePanel = screenContract(top, "party") or compat.battleBagMenu(top)
@@ -242,8 +326,9 @@ return function(
       if session.battle and session.battle.inputHold and session.battle.prompt == "moves"
           and not session.moveInfo then blocked = true end
       pressTouch = displayRuntime.pressTouch(mode, choice, session.touchDown, owned, blocked)
-      THEME.hgss:setTouch(pressTouch and pressTouch.x,
-        pressTouch and pressTouch.y, not session.pendingFly and not session.pendingAction)
+      local drag = pressTouch and pressTouch.homeHeld and pressTouch
+      THEME.hgss:setTouch(drag and drag.currentX or pressTouch and pressTouch.x,
+        drag and drag.currentY or pressTouch and pressTouch.y, not session.pendingFly and not session.pendingAction)
       THEME.hgss.v4Page = nil
       THEME.hgss:backdrop()
     end
@@ -260,7 +345,7 @@ return function(
     elseif unsupportedSpecial then
       drawUnavailableMenu()
     elseif levelStats then
-      drawLevelUpStats(levelStats)
+      drawLevelUpStats(levelStats,levelGain)
     elseif fieldPp then
       drawPpItemMoves(fieldPp)
     elseif choice then
@@ -279,7 +364,9 @@ return function(
       drawUnavailableMenu()
     elseif pcKind then
       drawPc(pcKind, pcRoot, top)
-    elseif mode == "title" then
+    elseif mode == "title" or (displayRuntime.displaySetupModal and displayRuntime.ds
+        and displayRuntime.ds.four and displayRuntime.sourceGame.title) then
+      -- The setup modal pauses the title before any save has been chosen.
       drawTitle()
     else
       displayRuntime.drawCompanionPage()

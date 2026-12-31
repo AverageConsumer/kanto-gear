@@ -6,7 +6,8 @@ local HOLDER = "__kanto_gear_phone_display"
 local PORT, MAX_HTTP, MAX_INPUT = 8765, 4096, 128
 local VIDEO_QUEUE, VIDEO_BYTES, HISTORY = 3, 512 * 1024, 128
 local BUTTONS = { up = true, down = true, left = true, right = true,
-  a = true, b = true, start = true, select = true, l = true, r = true }
+  a = true, b = true, start = true, select = true, l = true, r = true, x = true, y = true }
+local EXTRA = { l = true, r = true, x = true, y = true }
 local PROFILE = { "decode", "wait", "paint", "interval", "arrival", "dispatch", "late", "source", "raf" }
 local function u16(n) return string.char(math.floor(n / 256) % 256, n % 256) end
 local function u32(n) return u16(math.floor(n / 65536)) .. u16(n % 65536) end
@@ -136,15 +137,17 @@ local function localIp(ip)
   return a == 127 or a == 10 or a == 192 and b == 168
     or a == 172 and b >= 16 and b <= 31 or a == 169 and b == 254
 end
--- Host path [Gen 3 vs Gen 1/2]: GBA shoulder buttons require direct source input; the public scripted API only supports eight GB buttons.
+-- The public scripted API only accepts the eight GB buttons. Extra keys
+-- use named input sources so a release preserves any local holds.
 function Phone:controls()
   local input = self.game and self.game.input
   local scripted = self.mod.input
   local direct = input and input.sourcePress and input.sourceRelease
   if not input or not (direct or scripted and scripted.press and scripted.release) then return "none" end
-  -- The current public mod.input API accepts eight GB buttons. GBA shoulders
-  -- use the same source bookkeeping directly until that whitelist expands.
-  return self.game.generation == 3 and direct and "gba" or "gb"
+  -- Game4 keeps the generation on the mod API, not the game instance.
+  local generation = self.game.generation or self.mod.generation
+  if direct and generation == 4 then return "ds" end
+  return generation == 3 and direct and "gba" or "gb"
 end
 function Phone:releaseControls()
   for button, held in pairs(self.buttons) do
@@ -167,7 +170,7 @@ function Phone:button(button, down)
     if held.input then held.input:sourceRelease(button, held.source)
     else self.mod.input:release(held.token) end
     self.buttons[button] = nil
-  elseif button ~= "l" and button ~= "r" and self.mod.input and self.mod.input.press and self.mod.input.release then
+  elseif not EXTRA[button] and self.mod.input and self.mod.input.press and self.mod.input.release then
     self.buttons[button] = { token = self.mod.input:press(self.game, button) }
   else
     local input, source = self.game.input, "kanto_gear:phone:" .. button
@@ -412,7 +415,7 @@ function Phone:message(c, text)
     if not BUTTONS[button] then return false end
     local controls = self:controls()
     if self.viewer == c and self:detected() and controls ~= "none"
-        and (button ~= "l" and button ~= "r" or controls == "gba") then
+        and (not EXTRA[button] or controls == "ds" or controls == "gba" and (button == "l" or button == "r")) then
       -- Game input never waits for a Gear repaint or a frame acknowledgement.
       self:button(button, down == "1")
     end

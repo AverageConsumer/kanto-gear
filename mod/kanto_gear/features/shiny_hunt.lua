@@ -10,6 +10,7 @@ M.FORMAT = 1
 -- the same full odds; Gen 2 eggs whose DV donor is shiny roll 1 in 64.
 M.FULL_ODDS = 8192
 M.BOOSTED_ODDS = 64
+M.INTERNATIONAL_ROLLS = 5
 M.ANY = "*"
 M.LOG_LIMIT = 60
 M.HUNT_LIMIT = 24
@@ -41,7 +42,7 @@ end
 local function newHunt(species, name, now)
   return {
     species = species, name = name, any = species == M.ANY or nil,
-    battles = 0, hatches = 0, boosted = 0, manual = 0, others = 0, phases = 0,
+    battles = 0, hatches = 0, international = 0, boosted = 0, manual = 0, others = 0, phases = 0,
     time = 0, startedAt = now, lastAt = nil,
   }
 end
@@ -52,7 +53,10 @@ function M.count(hunt)
   return max(0, (hunt.battles or 0) + (hunt.hatches or 0) + (hunt.boosted or 0) + (hunt.manual or 0))
 end
 local function fullRolls(hunt)
-  return max(0, M.count(hunt) - (hunt and hunt.boosted or 0))
+  -- International hatches are a subset of hatches. One egg is one
+  -- encounter, with up to four additional rolls in Game4.
+  local base = max(0, M.count(hunt) - (hunt.boosted or 0))
+  return base + min(base, hunt.international or 0) * (M.INTERNATIONAL_ROLLS - 1)
 end
 
 -- Probability that at least one roll so far was shiny.
@@ -113,6 +117,23 @@ end
 ------------------------------------------------------------------------------
 -- State
 ------------------------------------------------------------------------------
+-- Settle a negative correction against attempts already counted. Leaving a
+-- negative offset would give the next wild encounter a removed egg's odds.
+-- Old saves have no event order. Preserve their full-odds-first deduction,
+-- keeping international hatches within hatches and boosted eggs last.
+local function settleCorrection(hunt)
+  if hunt.manual >= 0 then return end
+  local remove = -hunt.manual
+  hunt.manual = 0
+  local battles = min(remove, hunt.battles)
+  hunt.battles = hunt.battles - battles
+  remove = remove - battles
+  local eggs = min(remove, hunt.hatches)
+  hunt.hatches = hunt.hatches - eggs
+  hunt.international = min(hunt.international or 0, hunt.hatches)
+  hunt.boosted = max(0, hunt.boosted - (remove - eggs))
+end
+
 local function cleanHunt(raw)
   if type(raw) ~= "table" or raw.species == nil then return nil end
   local hunt = newHunt(raw.species, type(raw.name) == "string" and raw.name or nil, int(raw.startedAt, nil))
@@ -122,6 +143,8 @@ local function cleanHunt(raw)
   for _, field in ipairs({ "battles", "hatches", "boosted", "others", "phases", "time" }) do
     hunt[field] = max(0, hunt[field])
   end
+  hunt.international = min(hunt.hatches,max(0,int(raw.international,0)))
+  settleCorrection(hunt)
   hunt.lastAt = int(raw.lastAt, nil)
   if type(raw.found) == "table" then
     hunt.found = { species = raw.found.species, name = raw.found.name,
@@ -144,6 +167,14 @@ end
 function M.normalize(raw)
   raw = type(raw) == "table" and raw or {}
   local state = { format = M.FORMAT, auto = raw.auto ~= false, hunts = {}, log = {} }
+  state.internationalEggs={}
+  if type(raw.internationalEggs)=="table" then
+    for i=1,546 do
+      local id=raw.internationalEggs[i]
+      if type(id)~="string" or #id>64 or not id:match("^[%d:]+$") then break end
+      state.internationalEggs[i]=id
+    end
+  end
   local count, hunts = 0, type(raw.hunts) == "table" and raw.hunts or {}
   local function take(id, hunt)
     local clean = cleanHunt(hunt)
@@ -255,7 +286,11 @@ function M.observe(state, event, now)
   if hunt and state.auto ~= false then
     if target then
       if via == "egg" then
-        if event.boosted then hunt.boosted = hunt.boosted + 1 else hunt.hatches = hunt.hatches + 1 end
+        if event.boosted then hunt.boosted = hunt.boosted + 1
+        else
+          hunt.hatches = hunt.hatches + 1
+          if event.international then hunt.international=(hunt.international or 0)+1 end
+        end
       else
         hunt.battles = hunt.battles + 1
       end
@@ -301,6 +336,7 @@ function M.adjust(state, delta, now)
   if delta < 0 then delta = max(delta, -M.count(hunt)) end
   if delta == 0 then return false end
   hunt.manual = hunt.manual + delta
+  settleCorrection(hunt)
   if delta > 0 then touch(hunt, now) end
   return true
 end
@@ -315,6 +351,7 @@ function M.method(hunt)
   local eggs = (hunt.hatches or 0) + (hunt.boosted or 0)
   local battles, manual = hunt.battles or 0, max(0, hunt.manual or 0)
   if eggs == 0 and battles == 0 and manual == 0 then return nil end
+  if eggs > 0 and battles > 0 then return "MIXED" end
   if eggs >= battles and eggs >= manual then return "EGGS" end
   if battles >= manual then return "ENCOUNTERS" end
   return "MANUAL"
@@ -343,6 +380,7 @@ function M.huntView(hunt)
     species = hunt.species, name = hunt.name, any = hunt.any == true,
     count = M.count(hunt), countText = M.group(M.count(hunt)),
     battles = hunt.battles, hatches = hunt.hatches + hunt.boosted, boosted = hunt.boosted,
+    international = hunt.international or 0,
     manual = hunt.manual, others = hunt.others, phases = hunt.phases,
     all = hunt.battles + hunt.others,
     chance = chance, chanceText = M.percent(chance),

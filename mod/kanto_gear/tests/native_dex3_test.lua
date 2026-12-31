@@ -470,7 +470,11 @@ _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
     if hoenn then
       Native.showCaughtMon(first,{session=game.session,personality=123,onDone=function() closed=closed+1 end})
       waitFor(function() return Native.active().fn == "caughtInput" end)
-    else Native.showRegistration(first,{session=game.session,onDone=function() closed=closed+1 end}) end
+    else
+      Native.showRegistration(first,{session=game.session,onDone=function() closed=closed+1 end})
+      -- FRLG ignores input until the entry palette fade finishes.
+      waitFor(function() return Native._regState == "input" end)
+    end
     local registration = view()
     T.eq(#registration.items,1,"registration offers only the genuine continue action")
     local nativePage = hoenn and Native.active().descriptionPage or Native.dataPage
@@ -491,7 +495,13 @@ _G.KANTO_GEAR_RENDER_CAPTURE = function(run, display, game)
       T.eq(Native.active().descriptionPage,1,"caught registration first reveals its second page")
       action(1)
     end
-    if hoenn then waitFor(function() return Native.active() == nil end) end
+    if hoenn then
+      waitFor(function() return Native.active() == nil end)
+    else
+      T.eq(Native._regState,"out","continue starts the native registration fade")
+      T.eq(closed,done,"registration stays open until fade completion")
+      waitFor(function() return not Native.open end)
+    end
     T.eq(closed,done+1,"registration invokes original callback exactly once")
     T.check(not registration.valid(),"closed registration rejects delayed touches")
   end

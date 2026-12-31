@@ -4,6 +4,7 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
   local T=display.travelTargets
   local function release(view)
     if not view then return end
+    if view.overview and view.overview.releaseLand then view.overview.releaseLand() end
     for _,name in ipairs({"locationImage","locationRenderer","tiles"}) do
       if view[name] and view[name].release then view[name]:release() end
       view[name]=nil
@@ -68,7 +69,200 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
     return compat.drawMapActor(a,x,y,size/16,true)
   end
 
+  -- Only the live map has reliable script visibility and actor identity.
+  -- Keep the static door/item layer when refreshing moving people.
+  local function liveTargets(v,ds)
+    local view=v.overview
+    local count=#v.markers
+    ds:addSigns(view,v.x0,v.y0,v.markers)
+    for i=count+1,#v.markers do
+      local m=v.markers[i]
+      v.cells[m.y*view.width+m.x]=m
+    end
+    local fixed=#v.markers
+    local people,nextCheck={},0
+    v.player={}
+    v.drawPlayer=function(player,x,y,size)
+      compat.drawMapMarker(x,y,size/16,true,player.facing)
+    end
+    v.drawTrainer=function(m,x,y,size)
+      ds:drawPerson(THEME.hgss,x,y,size,false,m.source)
+    end
+    function v.refreshPeople(now)
+      if now<nextCheck or session.touchDown or session.mapId~=v.id then return end
+      nextCheck=now+.15
+      local p,world=ds.game.player,ds.game.world
+      if not p or p.map~=v.ds then return end
+      local trainers=assist("trainers")
+      local player=v.player
+      local sprite=ds:mapSprite()
+      local moved=player.x~=p.x-v.x0 or player.y~=p.z-v.y0 or player.facing~=p.dir or player.sprite~=sprite
+      player.sprite=sprite
+      player.x,player.y,player.facing=p.x-v.x0,p.z-v.y0,p.dir
+      local n,changed=0,false
+      for _,obj in ipairs(world:objects(p.map)) do
+        local x,y=obj.x-v.x0,obj.z-v.y0
+        if obj.script and obj.script>0 and not obj.item and not obj.passable and (not obj.trainer or trainers)
+            and x>=0 and y>=0 and x<view.width and y<view.height and world:level(p.map,obj,p.y) then
+          n=n+1
+          local old=people[n]
+          local graphic=assist("berries") and ds:treeSprite(p.map,obj) or obj.sprite
+          if not old or old.npc~=obj or old.x~=x or old.y~=y or old.script~=obj.script
+              or old.source.sprite~=graphic or old.source.facing~=obj.dir then
+            people[n]={kind="person",mapId=v.id,x=x,y=y,npc=obj,script=obj.script,
+              source={sprite=graphic,facing=obj.dir}}
+            changed=true
+          end
+        end
+      end
+      if not changed and #people==n then return moved end
+      for i=#people,n+1,-1 do people[i]=nil end
+      for i=#v.markers,fixed+1,-1 do
+        local m=v.markers[i]
+        v.cells[m.y*view.width+m.x],v.markers[i]=nil,nil
+      end
+      local selected=v.point and v.point.kind=="person" and v.point
+      if selected then v.point=nil end
+      for _,m in ipairs(people) do
+        local cell=m.y*view.width+m.x
+        if not v.cells[cell] then
+          v.cells[cell],v.markers[#v.markers+1]=m,m
+          if selected and m.npc==selected.npc and m.script==selected.script then v.point=m end
+        end
+      end
+      if selected and not v.point then v.hint="PATH BLOCKED" end
+      return true
+    end
+    v.refreshPeople(love.timer.getTime())
+  end
+
   local function build(v)
+    if display.ds and display.ds.four then
+      local view,markers,x0,y0=display.ds:readMap(v.id,true)
+      if not view then return end
+      v.overview,v.markers,v.cells,v.size=view,{},{},6
+      v.ds,v.x0,v.y0=display.ds.ids.mapNumber(v.id),x0,y0
+      -- Match only fixed ROM doors. A lift return belongs to the live
+      -- script, so a detached preview cannot infer its destination.
+      local ds=display.ds
+      if ds.maps[v.ds] and ds.maps[v.ds].kind==4 then v.size=12 end
+      local world=require("src.core.game4.World").new(ds.game.cart)
+      ds:markExits(view,x0,y0,world,v.ds)
+      local buildings=ds:buildingDoors(view,x0,y0,world,v.ds)
+      v.sites=buildings and display.walkSites(buildings,function() end,function() return true end) or {}
+      local doors={}
+      for _,w in ipairs(world:warps(v.ds)) do
+        local id=ds.ids.map(w.map)
+        if id and id~=v.id and ds.maps[w.map] and w.anchor~=256 and world:warps(w.map)[w.anchor+1] then
+          doors[(w.z-y0)*view.width+w.x-x0]=id
+        end
+      end
+      local items=assist("items")
+      for _,m in ipairs(markers) do
+        local key=m.y*view.width+m.x
+        if m.kind=="warp" then
+          m.to=doors[key]
+          if m.to then
+            if m.escalator then
+              v.sites[#v.sites+1]={kind="escalator",x=m.x,y=m.y,stairSide=m.stairSide}
+            end
+            v.cells[key]=m
+            if not v.focus and m.to==v.from then v.focus={x=m.x,y=m.y} end
+          end
+          v.markers[#v.markers+1]=m
+        elseif items and m.kind=="item" and not m.taken and m.id and m.item then
+          m.itemId,m.mapId=m.item,v.id
+          v.cells[key]=m
+          v.markers[#v.markers+1]=m
+        end
+      end
+      -- Reserve known rewards before adding ordinary NPCs. Never pass
+      -- a detached actor to a live interaction.
+      if items and v.id~=session.mapId and assist("gifts") then
+        for _,row in ipairs(ds:rewardRows(v.id)) do
+          local key=row.y*view.width+row.x
+          if row.available and row.mapVisible and not v.cells[key]
+              and row.x>=0 and row.x<view.width and row.y>=0 and row.y<view.height then
+            v.cells[key]=row
+            v.markers[#v.markers+1]=row
+          end
+        end
+      end
+      if v.id~=session.mapId then
+        local function add(m)
+          local key=m.y*view.width+m.x
+          if m.x>=0 and m.x<view.width and m.y>=0 and m.y<view.height and not v.cells[key] then
+            v.cells[key],v.markers[#v.markers+1]=m,m
+          end
+        end
+        world:setPlayer(ds.game.player)
+        for _,obj in ipairs(world:objects(v.ds)) do
+          if obj.id and obj.script and obj.script>0 and not obj.item and not obj.passable
+              and (not obj.trainer or assist("trainers")) then
+            add({kind="person",mapId=v.id,x=obj.x-x0,y=obj.z-y0,objectId=obj.id,
+              script=obj.script,trainer=obj.trainer,sprite=assist("berries") and ds:treeSprite(v.ds,obj) or obj.sprite,facing=obj.dir})
+          end
+        end
+        local signs={}
+        ds:addSigns(view,x0,y0,signs,v.ds)
+        for _,m in ipairs(signs) do add(m) end
+        v.drawTrainer=function(m,x,y,size) ds:drawPerson(THEME.hgss,x,y,size,false,m) end
+      end
+      if v.id==session.mapId then
+        liveTargets(v,ds)
+        local p=display.sourceGame.player
+        if not v.focus then
+          local x,y=p.x-x0,p.z-y0
+          v.focus={x=x,y=y}
+          -- Near an indoor exit the lower half of a player-centered view
+          -- can be empty, clipping the counter. Keep both the exit and
+          -- the player visible, just as when following a door remotely.
+          if v.size==12 and view.width==32 and view.height==32 then
+            for _,m in ipairs(v.markers) do
+              if m.kind=="warp" and m.exit=="down" and math.abs(m.x-x)<=3
+                  and y<=m.y and y>m.y-4 then
+                v.focus.y=m.y-4
+                break
+              end
+            end
+          end
+        end
+        local cached=session.localMap
+        if cached and cached.mapId==v.id and cached.drawLand then
+          view.drawLand,view.landRevision=cached.drawLand,cached.landRevision
+          view.refreshLand=function(now)
+            local changed=cached.refreshLand and cached.refreshLand(now)
+            view.landRevision=cached.landRevision
+            return changed
+          end
+        elseif ds.origin and ds.origin.mapId==v.id then
+          ds.attachTerrain=ds.attachTerrain or assert(load(mod:read("adapters/ds/terrain.lua"),"@kanto_gear/adapters/ds/terrain.lua"))()
+          ds.attachTerrain(ds,view)
+        end
+      elseif view.width==32 and view.height==32 then
+        -- Frame the room just inside the entry, keeping the return mat
+        -- within reach. Leave an explicit pan restored by Back untouched.
+        if v.from and v.focus then
+          local x,y=v.focus.x,v.focus.y
+          local function floorAt(row)
+            return row and row:sub(x+1,x+1)=="."
+          end
+          local above,below=floorAt(view.rows[y]),floorAt(view.rows[y+2])
+          if above~=below then v.focus.y=y+(above and -4 or 4) end
+        end
+        ds.attachTerrain=ds.attachTerrain or assert(load(mod:read("adapters/ds/terrain.lua"),"@kanto_gear/adapters/ds/terrain.lua"))()
+        v.locationImage=ds.attachTerrain(ds,view,v.ds)
+        if v.locationImage then
+          view.drawTerrain=function(x,y,size) render.G.draw(v.locationImage,x,y,0,size/8,size/8) end
+        end
+      end
+      if v.id~=session.mapId and not v.locationImage then
+        v.size=math.max(v.size,math.ceil(228/view.width),math.ceil(147/view.height))
+        ds.attachTerrain=ds.attachTerrain or assert(load(mod:read("adapters/ds/terrain.lua"),"@kanto_gear/adapters/ds/terrain.lua"))()
+        ds.attachTerrain(ds,view,nil,{world=world,ds=v.ds,x0=x0,y0=y0,focus=v.focus})
+      end
+      return true
+    end
     local atlas=display.travelAtlas()
     local def=atlas.maps[v.id]
     local ok,w,h,draw=pcall(terrain,v,def)
@@ -124,6 +318,9 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
     if previous and previous.departure or not assist("area_map") then return end
     local v=display.journeyDefaults()
     v.departure,v.previous,v.name=dest,previous,dest.name or ""
+    if dest.ds and display.ds and display.ds.railDirection and display.ds:railDirection(dest.ds) then
+      v.allowRail=true
+    end
     v.policy=session.discoveryPolicy.signature
     display.travelPreview=v
     display.touchGuard.pending=true
@@ -148,6 +345,7 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
     h[#h+1]={id=v.id,name=v.name,focus=v.focus}
     if #h>32 then table.remove(h,1) end
     local label=display.sectionName(id,areaName(id))
+    if v.ds then label=display.explorerLocationName(id,label) end
     open(id,label~="" and label or areaName(id),h,nil,v.id)
   end
   local function valid(v)
@@ -155,7 +353,7 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
     -- A region marker can be a valid travel target without permission
     -- to inspect its terrain. Only detail selections require that access.
     if v.departure then return not v.previous or valid(v.previous) end
-    return display.travelAtlas() and T.allowed(v.id)
+    return (display.ds and display.ds.four or display.travelAtlas()) and T.allowed(v.id)
   end
   function display.prepareTravelPreview()
     local v=display.travelPreview
@@ -171,6 +369,15 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
   end
 
   local function selectable(v,x,y)
+    if v.ds then
+      local row=v.overview.rows[y+1]
+      local tile=x>=0 and row and row:sub(x+1,x+1)
+      if tile=="~" and display.sourceGame.player.travel~="surf" then
+        local reason=display.ds:surfRequirement()
+        return not reason,reason
+      end
+      return tile=="." or tile=="~"
+    end
     if v.map then return v.map:isWalkableCell(x,y) or v.map:isWaterCell(x,y) end
     local P=require("src.core.CollPermissions")
     local cell=v.layout:collAt(x,y)
@@ -187,14 +394,31 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
   end
   local function select(v,x,y)
     local l,o=v.frame,v.overview
-    local cx,cy=math.floor((x-l.left)/l.tileSize),math.floor((y-l.top)/l.tileSize)
+    local tileX,tileY=(x-l.left)/l.tileSize,(y-l.top)/l.tileSize
+    local cx,cy=math.floor(tileX),math.floor(tileY)
     if cx<0 or cy<0 or cx>=o.width or cy>=o.height then return end
-    local marker=v.cells[cy*o.width+cx]
+    local key=cy*o.width+cx
+    local marker=v.cells[key] or (o.fieldEvents and o.fieldEvents[key])
+    -- DS sprites are drawn feet-first at up to 1.5 tiles tall. Accept the
+    -- head above the feet cell without taking its neighbor's center or markers.
+    if v.ds and not marker and cy+1<o.height and tileY-cy>=.75 and math.abs(tileX-cx-.5)<=1/3 then
+      local below=v.cells[key+o.width]
+      if below and (below.kind=="person" or below.dsGift) then marker=below end
+    end
+    -- Only blocked artwork can stand in for a validated fixed warp.
+    if not marker and v.sites and o.rows[cy+1]:sub(cx+1,cx+1)==" " then
+      local tx,ty,site=display.walkDestination({overview=o,walkLayout=l,sites=v.sites},x,y)
+      local door=site and v.cells[ty*o.width+tx]
+      if door and door.to then marker=door end
+    end
     v.point,v.hint=nil,nil
     if marker and marker.to then return follow(v,marker) end
     if marker then v.point=marker
-    elseif selectable(v,cx,cy) then v.point={x=cx,y=cy,kind="cell"}
-    else v.hint="PATH BLOCKED" end
+    else
+      local allowed,reason=selectable(v,cx,cy)
+      if allowed then v.point={x=cx,y=cy,kind="cell"}
+      else v.hint=reason or "PATH BLOCKED" end
+    end
     session.dirty=true
   end
   function display.travelPointer(event,x,y,guard)
@@ -203,7 +427,9 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
     local down=session.touchDown
     if event=="cancel" then session.touchDown=nil;return end
     if not x or not y then
-      if event=="up" then session.touchDown=nil end
+      if down and down.detail==v and (event=="up" or event=="move") then
+        session.touchDown,session.dirty=nil,true
+      end
       return
     end
     local now=love.timer.getTime()
@@ -218,7 +444,13 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
       return
     end
     local dx,dy=x-down.startX,y-down.startY
-    if v.departure and dx*dx+dy*dy>=144 then down.drag=true end
+    -- Go can start a local interaction immediately. Leaving the button
+    -- cancels it even if the finger comes back before release.
+    if down.hit~="field" and (dx*dx+dy*dy>=144 or event=="move" and down.hit~=action(v,x,y)) then
+      session.touchDown=nil
+      session.dirty=true
+      return
+    end
     if down.hit=="field" and (down.drag or dx*dx+dy*dy>=36) then
       local l=down.frame
       down.drag=true
@@ -235,7 +467,8 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
       return back(v)
     end
     if v.departure then
-      if down.hit=="encounters" then v.menu=v.menu~=3 and 3 or nil
+      if down.hit=="rail" then v.allowRail=not v.allowRail
+      elseif down.hit=="encounters" then v.menu=v.menu~=3 and 3 or nil
       elseif type(down.hit)=="number" then display.pickEncounter(v,down.hit)
       elseif down.hit=="start" then
         display.closeTravelPreview()
@@ -248,6 +481,41 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
       return
     end
     if down.hit=="field" then return select(v,down.startX,down.startY) end
-    display.openDeparture({id=v.id,name=v.name,point=v.point})
+    if not v.point then return end
+    if v.ds and v.id~=session.mapId and v.point.kind~="cell" then
+      local target=T.interaction(v.point)
+      if not target then v.point,v.hint=nil,"PATH BLOCKED";return end
+      local item=target.itemId and session.game.data.items[target.itemId]
+      return display.openDeparture({id=v.id,name=v.point.label or item and item.name or v.name,
+        ds=v.ds,interaction=target})
+    end
+    if v.ds and v.point.kind~="cell" then
+      local point=v.point
+      local function replan()
+        if point.kind=="item" then
+          if not assist("items") then return end
+          return display.ds:pickupRoute(point)
+        end
+        return display.ds:interactionRoute(point,assist("trainers"))
+      end
+      local plan,reason,approach=replan()
+      -- Local ground pickups behind field obstacles use the same journey
+      -- as the Explorer list. Validate access before leaving the atlas.
+      local pickup=approach and point.kind=="item" and T.pickup(point)
+      if not plan and not pickup then v.point,v.hint=nil,reason or "PATH BLOCKED";return end
+      display.closeTravelPreview()
+      display.endJourney()
+      display.stopWalk()
+      display.closeExplorerControls()
+      display.regionCursor.selected=false
+      local e=display.explorer
+      e.mapFull,e.selected,e.view,e.locationPreview,e.page=true,nil,nil,nil,1
+      session.page,display.touchGuard.pending="LOCAL",true
+      if pickup then return T.startPickup(pickup) end
+      display.followInteraction(plan,replan)
+      return
+    end
+    if v.ds then v.point.worldX,v.point.worldZ=v.point.x+v.x0,v.point.y+v.y0 end
+    display.openDeparture({id=v.id,name=v.name,point=v.point,ds=v.ds})
   end
 end

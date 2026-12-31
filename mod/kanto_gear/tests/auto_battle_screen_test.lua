@@ -234,4 +234,25 @@ T.eq(display.gearPrimary(), true, "next turn resumes automatic combined swapping
 love.keyboard.isDown = keyboard
 set("auto_battle_screen", false)
 T.eq(display.autoBattle.shown, nil, "disabling restores ordinary combined behavior")
+-- DS stack entries do not mirror the GB phase. A hidden display must
+-- detect the choice before a lower canvas or a panel snapshot exists.
+local native, prompt = {}, "menu"
+local ds = {four=true, battleNative=function() return native end,
+  battlePrompt=function() return prompt end,
+  lowerBattleMenu=function(_, b) return b.panel end}
+local projected = {nativeDS=true, native=native}
+display.ds = ds
+for _, kind in ipairs({"menu", "moves", "target", "safari"}) do
+  prompt = kind
+  T.eq(display.autoBattleSelection(projected, projected), true, "HeartGold opens "..kind)
+end
+prompt = nil
+T.eq(display.autoBattleSelection(projected, projected), false, "HeartGold playback stays on game")
+native.panel = {page="party",forced=true}
+T.eq(display.autoBattleSelection(projected, native.panel), true, "forced switch opens Gear")
+native.transition = {}
+T.eq(display.autoBattleSelection(projected, projected), false, "do not cover a transition")
+native = {panel={page="bag"}}
+T.eq(display.autoBattleSelection(projected, projected), false, "ignore a previous battle")
+display.ds = nil
 T.finish()

@@ -20,14 +20,18 @@ function Recent:remember(save, id)
   return true
 end
 
-function Recent:watch(save, id)
+function Recent:watch(save, id, readCount)
   if save ~= self.save or (type(id) ~= "string" and type(id) ~= "number") then return end
   local inventory = save.inventory or {}
   local count = tonumber(inventory[id]) or 0
-  if count <= 0 then return end
+  if readCount then
+    self.pending = nil
+    count = readCount(true)
+  end
+  if not count or count <= 0 then return end
   if self.pending and self.pending.id == id
       and self.pending.inventory == inventory then return end
-  self.pending = { id = id, inventory = inventory, count = count }
+  self.pending = { id = id, inventory = inventory, count = count, readCount = readCount }
 end
 
 function Recent:poll(save)
@@ -37,7 +41,12 @@ function Recent:poll(save)
     self.pending = nil
     return false
   end
-  if (tonumber(save.inventory[pending.id]) or 0) < pending.count then
+  local count = tonumber(save.inventory[pending.id]) or 0
+  if pending.readCount then
+    count = pending.readCount()
+    if count == nil then self.pending = nil; return false end
+  end
+  if count < pending.count then
     self.pending = nil
     self:remember(save, pending.id)
     return true

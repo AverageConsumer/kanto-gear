@@ -72,7 +72,8 @@ function Walk.destination(model,x,y)
     local d=dx*dx+dy*dy
     local hit
     if s.kind=="escalator" then
-      hit=math.abs(dx)<.9 and dy>=-1.5 and dy<.6
+      local reach = s.stairSide and dx*s.stairSide > 0 and 1.5 or .9
+      hit=math.abs(dx)<reach and dy>=-1.5 and dy<.6
     else
       hit=dx>=-1.5 and dx<(s.wide and 4.5 or s.kind=="door" and 1.5 or 2.5)
         and dy>=(s.wide and -5.5 or s.kind=="door" and -2.5 or -3.5) and dy<.5
@@ -101,7 +102,7 @@ function Walk.cell(layout, x, y, overview)
   local cx = math.floor((x - layout.left) / layout.tileSize)
   local cy = math.floor((y - layout.top) / layout.tileSize)
   if cx >= 0 and cy >= 0 and cx < overview.width and cy < overview.height
-      or Walk.neighbor(overview,cx,cy) then return cx, cy end
+      or Walk.neighbor(overview,cx,cy) or overview.connectedLand and overview.connectedLand(cx,cy) then return cx, cy end
 end
 
 return Walk

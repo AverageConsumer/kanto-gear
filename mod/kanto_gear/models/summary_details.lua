@@ -13,15 +13,15 @@ end
 
 -- Game path [Gen 1/2 vs Gen 3]: DV/stat EXP and IV/EV have different ranges and stat keys; never reinterpret one format as the other.
 function Details.read(mon, generation)
-  local genes, effort = generation == 3 and mon.ivs or mon.dvs,
-    generation == 3 and mon.evs or mon.statExp
-  local out = { rows = {}, geneLabel = generation == 3 and "IV /31" or "DV /15",
-    effortLabel = generation == 3 and "EV /255" or "EXP /65535" }
+  local genes, effort = generation >= 3 and mon.ivs or mon.dvs,
+    generation >= 3 and mon.evs or mon.statExp
+  local out = { rows = {}, geneLabel = generation >= 3 and "IV /31" or "DV /15",
+    effortLabel = generation >= 3 and "EV /255" or "EXP /65535" }
   if generation > 1 and not Details.isEgg(mon) then
-    out.friendship = tonumber(generation == 3 and (mon.friendship or mon.happiness) or mon.happiness)
+    out.friendship = tonumber(generation >= 3 and (mon.friendship or mon.happiness) or mon.happiness)
   end
   local complete, total, bitType, bitPower = true, 0, 0, 0
-  for i, row in ipairs(generation == 3 and modern or legacy) do
+  for i, row in ipairs(generation >= 3 and modern or legacy) do
     local gene, training = genes and tonumber(genes[row[2]]), effort and tonumber(effort[row[2]])
     -- Game path [Gen 1/2]: HP DV is derived from low bits of the four other DVs rather than stored independently.
     if generation < 3 and row[2] == "hp" and genes then
@@ -31,14 +31,14 @@ function Details.read(mon, generation)
     out.rows[i] = { label = row[1], gene = gene, effort = training }
     complete = complete and gene ~= nil
     if training == nil then total = nil elseif total then total = total + training end
-    if generation == 3 and gene then
+    if generation >= 3 and gene then
       bitType = bitType + gene % 2 * 2 ^ (i - 1)
       bitPower = bitPower + math.floor(gene / 2) % 2 * 2 ^ (i - 1)
     end
   end
-  out.total = generation == 3 and total or nil
+  out.total = generation >= 3 and total or nil
   -- Game path [Gen 2 vs Gen 3]: Hidden Power uses different DV/IV formulas; Gen 1 has no Hidden Power.
-  if complete and generation == 3 then
+  if complete and generation >= 3 then
     out.power, out.type = math.floor(bitPower * 40 / 63) + 30, types[math.floor(bitType * 15 / 63) + 1]
   elseif complete and generation == 2 then
     local function high(v) return math.floor(v / 8) % 2 end
@@ -52,6 +52,8 @@ end
 -- Game path [Gen 2 vs Gen 3]: hatch cycles live in eggSteps vs friendship, and native step phases use different tick offsets.
 function Details.egg(mon, generation, save, native)
   if not Details.isEgg(mon) then return nil end
+  if generation == 4 then return { cycles = mon.eggCycles, steps = mon.hatchSteps } end
+  if generation > 3 then return {} end
   local cycles = tonumber(generation == 3 and (mon.friendship or mon.eggCycles or mon.cycles) or mon.eggSteps)
   local out = { cycles = cycles }
   if not cycles or mon.isBadEgg then return out end

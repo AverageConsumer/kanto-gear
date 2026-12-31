@@ -18,6 +18,19 @@ return function(
         or (kind == "heal" or kind == "full_restore" or kind == "revive" or kind == "pp") and "medicine"
         or "item"
     end
+    if displayRuntime.ds and displayRuntime.ds.four and def then
+      if def.pocket == "BERRY" then return "berry" end
+      if def.pocket == "KEY_ITEM" then return "key" end
+      if def.pocket == "MEDICINE" then
+        local inventory = displayRuntime.ds.inventory
+        local effect = inventory and inventory.medicine and inventory.medicine(def.index)
+        return effect and effect.cure and not effect.hp and "status" or "medicine"
+      end
+      return "item"
+    end
+    if displayRuntime.ds then
+      return def and def.pocket == "MEDICINE" and (upper:find("HEAL", 1, true) and "status" or "medicine") or "item"
+    end
     local gen2 = compat.isGen2()
     local ok, Effects = pcall(require, gen2 and "src.core.gen2.ItemEffects"
       or "src.inventory.ItemEffects")
@@ -44,7 +57,7 @@ return function(
 
   -- Game path [Gen 1 vs Gen 2/3]: descriptions are native in later games; Gen 1 inferred details require the item_details setting.
   function displayRuntime.bagDescription(id, def)
-    if not assist("item_details") and not compat.isGen2() and not displayRuntime.gen3 then return {} end
+    if not assist("item_details") and not compat.isGen2() and not displayRuntime.gen3 and not displayRuntime.ds then return {} end
     local moveId = def and (def.teaches
       or def.machine and def.machine.move)
     local move = moveId and session.game.data.moves and session.game.data.moves[moveId]
@@ -80,8 +93,17 @@ return function(
     local def = session.game.data.items and session.game.data.items[id] or {}
     local moveId = def.teaches or def.machine and def.machine.move
     local move = moveId and session.game.data.moves and session.game.data.moves[moveId]
+    local label = name or def.name or tostring(id):gsub("_", " ")
+    -- Translate only the numbered machine label. Keep the host item key
+    -- and the move name from the cartridge for teaching and inventory.
+    if displayRuntime.ds and displayRuntime.ds.four and def.pocket == "TM_HM" then
+      local prefix, number = label:match("^([TH]M)(%d+)$")
+      if number then label = THEME:format(prefix .. "%s", number) end
+    end
     return { id = id, count = count or tonumber((session.game.save.inventory or {})[id]) or 0,
-      label = name or def.name or tostring(id):gsub("_", " "),
+      label = label,
+      registeredSlot = def.pocket == "KEY_ITEM" and displayRuntime.ds
+        and displayRuntime.ds.registeredSlot and displayRuntime.ds:registeredSlot(id) or nil,
       icon = displayRuntime.bagItemKind(id, def), detail = move and move.name,
       lines = displayRuntime.bagDescription(id, def) }
   end
@@ -96,6 +118,7 @@ return function(
       pockets = { displayRuntime.bagPockets[1], displayRuntime.bagPockets[2],
         displayRuntime.bagPockets[3], displayRuntime.bagPockets[4], { id = "BERRY", label = "BERRIES" } }
     end
+    if displayRuntime.ds then pockets = displayRuntime.dsPockets[mod.generation] end
     state.pocket = math.max(1, math.min(state.pocket or 1, #pockets))
     local pocket = pockets[state.pocket]
     local order = save.bagOrder or {}
@@ -134,7 +157,7 @@ return function(
       local count = tonumber((save.inventory or {})[id]) or 0
       local def = data.items and data.items[id] or {}
       local itemPocket = def.pocket or "ITEM"
-      if count > 0 and (not gen2 and not displayRuntime.gen3 or itemPocket == pocket.id) then
+      if count > 0 and (not gen2 and not displayRuntime.gen3 and not displayRuntime.ds or itemPocket == pocket.id) then
         entries[#entries + 1] = displayRuntime.bagItem(id, count)
       end
     end
@@ -165,12 +188,16 @@ return function(
       if not detail then state.detail = nil end
     end
     -- Load art for the visible page/detail only; the host caches images/quads.
-    if displayRuntime.gen3 then
-      for _, entry in ipairs(visible) do entry.itemSprite = displayRuntime.gen3:itemIcon(entry.id) end
-      if detail then detail.itemSprite = displayRuntime.gen3:itemIcon(detail.id) end
+    local icons = displayRuntime.gen3 or displayRuntime.ds
+    if icons then
+      for _, entry in ipairs(visible) do entry.itemSprite = icons:itemIcon(entry.id) end
+      if detail then detail.itemSprite = icons:itemIcon(detail.id) end
     end
+    local ds = displayRuntime.ds
+    local restricted = ds and ds.contestActive and ds:contestActive()
+    local message = restricted and { THEME:translate("BUG-CATCHING CONTEST"), THEME:translate("NOT NOW") } or state.message
     local model = displayRuntime.ItemPage.model(detail, detail and displayRuntime.bagActions(detail.id),
-      screenState() == "active" and not session.battle, state.message, function(label) return THEME:translate(label) end)
+      screenState() == "active" and not session.battle and not restricted, message, function(label) return THEME:translate(label) end)
     model.pocket, model.pocketIndex, model.pockets = THEME:translate(pocket.label), state.pocket, #pockets
     model.page, model.pages, model.entries, model.total = state.page, pages, visible, #entries
     model.recent, model.money = recent, tonumber(save.money) or 0
@@ -204,6 +231,11 @@ return function(
 
   -- Game path [Gen 1/2/3]: use the active native action catalogue; only Gen 2/3 support held-item and registration workflows.
   function displayRuntime.bagActions(itemId)
+    if displayRuntime.ds and displayRuntime.ds.four then return displayRuntime.ds:itemActions(itemId) end
+    if displayRuntime.ds then
+      return displayRuntime.ds.usable and displayRuntime.ds.usable[itemId]
+        and { { id = "use", label = THEME:translate("USE"), enabled = true } } or {}
+    end
     local def = session.game.data and session.game.data.items and session.game.data.items[itemId] or {}
     local source
     if displayRuntime.gen3 then source = displayRuntime.gen3Ui:bagActions(itemId)
@@ -249,6 +281,17 @@ return function(
     if action == "use" then return displayRuntime.useBagItem(itemId) end
     -- Giving/discarding must never become the last successfully used item.
     displayRuntime.recentItem.pending, displayRuntime.bag.pending = nil, nil
+    if displayRuntime.ds and displayRuntime.ds.four then
+      local ok=displayRuntime.ds:bagAction(itemId,action,function(index)
+        -- Follow the item even when Gear and the native picker have
+        -- different page sizes because of the Last Used shortcut.
+        local pageSize=displayRuntime.lastBagItem() and 4 or 6
+        displayRuntime.bag.page=math.ceil(index/pageSize)
+        session.dirty=true
+      end)
+      if ok then displayRuntime.bag.detail=nil; session.dirty=true end
+      return ok
+    end
     if displayRuntime.gen3 then
       return displayRuntime.gen3Ui:openBagItem(itemId,
         action == "register" and "SET" or action:upper())
@@ -306,6 +349,17 @@ return function(
   function displayRuntime.useBagItem(itemId)
     if screenState() ~= "active" or session.battle or not itemId then return false end
     displayRuntime.recentItem:watch(session.game.save, itemId)
+    if displayRuntime.ds then
+      local used, reason = displayRuntime.ds:useItem(itemId)
+      if used then displayRuntime.bag.detail, displayRuntime.bag.message = nil, nil
+      else
+        displayRuntime.recentItem.pending = nil
+        displayRuntime.bag.message = displayRuntime.bagMessage({ THEME:translate("NOT NOW") })
+        mod.log:warn("item %s refused: %s", tostring(itemId), tostring(reason))
+      end
+      session.dirty = true
+      return used == true
+    end
     if displayRuntime.gen3 then return displayRuntime.gen3Ui:openBagItem(itemId, "USE") end
     local state = displayRuntime.bag
     state.message = nil
@@ -395,6 +449,7 @@ return function(
     render.G.push()
     render.G.scale(1 / THEME.hgssScale, 1 / THEME.hgssScale)
     THEME.hgss:bag(model)
+    if displayRuntime.ds and displayRuntime.ds.four then displayRuntime.drawnBag=model end
     render.G.pop()
   end
 
@@ -403,6 +458,11 @@ return function(
     local title = model.view == "index" and THEME:translate("POKEDEX")
       or model.view == "profile" and THEME:format("NO.%03d",
         tonumber(model.pokemon and model.pokemon.dex) or 0)
+      or model.view == "search" and THEME:translate("SEARCH")
+      or model.view == "area" and THEME:translate("AREA")
+      or model.view == "cry" and THEME:translate("CRY")
+      or model.view == "size" and THEME:translate("SIZE")
+      or model.view == "forms" and model.caption
       or model.view == "habitat" and THEME:format("HABITAT %d/%d",
         model.page or 1, model.pages or 1)
       or model.view == "moves" and THEME:format("MOVES %d/%d",

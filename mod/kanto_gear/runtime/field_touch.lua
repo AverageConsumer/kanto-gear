@@ -2,8 +2,34 @@ return function(
   HEADER, THEME, assist, compat, displayRuntime, inside,
   press, session, useTool
 )
-  local function tapFieldChoice(x, y)
-    if y < HEADER and x < 24 then
+  local function choiceAt(choice, x, y)
+    if y < HEADER and x < 24 then return "back" end
+    if choice.kind == "fish" then
+      local rods = choice.action.rods or {}
+      if THEME.style == "hgss" then
+        local index = THEME.hgss:rodHit(x * THEME.hgssScale, y * THEME.hgssScale, rods)
+        return rods[index]
+      end
+      for i, rod in ipairs(rods) do
+        if inside(x, y, 14, 30 + (i - 1) * 37, 132, 32) then return rod end
+      end
+      return
+    end
+    local choices = choice.kind == "soft_source" and choice.action.sources or choice.source.targets
+    if THEME.style == "hgss" then
+      local slot = displayRuntime.PartyPage.hit(THEME.hgss, x * THEME.hgssScale, y * THEME.hgssScale, #choices)
+      return choices[slot]
+    elseif y >= 23 then
+      local col, row = x >= 81 and 1 or 0, math.floor((y - 23) / 39)
+      return choices[row * 2 + col + 1]
+    end
+  end
+
+  local function tapFieldChoice(x, y, down)
+    local choice = session.fieldChoice
+    local selected = choiceAt(choice, x, y)
+    if not selected or down and choiceAt(choice, down.x, down.y) ~= selected then return end
+    if selected == "back" then
       if session.fieldChoice.kind == "soft_target"
           and #(session.fieldChoice.action.sources or {}) > 1 then
         session.fieldChoice = { kind = "soft_source", action = session.fieldChoice.action }
@@ -13,34 +39,11 @@ return function(
       session.dirty = true
       return
     end
-    if session.fieldChoice.kind == "fish" then
-      if THEME.style == "hgss" then
-        local index = THEME.hgss:rodHit(x * THEME.hgssScale,
-          y * THEME.hgssScale, session.fieldChoice.action.rods)
-        local rod = index and session.fieldChoice.action.rods[index]
-        if rod then
-          local action = session.fieldChoice.action
-          session.fieldChoice = nil
-          useTool(action, { rod = rod.id })
-        end
-        return
-      end
-      for i, rod in ipairs(session.fieldChoice.action.rods or {}) do
-        if inside(x, y, 14, 30 + (i - 1) * 37, 132, 32) then
-          local action = session.fieldChoice.action
-          session.fieldChoice = nil
-          useTool(action, { rod = rod.id })
-          return
-        end
-      end
+    if choice.kind == "fish" then
+      session.fieldChoice = nil
+      useTool(choice.action, { rod = selected.id })
       return
     end
-    local choices = session.fieldChoice.kind == "soft_source"
-      and session.fieldChoice.action.sources or session.fieldChoice.source.targets
-    if y < 23 then return end
-    local col, row = x >= 81 and 1 or 0, math.floor((y - 23) / 39)
-    local selected = choices[row * 2 + col + 1]
-    if not selected then return end
     if session.fieldChoice.kind == "soft_source" then
       session.fieldChoice = { kind = "soft_target", action = session.fieldChoice.action,
                       source = selected }
@@ -48,7 +51,12 @@ return function(
     else
       local action, source = session.fieldChoice.action, session.fieldChoice.source
       session.fieldChoice = nil
-      useTool(action, { sourceSlot = source.slot, targetSlot = selected.slot })
+      local slots = { sourceSlot = source.slot, targetSlot = selected.slot }
+      if action.members then
+        slots = displayRuntime.ds:healingSlots(action, source, selected)
+        if not slots then session.dirty = true return end
+      end
+      useTool(action, slots)
     end
   end
 

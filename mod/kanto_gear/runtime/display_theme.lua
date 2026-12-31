@@ -24,6 +24,7 @@ return function(
     if displayRuntime.nativeMap then displayRuntime.nativeMap:release() end
     if session.localMapImage and session.localMapImage.release then session.localMapImage:release() end
     session.localMap, session.localMapImage = nil, nil
+    displayRuntime.explorer.compact = nil
     displayRuntime.explorer.renderModel = nil
     displayRuntime.mapRefresh.homeModel = nil
     displayRuntime.home.widgetCache = nil

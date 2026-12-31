@@ -176,13 +176,16 @@ return function(ART, CAT_GLYPH, CH, CIRC, H, K, R, RR, RRrows, WHITE, base, cg, 
     self:v4Window(x, y, w, h, { radius = 5,
       fill = armed and mix(colors.surface, WARN, self.dark and 0.3 or 0.14) or nil })
     R(x + 2, y + 6, 2, h - 12, accent)
-    toolSeat(self, action.icon, x + 7, y + 2, accent)
-    if armed then
-      -- the icon still names the move; the text asks for the second tap
-      toolLabel(self, translate("TAP AGAIN"), x + 37, y, w - 50, h,
-        self.dark and mix(WARN, WHITE, 0.45) or WARN)
+    if armed and action.destination then
+      -- Give long place names the width of the card without moving its hit box.
+      local ink = self.dark and mix(WARN, WHITE, 0.45) or WARN
+      self:partyInfo(self:fitPartyInfo(translate("TAP AGAIN"), w - 18), x + 7, y + 3, ink, w - 18, "center")
+      self:partyType(self:fitPartyType(action.destination, w - 18), x + 7, y + 16, colors.ink, w - 18)
     else
-      toolLabel(self, action.label, x + 37, y, w - 50, h, colors.ink)
+      toolSeat(self, action.icon, x + 7, y + 2, accent)
+      local label = armed and translate("TAP AGAIN") or action.label
+      local ink = armed and (self.dark and mix(WARN, WHITE, 0.45) or WARN) or colors.ink
+      toolLabel(self, label, x + 37, y, w - 50, h, ink)
     end
     chevron(self, x + w - 10, y + 13, accent)
     self:endPress(pressed)

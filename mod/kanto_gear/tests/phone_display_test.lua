@@ -289,7 +289,7 @@ local function game(generation)
 end
 mod.input = {
   press = function(_, game, button)
-    assert(button ~= "l" and button ~= "r", "the public API only accepts GB buttons")
+    assert(button ~= "l" and button ~= "r" and button ~= "x" and button ~= "y", "the public API only accepts GB buttons")
     local token = { input = game.input, button = button }
     game.input:sourcePress(button, token)
     return token
@@ -314,6 +314,19 @@ assert(not g.input:down("b") and not g.input:down("l") and not g.input:down("r")
   and g.input:down("left"), "opening settings releases only the phone's holds")
 message(phone, c, "b,a,1"); message(phone, c, "b,a,0")
 assert(not g.input:down("a"), "a fast tap is released even without a rendered frame")
+message(phone, c, "b,y,1")
+assert(not g.input:down("y"), "GBA cannot receive a DS-only key")
+local g4 = game(nil)
+mod.generation = 4
+phone:setGame(g4); phone:poll()
+assert(c.output:find("c,ds", 1, true), "Game4 reports its generation on the mod")
+for _, key in ipairs({"r","y","l","x"}) do
+  message(phone,c,"b,"..key..",1")
+  assert(g4.input:down(key))
+end
+phone:setGame(g)
+for _, key in ipairs({"r","y","l","x"}) do assert(not g4.input:down(key)) end
+mod.generation = nil
 message(phone, c, "b,down,1")
 local g2 = game(2); phone:setGame(g2); phone:poll()
 assert(not g.input:down("down") and c.output:find("c,gb", 1, true), "changing games clears holds and capabilities")

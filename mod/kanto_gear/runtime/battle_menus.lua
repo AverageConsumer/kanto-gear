@@ -5,6 +5,7 @@ return function(
 )
   function compat.battlePartyTitle(menu, cancel)
     if cancel then return "CANCEL" end
+    if menu and menu.notice then return menu.notice end
     if menu and (menu.itemUse == true
         or menu.prompt == "Use on which <PK><MN>?") then
       return "USE ITEM ON"
@@ -52,7 +53,7 @@ return function(
       end
       return
     end
-    local cancel
+    local cancel = menu.partySource and not menu.partySource.forced and menu.index == 7
     if menu.isCancel then
       local ok
       ok, cancel = pcall(menu.isCancel, menu)
@@ -61,7 +62,18 @@ return function(
     local selected = (THEME.style ~= "hgss" or THEME.hgss.nativeFocus)
       and not cancel and menu.index or nil
     local title = compat.battlePartyTitle(menu, cancel)
-    drawParty(session.battle.party or {}, title, true, nil, selected)
+    local targets
+    if displayRuntime.ds and displayRuntime.ds.four and menu.itemUse and menu.item then
+      if not menu.notice and not cancel then title=menu.item.name or title end
+      targets=session.battle.itemTargets
+    end
+    local list=session.battle.party or {}
+    if menu.battleOrder then
+      local ordered={}
+      for index,slot in ipairs(menu.battleOrder) do ordered[index]=list[slot] end
+      list=ordered
+    end
+    drawParty(list, title, true, nil, selected, nil, menu.partySource and menu.partySource.forced, targets)
   end
 
   function compat.battleBagMenu(menu)
@@ -181,8 +193,11 @@ return function(
       return
     end
     header(menu.title or THEME:translate("ITEMS"), true, categorizedBag(menu))
-    local odds = {}
-    if assist("catch_odds")
+    local odds, blocked = {}, {}
+    for id,reason in pairs(session.battle.itemBlocks or {}) do
+      blocked[id]=THEME:translate(reason)
+    end
+    if not session.battle.ballBlock and assist("catch_odds")
         and (caughtWild(session.battle.kind, true) or session.battle.wild == true) then
       for _, item in ipairs(session.battle.items or {}) do
         odds[item.id] = item.catchChance
@@ -198,7 +213,7 @@ return function(
       button(8, 25 + (row - 1) * 28, 144, 25,
              THEME:format("%s %s", item.cancel and THEME:translate("CANCEL")
                or item.label or tostring(index), right),
-             menu.index == index, true)
+             menu.index == index, blocked[item.value] or true)
     end
   end
 
@@ -211,6 +226,7 @@ return function(
       if slot >= 1 and slot <= count then
         local move = hgssRuntime.moveView(row.move)
         move.name, move.ppText = row.label, row.right or move.ppText
+        move.ppGain=row.gain
         move.available = not row.inert and row.enabled ~= false
         moves[slot] = move
       end
@@ -250,7 +266,8 @@ return function(
     end
     for i, item in ipairs(menu.items or {}) do
       button(8, 25 + (i - 1) * 28, 144, 25,
-             THEME:format("%s  PP %s", item.label or tostring(i), item.right or "--"), menu.index == i, true)
+             THEME:format("%s  PP %s", item.label or tostring(i), item.right or "--"), menu.index == i,
+             item.gain and (item.gain>0 and "+"..item.gain.." "..THEME:translate("PP") or THEME:translate("NO EFFECT")) or true)
     end
   end
 

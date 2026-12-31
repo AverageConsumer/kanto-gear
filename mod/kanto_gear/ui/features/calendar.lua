@@ -96,6 +96,18 @@ return function(H, G, translate, format)
     return rows, labels
   end
 
+  local function pager(self,hit,current,pages,action,accent,quiet)
+    self:partyInfoCentered(format("%d/%d", current, pages), 100, 200, 40, 12, quiet)
+    if current > 1 then
+      hit(60, 196, 40, 18, action, -1)
+      G.push(); G.translate(87, 0); G.scale(-1, 1); self:detailChevron(3, 203, accent, true); G.pop()
+    end
+    if current < pages then
+      hit(140, 196, 40, 18, action, 1)
+      self:detailChevron(151, 203, accent, true)
+    end
+  end
+
   function H:calendar(model)
     local c = self.colors
     local accent = self.dark and c.greenLight or c.green
@@ -109,7 +121,7 @@ return function(H, G, translate, format)
       wrapped(self, translate("NO CALENDAR IN THIS GAME"), 14, 100, 212, quiet, "center")
       return
     end
-    if model.view == "detail" and model.entry then return self:calendarDetail(model) end
+    if model.view == "detail" and model.entry then return self:calendarDetail(model,hit) end
     local pageTop = 63
     if model.noWeek then
       pageTop = 34
@@ -193,17 +205,7 @@ return function(H, G, translate, format)
         end
       end
     end
-    if pages > 1 then
-      self:partyInfoCentered(format("%d/%d", current, pages), 100, 200, 40, 12, quiet)
-      if current > 1 then
-        hit(60, 196, 40, 18, "page", -1)
-        G.push(); G.translate(87, 0); G.scale(-1, 1); self:detailChevron(3, 203, accent, true); G.pop()
-      end
-      if current < pages then
-        hit(140, 196, 40, 18, "page", 1)
-        self:detailChevron(151, 203, accent, true)
-      end
-    end
+    if pages > 1 then pager(self,hit,current,pages,"page",accent,quiet) end
   end
 
   -- Gen 3 has no weekdays. In their place: Hoenn's day as one 24-hour bar
@@ -254,7 +256,7 @@ return function(H, G, translate, format)
     small(self, "24", x0 + 216 - 20, 63, 20, quiet, "right")
   end
 
-  function H:calendarDetail(model)
+  function H:calendarDetail(model,hit)
     local c, row = self.colors, model.entry
     local accent = self.dark and c.greenLight or c.green
     local quiet = c.mutedInk
@@ -304,10 +306,18 @@ return function(H, G, translate, format)
     -- What else belongs to the entry: its weekdays, places or items.
     local list = row.placeList or row.detailItems
     if list and #list > 0 then
-      self:panel(6, top, 228, 210 - top, false)
-      for index, value in ipairs(list) do
-        if top + 4 + index * 11 <= 206 then small(self, value, 12, top + 4 + (index - 1) * 11, 216, c.ink) end
+      local bottom=210
+      if hit and #list*11+top+8>bottom then bottom=192 end
+      local size=math.max(1,floor((bottom-top-8)/11))
+      local pages=math.ceil(#list/size)
+      local page=math.min(pages,model.detailPage or 1)
+      model.detailPage=page
+      self:panel(6, top, 228, bottom - top, false)
+      for i=1,size do
+        local value=list[(page-1)*size+i]
+        if value then small(self,value,12,top+4+(i-1)*11,216,c.ink) end
       end
+      if pages>1 and hit then pager(self,hit,page,pages,"detailPage",accent,quiet) end
     elseif not model.noWeek and row.kind ~= "rematch" and row.kind ~= "phone_gift" and row.kind ~= "berries"
         and row.kind ~= "kurt" and row.kind ~= "buena" and top + 30 <= 210 then
       self:panel(6, top, 228, 30, false)
@@ -336,11 +346,19 @@ return function(H, G, translate, format)
     self:partyInfoCentered(self:fitPartyInfo(top, w - 4), x - 4, y + floor(h / 2) - 11, w + 8, 10, ink)
     self:partyInfoCentered(self:fitPartyInfo(bottom, w - 4), x - 4, y + floor(h / 2) - 1, w + 8, 10, ink)
   end
+  local function laterToday(model)
+    for _, row in ipairs(model.today or {}) do
+      if row.state == "later" then return row end
+    end
+  end
+
   local function nextUp(model)
     if model.noWeek then
       for _, row in ipairs(model.today or {}) do if row.state ~= "done" then return row, nil end end
       return
     end
+    local later = laterToday(model)
+    if later then return later end
     for offset = 1, 6 do
       local day = ((model.weekday or 0) + offset) % 7
       local row = (model.days[day] or {})[1]
@@ -367,8 +385,9 @@ return function(H, G, translate, format)
     end
     if #rows == 0 then
       local row, day = nextUp(data)
-      small(self, translate(data.noWeek and "NOTHING TO DO RIGHT NOW" or "NOTHING ELSE TODAY"), left, y + 22, width,
-        c.ink)
+      local heading = row and row.state == "later" and "LATER TODAY"
+        or data.noWeek and "NOTHING TO DO RIGHT NOW" or "NOTHING ELSE TODAY"
+      small(self, translate(heading), left, y + 22, width, c.ink)
       if row then
         local when = day and translate((data.shortNames or {})[day + 1] or "") or row.right
         small(self, (when and when ~= "" and when .. ": " or "") .. tostring(row.title or ""), left, y + 36, width,
@@ -402,10 +421,14 @@ return function(H, G, translate, format)
     badge(self, data, x + floor((w - 60) / 2), y + 19, 60, 28)
     local count = #(data.now or {})
     local first = data.now and data.now[1]
+    local later = not first and laterToday(data)
     if not first and data.hero and data.hero.kind == "seeker" then first = { title = data.hero.status } end
     if first then
       wrapped(self, first.title or "", x + 4, y + 49, w - 8, c.ink, "center")
       if count > 1 then small(self, format("+%d MORE", count - 1), x + 4, y + 69, w - 8, c.mutedInk, "center") end
+    elseif later then
+      small(self, translate("LATER TODAY"), x + 4, y + 49, w - 8, c.ink, "center")
+      small(self, later.title or "", x + 4, y + 69, w - 8, c.mutedInk, "center")
     else
       wrapped(self, translate(data.noWeek and "NOTHING TO DO RIGHT NOW" or "NOTHING ELSE TODAY"), x + 4, y + 49,
         w - 8, c.mutedInk, "center")

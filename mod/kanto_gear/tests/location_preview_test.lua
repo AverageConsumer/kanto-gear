@@ -46,6 +46,8 @@ T.check(not Location.outdoor({ outdoor = false, tileset = "OVERWORLD" }, 1), "au
 T.eq(Location.floor("SILPH_CO_7F"), "7F", "upper floor caption")
 T.eq(Location.floor("ROCKET_HIDEOUT_B2F"), "B2F", "basement caption")
 T.eq(Location.floor("FR_CELADON_CITY_CONDOMINIUMS_ROOF_ROOM"), "ROOF", "roof room caption")
+T.eq(Location.floor("GOLDENROD_DEPARTMENT_STORE_BASEMENT"), "B1F", "Goldenrod basement caption")
+T.eq(Location.floor("GOLDENROD_DEPARTMENT_STORE_ELEVATOR"), nil, "lift is not a fixed floor")
 T.eq(Location.floor("ROUTE_1"), nil, "route number is never a floor")
 for _, native in ipairs({ { env = "KANTO_GEAR_NATIVE_GEN1", gen = 1, cases = {
   { "COPYCATS_HOUSE_2F", "SAFFRON_CITY" }, { "CELADON_MART_ROOF", "CELADON_CITY" },

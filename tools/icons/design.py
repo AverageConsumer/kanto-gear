@@ -361,6 +361,33 @@ def softboiled():
     return c
 
 @reg
+def milk_drink():
+    c=C()
+    c.fill(c.mask_poly([(8,5),(16,5),(16,8),(19,11),(19,21),(5,21),(5,11),(8,8)]),'#f8f8ff')
+    c.fill(c.mask_rrect(7,2,10,4,1),'#e84850')
+    c.flat(c.mask_rect(6,12,12,6),'#70b8e8')
+    c.flat(c.mask_rect(11,12,2,6)|c.mask_rect(9,14,6,2),'#ffffff')
+    c.flat(c.mask_rect(8,9,2,2),'#ffffff')
+    return c
+
+@reg
+def rock_climb():
+    c=C()
+    c.fill(c.mask_poly([(1,21),(4,11),(8,10),(10,4),(18,3),(22,21)]),'#c49b78')
+    c.flat(c.mask_line(6,16,8,13,2)|c.mask_line(17,8,19,17,2),'#896959')
+    c.fill(c.mask_poly([(7,12),(12,6),(17,12),(14,12),(14,19),(10,19),(10,12)]),'#ffd85a')
+    return c
+
+@reg
+def chatter():
+    c=C()
+    c.fill(c.mask_poly([(6,15),(12,15),(5,22)]),'#fffafa')
+    c.fill(c.mask_rrect(2,3,20,14,5),'#fffafa')
+    for x,h in [(6,3),(9,7),(12,11),(15,5),(18,3)]:
+        c.flat(c.mask_rect(x-1,10-h//2,2,h),'#3088b8')
+    return c
+
+@reg
 def squirtbottle():
     c=C()
     c.fill(c.mask_rrect(6,8,10,14,2),'#68b8f0')

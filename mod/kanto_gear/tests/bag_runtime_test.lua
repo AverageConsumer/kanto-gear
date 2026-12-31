@@ -14,8 +14,7 @@ T.eq(#run.errors, 0, "Kanto Gear boots without errors")
 
 local worldUses = 0
 if generation == 2 then
-  local native = os.getenv("KANTO_GEAR_NATIVE_GEN2")
-  if native then run.data.text = dofile(native .. "/rom_text.lua") end
+  assert(loadfile(path .. "/tests/support/gen2_text.lua"))()(run.data)
 end
 local world = {
   map = { id = "PALLET_TOWN", def = {} },

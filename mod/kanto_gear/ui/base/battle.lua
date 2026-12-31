@@ -41,11 +41,18 @@ return function(H, ui, draw, icons)
     local colors = self.colors
     self:panel(5, 3, 230, 25, false)
     if canGoBack then self:chevron(15, 15, false) end
-    for slot = 1, 6 do
-      self:battleTeamBall(TEAM_LEFT + 4 + (slot - 1) * 11, 20,
-        playerTeam and playerTeam[slot])
+    local kept = playerTeam and playerTeam.contestCatch
+    if kept then
+      local detail = (kept.name or translate("POKEMON")) .. " " .. self:levelText(kept.level)
+      self:partyInfo(translate("CAUGHT"), 16, 3, colors.green, WILD_WIDTH, "center")
+      self:partyInfo(self:fitPartyInfo(detail, WILD_WIDTH), 16, 15, colors.ink, WILD_WIDTH, "center")
+    else
+      for slot = 1, 6 do
+        self:battleTeamBall(TEAM_LEFT + 4 + (slot - 1) * 11, 20,
+          playerTeam and playerTeam[slot])
+      end
+      self:partyInfo(translate("YOU"), TEAM_LEFT, 3, colors.green, TEAM_WIDTH, "center")
     end
-    self:partyInfo(translate("YOU"), TEAM_LEFT, 3, colors.green, TEAM_WIDTH, "center")
     self:partyInfo(translate("VS"), VS_LEFT, 9, colors.ink, VS_WIDTH, "center")
     if enemyTeam and enemyTeam.wild then
       self:partyInfo(translate("WILD"), WILD_LEFT, 3, colors.green,
@@ -84,8 +91,17 @@ return function(H, ui, draw, icons)
     G.translate(offsetX, offsetY + 10)
     self:battleActionPanel(6, 149, 68, 52, "amber", selected)
     G.translate(0, -BATTLE_ACTION_CONTENT_RISE)
-    self:battleBagIcon(27, 154)
-    self:label(mon.bagLabel or translate("BAG"), 6, 183, colors.white, 68, "center")
+    if mon.sportBalls then
+      G.push()
+      G.translate(30, mon.ballChance and 152 or 157)
+      G.scale(2, 2)
+      self:battleTeamBall(5, 5, true)
+      G.pop()
+    else self:battleBagIcon(27, 154) end
+    self:label(mon.bagLabel or translate("BAG"), 6, mon.ballChance and 174 or 183, colors.white, 68, "center")
+    if mon.ballChance then
+      self:partyInfoCentered(self:battleCatchLabel(mon.ballChance), 6, 187, 68, 12, colors.white)
+    end
     G.pop()
     self:endPress(pressed)
   end
@@ -107,15 +123,32 @@ return function(H, ui, draw, icons)
     self:endPress(pressed)
   end
 
+  local function backIcon(x, y, colors)
+    for border = 1, 0, -1 do
+      local tint = border == 1 and colors.outline or colors.white
+      box("fill", x - 3 - border, y - 2 - border, 12 + border * 2, 5 + border * 2, tint)
+      for step = 0, 3 do
+        box("fill", x - 10 + step * 2 - border, y - 1 - step * 2 - border,
+          2 + border * 2, 3 + step * 4 + border * 2, tint)
+      end
+    end
+  end
+
   function H:battleRunAction(mon, selected, offsetX, offsetY, enabled)
     local G, colors = ui.graphics, self.colors
     offsetX, offsetY = offsetX or 0, offsetY or 0
+    if mon.itemUsed then
+      self:battleBagIcon(104+offsetX,162+offsetY)
+      self:label(self:fitLabel(mon.runLabel,68),86+offsetX,193+offsetY,colors.mutedInk,68,"center")
+      return
+    end
     local pressed = self:beginPress(86 + offsetX, 159 + offsetY, 68, 52, enabled)
     G.push()
     G.translate(offsetX, offsetY + 10)
     self:battleActionPanel(86, 149, 68, 52, "blue", selected)
     G.translate(0, -BATTLE_ACTION_CONTENT_RISE)
-    self:battleRunnerIcon(119, 168)
+    if mon.backToFirst then backIcon(119, 168, colors)
+    else self:battleRunnerIcon(119, 168) end
     self:label(mon.runLabel or translate("RUN"), 86, 183, colors.white, 68, "center")
     G.pop()
     self:endPress(pressed)
@@ -133,11 +166,16 @@ return function(H, ui, draw, icons)
   function H:battleFullAction(mon, index, selected, labels)
     local G, colors = ui.graphics, self.colors
     local action = self.fullBattleActions[index]
+    if index==4 and mon.itemUsed then
+      self:battleBagIcon(action.x+6,action.y+6)
+      self:label(self:fitLabel(mon.runLabel,action.w-43),action.x+39,action.y+15,colors.mutedInk,action.w-43,"center")
+      return
+    end
     local pressed = self:beginPress(action.x, action.y, action.w, action.h)
     self:battleActionPanel(action.x, action.y, action.w, action.h,
       action.color, selected)
     local iconX, iconY = action.x + 22, action.y + 22
-    if index == 1 then
+    if index == 1 or index == 3 and mon.sportBalls then
       G.push()
       G.translate(iconX - 10, iconY - 10)
       G.scale(2, 2)
@@ -149,12 +187,18 @@ return function(H, ui, draw, icons)
       self:battleTeamBall(iconX + 8, iconY + 2, true)
     elseif index == 3 then
       self:battleBagIcon(action.x + 6, action.y + 6)
+    elseif mon.backToFirst then
+      backIcon(iconX, iconY, colors)
     else
       self:battleRunnerIcon(iconX, iconY)
     end
     local label = self:fitLabel(labels[index], action.w - 43)
-    self:label(label, action.x + 39, action.y + 15, colors.white,
+    local chance = index == 3 and mon.ballChance
+    self:label(label, action.x + 39, action.y + (chance and 8 or 15), colors.white,
       action.w - 43, "center")
+    if chance then
+      self:partyInfoCentered(self:battleCatchLabel(chance), action.x + 39, action.y + 23, action.w - 43, 12, colors.white)
+    end
     self:endPress(pressed)
   end
 
@@ -223,7 +267,7 @@ return function(H, ui, draw, icons)
     elseif action.kind == "go_near" then
       self:battleRunnerIcon(x + 51, iconY)
       self:detailChevron(x + 69, iconY - 2, colors.white)
-    elseif action.kind == "rock" then
+    elseif action.kind == "rock" or action.kind == "mud" then
       box("fill", x + 47, iconY - 3, 4, 8, colors.outline)
       box("fill", x + 51, iconY - 7, 10, 14, colors.outline)
       box("fill", x + 61, iconY - 2, 4, 9, colors.outline)

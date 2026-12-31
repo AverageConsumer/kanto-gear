@@ -4,17 +4,42 @@ return function(
   mod, refreshBattle, refreshTheme, reloadSteps, render, screenContract,
   session, touchEvent
 )
-  local function resetSwapState()
+  function displayRuntime.cancelDsTouch()
+    local ds=displayRuntime.ds
+    if not ds or not ds.four then return end
+    ds:menuTouch("cancel")
+    if displayRuntime.noticeShadeOwnsTouch() then displayRuntime.noticeShadeTouch("cancel") end
+    if displayRuntime.noticeOwnsTouch("canvas") then displayRuntime.noticeCanvasTouch("cancel") end
+    if displayRuntime.noticeOwnsTouch("game") then displayRuntime.noticePointer({phase="cancelled"}) end
+    if displayRuntime.walk.stick or displayRuntime.walk.aim or session.touchDown and session.touchDown.redirect then
+      displayRuntime.stopWalk()
+    end
+    displayRuntime.regionCursor.selected = false
+    displayRuntime.phoneStatusTouches = nil
+  end
+
+  local function releaseTouch()
+    displayRuntime.cancelDsTouch()
     displayRuntime.notes:suspend()
-    displayRuntime.perf:call("notes_flush", displayRuntime.notes.flush, displayRuntime.notes, true)
-    session.displayReady = false
-    session.primaryBottomRect = nil
-    session.nextGameCapture = 0
-    session.nextPresentAttempt = 0
     session.touchDown = nil
     session.textSpeedReleasePending = false
     holdTextSpeed(false)
     session.dirty = true
+  end
+
+  local function resetSwapState(swapViews)
+    releaseTouch()
+    displayRuntime.perf:call("notes_flush", displayRuntime.notes.flush, displayRuntime.notes, true)
+    -- In a combined DS layout both views stay connected when the
+    -- rectangles trade places. Keep ownership through the next draw,
+    -- but never reuse the previous touch coordinates.
+    if not (swapViews and displayRuntime.ds and displayRuntime.ds.four
+        and not displayRuntime.overlayHidden and THEME:displayMode(mod.options) == "combined") then
+      session.displayReady = false
+    end
+    session.primaryBottomRect = nil
+    session.nextGameCapture = 0
+    session.nextPresentAttempt = 0
   end
 
   local function phonePairingShown()
@@ -23,9 +48,37 @@ return function(
         or not displayRuntime.phoneStatus or displayRuntime.gearModules.anyShown() then return false end
     if displayRuntime.phone and displayRuntime.phone:ready() then return false end
     local game = displayRuntime.sourceGame
+    -- Game4 keeps its options and binding pages in the field menu.
+    if displayRuntime.ds and displayRuntime.ds.four and game and game.menu and game.menu.recomp then return false end
     local top = game and game.stack and game.stack:top()
     -- Host path [all games]: recovery menus must remain visible above the pairing HUD.
     return not (top and (top.screenId == "ManagerState" or top.isModOptions == true))
+  end
+
+  local function useOneScreen()
+    if THEME:displayMode(mod.options) ~= "phone" then return end
+    mod.options:set("combined_layout", "auto")
+    mod.options:set("display_mode", "combined")
+    displayRuntime.updatePhone()
+  end
+
+  -- HeartGold has no in-game Mods manager. Keep a controller route out
+  -- of Phone mode even when the viewer cannot connect.
+  if mod.generation == 4 then
+    mod.hooks:wrap("ui.options.rows", function(next, game, rows)
+      local result = next(game, rows)
+      if game == displayRuntime.sourceGame and type(result) == "table"
+          and THEME:displayMode(mod.options) == "phone" then
+        result[#result + 1] = {
+          id = "kanto_gear.one_screen", label = "KANTO GEAR",
+          value = function()
+            return THEME:displayMode(mod.options) == "phone" and "USE ONE SCREEN" or "COMBINED"
+          end,
+          activate = useOneScreen,
+        }
+      end
+      return result
+    end)
   end
 
   function displayRuntime.phoneStatusPointer(event)
@@ -55,9 +108,7 @@ return function(
     if event.phase == "released" or event.phase == "cancelled" then
       touches[id] = nil
       if event.phase == "released" and held.exit then
-        mod.options:set("combined_layout", "auto")
-        mod.options:set("display_mode", "combined")
-        displayRuntime.updatePhone()
+        useOneScreen()
       end
     end
     return true
@@ -131,6 +182,14 @@ return function(
   end, -1000)
 
   function displayRuntime.autoBattleSelection(raw, top)
+    local ds = displayRuntime.ds
+    if raw.nativeDS and ds and ds.four then
+      -- Game4 keeps its choice on the native battle. The projected
+      -- stack has no phase, and Gear can be hidden when a picker opens.
+      local native = ds:battleNative()
+      if not native or native ~= raw.native or native.transition then return false end
+      return ds:battlePrompt() ~= nil or ds:lowerBattleMenu(native) ~= nil
+    end
     if top == raw then
       local phase = raw.phase
       return phase == "menu" or phase == "moves" or phase == "moveSelect"
@@ -156,7 +215,9 @@ return function(
         and (mode == "fullscreen" or mode == "combined")
         and currentBattleUIMode() ~= "info" then
       raw = battleState()
-      if raw and THEME.supportedBattleUI(raw) and not raw.tutorial and not raw.demo then
+      local native = raw and raw.nativeDS and raw.native
+      if raw and THEME.supportedBattleUI(raw) and not raw.tutorial and not raw.demo
+          and not (native and (native.tutorialMode or native.demo or native.kind == "link")) then
         wanted = displayRuntime.autoBattleSelection(raw, session.game.stack:top()) == true
       else raw = nil end
     end
@@ -164,7 +225,7 @@ return function(
     local previous = displayRuntime.gearPrimary()
     auto.raw, auto.wanted, auto.shown = raw, wanted, wanted
     if displayRuntime.gearPrimary() ~= previous then
-      resetSwapState()
+      resetSwapState(true)
       -- Fetch the destination snapshot before showing its first frame.
       -- This runs only at view changes, not on every input tick.
       session.nextPoll = 0
@@ -191,6 +252,24 @@ return function(
     displayRuntime.frontArtRetryAt = nil
   end
 
+  displayRuntime.dsHidden = { "pokenav" }
+  local function setHidden(id, hidden)
+    if displayRuntime.storeById[id] then displayRuntime.storeById[id].hidden = hidden end
+    if displayRuntime.homeCatalog.packages[id] then displayRuntime.homeCatalog.packages[id].available = not hidden end
+    for _, surface in pairs(displayRuntime.homeCatalog.surfaces) do
+      if surface.package == id then surface.hidden, surface.unsupported = hidden, hidden or nil end
+    end
+  end
+
+  function displayRuntime.applyDsSupport()
+    local hidden = displayRuntime.ds ~= nil
+    if not hidden and not displayRuntime.dsApplied then return end
+    displayRuntime.dsApplied = hidden
+    for _, id in ipairs(displayRuntime.dsHidden) do
+      setHidden(id, hidden)
+    end
+  end
+
   mod.events:on("game.ready", function(payload)
     displayRuntime.closeDeviceApp()
     session.toolArmed = nil
@@ -211,13 +290,23 @@ return function(
     displayRuntime.sourceGame = session.game
     if displayRuntime.phone then displayRuntime.phone:setGame(session.game) end
     displayRuntime.bindFrontArt(session.game.generation)
-    displayRuntime.gen3 = nil
+    displayRuntime.gen3, displayRuntime.ds, displayRuntime.dsPollAt = nil, nil, nil
     displayRuntime.bindBattleInput(session.game)
     displayRuntime.gen3Field = nil
     displayRuntime.gen3Progress = nil
     displayRuntime.gen3Ui = nil
     displayRuntime.gen3PollAt = nil
     displayRuntime.gen3BoundSession = nil
+    if mod.generation == 4 or mod.generation == 5 then
+      displayRuntime.ds = assert(load(mod:read("adapters/ds/init.lua"), "@kanto_gear/adapters/ds/init.lua"))()
+        .new(session.game, mod, require("src.core.GameVersion").get(),
+          function(label) return THEME:translate(label) end)
+      local ds = displayRuntime.ds
+      ds:bindTouchReset(function()
+        if displayRuntime.ds == ds then releaseTouch() end
+      end)
+      session.game = ds:gameView()
+    end
     -- Game path [Gen 3]: adapt the native session/global layers to shared views while retaining the real host game for commands and storage.
     if session.game.generation == 3 then
       local function loadAdapter(name)
@@ -273,8 +362,9 @@ return function(
     end
     displayRuntime.homeCatalog.packages.achievements.available = true
     displayRuntime.storeById.achievements.available = true
+    displayRuntime.applyDsSupport()
     -- Game path [Gen 1]: the Route 5 Day-Care boards one Pokemon and makes no eggs.
-    local gen1 = not displayRuntime.gen3 and not (session.game.save and session.game.save.generation == 2)
+    local gen1 = not displayRuntime.ds and not displayRuntime.gen3 and not (session.game.save and session.game.save.generation == 2)
     displayRuntime.homeCatalog.surfaces.daycare_small_widget.hidden = gen1
     if displayRuntime.applyCalendarSupport then displayRuntime.applyCalendarSupport() end
     displayRuntime.applyShinyHuntSupport()
@@ -282,7 +372,7 @@ return function(
     -- third-party store modules decide their availability for this game
     displayRuntime.gearModules.applyAvailability({
       edition = require("src.core.GameVersion").get(),
-      generation = displayRuntime.gen3 and 3 or compat.isGen2() and 2 or 1,
+      generation = displayRuntime.gameGeneration(),
       gen3 = displayRuntime.gen3 ~= nil,
     })
     displayRuntime.battleExtensions.reset()
@@ -313,7 +403,7 @@ return function(
     local player = session.game.save and session.game.save.player
     session.mapId = player and player.map
     if not session.mapId and mod.world and mod.world.current then
-      local position = mod.world:current()
+      local position = displayRuntime.worldPosition()
       session.mapId = position and position.mapId
     end
     local voxel = mod.find("DRAMATIC_SHAPE")

@@ -74,12 +74,18 @@ module.exports = async ({browser, root, out}) => {
       'output raster maps one backing pixel to one physical display pixel');
     assert(raster.box.left>=raster.slot.left-1 && raster.box.right<=raster.slot.right+1,
       'video remains in its allocated screen region');
+    // Chromium rejects window bounds changes in fullscreen. Rotate the emulated display instead.
+    const cdp=await session.newCDPSession(page);
     for (const viewport of [{width:412,height:915},{width:915,height:360},{width:915,height:412}]) {
-      await page.setViewportSize(viewport); await page.waitForTimeout(100);
+      await cdp.send('Emulation.setDeviceMetricsOverride', {
+        ...viewport, screenWidth:viewport.width, screenHeight:viewport.height, deviceScaleFactor:dpi, mobile:true,
+      });
+      await page.waitForFunction(({width,height}) => document.fullscreenElement &&
+        innerWidth===width && innerHeight===height, viewport);
+      await page.waitForTimeout(100);
       await checkControls('fullscreen resize '+viewport.width+'x'+viewport.height);
     }
 
-    const cdp=await session.newCDPSession(page);
     const touches=(type,points)=>cdp.send('Input.dispatchTouchEvent',{
       type,touchPoints:points.map((p,i)=>({...p,id:i+1})),
     });
@@ -105,6 +111,18 @@ module.exports = async ({browser, root, out}) => {
       await page.waitForFunction(id=>testSocket.messages.includes('a,'+id),id);
       await checkControls('new stream resolution '+w+'x'+h);
     }
+    await page.evaluate(()=>testSocket.deliver('c,ds'));
+    await checkControls('DS controls');
+    assert.equal(await page.locator('[data-button]:visible').count(),12);
+    await page.screenshot({path:path.join(out,'ds-controls-'+dpi+'.png')});
+    const right = await center('[data-button=r]'), quick = await center('[data-button=y]');
+    await touches('touchStart',[right]);
+    await touches('touchStart',[right,quick]);
+    assert(await page.evaluate(()=>held.has('r')&&held.has('y')), 'DS second registered item chord');
+    await page.evaluate(()=>testSocket.deliver('c,gba'));
+    assert(await page.evaluate(()=>!held.size && document.querySelector('[data-button=y]').hidden
+      && document.querySelector('[data-button=x]').hidden), 'GBA clears DS holds and hides both extra keys');
+    await touches('touchEnd',[]);
     await touches('touchStart',[await center('[data-button=l]')]);
     await page.evaluate(()=>testSocket.deliver('c,gb'));
     assert(await page.evaluate(()=>held.size===0&&document.querySelector('[data-button=l]').hidden),

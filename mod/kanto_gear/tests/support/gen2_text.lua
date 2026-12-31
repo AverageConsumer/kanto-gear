@@ -18,7 +18,10 @@ return function(data, world)
         data.gen2Text[label] = common[key]
       end
     end
-    data.text = naming.text(data.text, version)
+    -- PackMenu reads the common ROM labels as well as the S7 menu text.
+    -- Preserve the edition's own labels when a local import is available.
+    data.text = require("tests.fixtures.gen2_rom_text").text(naming.text(data.text, version))
+    data.text = require("tests.fixture_data.gen2_rom_text_s7_b").text(data.text, version)
     local menu = require("tests.fixture_data.gen2_rom_text_s7_e")
     for key, value in pairs(menu) do
       if type(value) == "string" and not data.text[key] then data.text[key] = value end

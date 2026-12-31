@@ -71,21 +71,47 @@ return function(
       compat.drawMapMarker(x, displayRuntime.gen3 and y - 3 or y,
         displayRuntime.gen3 and 1 or scale, false, "down")
     end
+    local dsKanto = displayRuntime.ds and displayRuntime.ds.four and model.badgeRegion == "KANTO"
+    if displayRuntime.ds and displayRuntime.ds.four then
+      local ds = displayRuntime.ds
+      local card = require("src.core.game4.TrainerCard")
+      -- The native readers initialize missing profile fields. Keep those
+      -- defaults local to the card when looking at an older save.
+      local player = setmetatable({}, { __index = ds.game.player })
+      model.cardFamily = "johto"
+      model.stars = player.dex and card.stars(player) or 0
+      if model.kind == "records" then
+        model.records = displayRuntime.TrainerPage.johtoRecords(card.rows(player, ds.game.dialogue))
+      elseif model.kind == "front" then
+        -- The Trainer Card counts every catch regardless of the Dex tab.
+        local count = 0
+        for _, caught in pairs(player.caught or {}) do if caught then count = count + 1 end end
+        model.pokedex = player.dex and tostring(count) or "--"
+        local minutes = math.floor((player.playtime or 0) / 60)
+        model.time = ("%d:%02d"):format(math.min(999, math.floor(minutes / 60)), minutes % 60)
+      end
+    end
     local badgeIds = compat.isGen2() and THEME.gen2Badges[model.badgeRegion:lower()]
       or session.game.data.constants and session.game.data.constants.badges or {}
     model.badgeNames = {}
     for index = 1, 8 do
-      local badge = displayRuntime.gen3 and displayRuntime.gen3.flagDefinitions.BADGES[index] or badgeIds[index]
+      local badge = displayRuntime.gen3 and displayRuntime.gen3.flagDefinitions.BADGES[index] or badgeIds[index + (dsKanto and 8 or 0)]
       model.badgeNames[index] = THEME:translate(type(badge) == "table" and (badge.name or badge.id) or badge or "--")
+      if model.cardFamily == "johto" then
+        model.badgeNames[index] = model.badgeNames[index]:gsub(" BADGE$", "")
+      end
     end
     if session.spriteCache.__badges == nil then
       local ok, card = false, nil
-      if not compat.isGen2() and not displayRuntime.gen3 then
+      if not compat.isGen2() and not displayRuntime.gen3 and not displayRuntime.ds then
         ok, card = pcall(require("src.ui.Screens").build, session.game, compat.screenName("trainerCard", false))
       end
       session.spriteCache.__badges = ok and card and card.badges or false
     end
     model.drawBadge = function(index, cx, cy, owned)
+      if displayRuntime.ds and displayRuntime.ds.four then
+        return displayRuntime.ds:drawBadge(render.G, index - 1 + (dsKanto and 8 or 0), cx, cy, owned)
+      end
       if displayRuntime.gen3 then return displayRuntime.gen3:drawBadge(render.G, index, cx, cy, owned) end
       if compat.isGen2() then return compat.drawGen2Badge(badgeIds[index], cx - 6, cy - 6, owned, 0.75) end
       local asset = session.spriteCache.__badges
@@ -125,10 +151,16 @@ return function(
   -- Game path [Gen 1/2/3]: front-only, regional badge pages, and two-sided records have different native page counts.
   function displayRuntime.trainerContext()
     local number, pages = displayRuntime.trainerPage or 1, 1
+    if displayRuntime.ds then
+      pages = displayRuntime.ds.four and 4 or 1
+      number = math.max(1, math.min(number, pages))
+      if number == 4 then return {number=number, pages=pages, kind="records"} end
+      return displayRuntime.TrainerPage.context(displayRuntime.ds.four and 2 or 1, number, pages)
+    end
     if displayRuntime.gen3 then pages = 2
     elseif compat.isGen2() then pages = next(session.game.save.player.kantoBadges or {}) and 3 or 2 end
     number = math.max(1, math.min(number, pages))
-    return displayRuntime.TrainerPage.context(displayRuntime.gen3 and 3 or compat.isGen2() and 2 or 1, number, pages)
+    return displayRuntime.TrainerPage.context(displayRuntime.gameGeneration(), number, pages)
   end
 
   function displayRuntime.cycleTrainer(direction)
@@ -209,7 +241,7 @@ return function(
 
     if session.spriteCache.__badges == nil then
       local ok, card = false, nil
-      if not compat.isGen2() and not displayRuntime.gen3 then
+      if not compat.isGen2() and not displayRuntime.gen3 and not displayRuntime.ds then
         local screens = require("src.ui.Screens")
         ok, card = pcall(screens.build, session.game,
           compat.screenName("trainerCard", false))

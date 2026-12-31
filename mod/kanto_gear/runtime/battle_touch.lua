@@ -13,45 +13,189 @@ return function(
     end
   end
 
+  function displayRuntime.dsTargetAt(x, y)
+    local ds,battle=displayRuntime.ds,session.battle
+    if not (ds and ds.four and battle and battle.prompt=="target")
+        or currentBattleUIMode()=="info" then return end
+    local native=ds:battleNative()
+    if not native or native.menu~="target" then return end
+    if y<HEADER and x<24 then return "back",native.pendingMove,native.ally end
+    local scale=THEME.style=="hgss" and THEME.hgssScale or 1
+    for i,row in ipairs(ds:targetRows(battle)) do
+      local bx,by,bw,bh=row.x,row.y,row.w,row.h
+      if THEME.style~="hgss" then bx,by,bw,bh=4,18+(i-1)*31,152,28 end
+      if inside(x*scale,y*scale,bx,by,bw,bh) then
+        return row.id,native.pendingMove,native.ally
+      end
+    end
+  end
+
+  local function moveAt(x,y)
+    if THEME.style == "hgss" then
+      local hx, hy = x * THEME.hgssScale, y * THEME.hgssScale
+      if hy < 30 and hx < 28 then return "back" end
+      local slot, info
+      if bottomBattleHud() then
+        slot, info = THEME.hgss:battleFullMoveHit(hx, hy)
+        if not slot then return end
+      else
+        if hy < 33 or hy >= 198 then return end
+        local column = hx >= 120 and 1 or 0
+        local row = hy >= 118 and 1 or 0
+        slot = row * 2 + column + 1
+        local cardX, cardY = 6 + column * 116, 33 + row * 85
+        if hx < cardX or hx >= cardX + 112 or hy < cardY or hy >= cardY + 80 then return end
+        info = hx >= cardX + 94 and hx < cardX + 112
+          and hy >= cardY and hy < cardY + 24
+      end
+      return slot, info
+    end
+    local grid = companionMoveGrid(battleState())
+    local slot, cardX, cardY = moveSlotAt(
+      x, y, #(session.battle.moves or {}), grid)
+    if slot then return slot, inside(x, y, cardX + (grid and 62 or 130),
+                     cardY + (grid and 0 or 13), 14, 14) end
+  end
+
+  local function choiceAt(x,y,safari)
+    local choice
+    if THEME.style == "hgss" then
+      if bottomBattleHud() then
+        choice = THEME.hgss:battleFullMoveHit(x * THEME.hgssScale, y * THEME.hgssScale)
+      elseif safari then
+        choice = THEME.hgss:safariHit(x * THEME.hgssScale, y * THEME.hgssScale)
+      else
+        choice = THEME.hgss:battleChoice(
+          x * THEME.hgssScale, y * THEME.hgssScale)
+      end
+    elseif bottomBattleHud() then
+      choice = fullBattleChoice(x, y)
+    elseif y >= 24 then
+      local col, row = x >= 81 and 1 or 0, y >= 81 and 1 or 0
+      choice = row * 2 + col + 1
+      -- Game path [Gen 3]: classic native root order is fight/item/party/run; common touch actions use fight/party/item/run.
+      if not safari and displayRuntime.gen3 then choice = ({ 1, 3, 2, 4 })[choice] end
+    end
+    return choice
+  end
+
+  local function partyAt(x,y)
+    local slot
+    if THEME.style == "hgss" then
+      slot = THEME.hgss:partySlot(x, y, #(session.battle.party or {}))
+    elseif y >= 23 then
+      local col, row = x >= 81 and 1 or 0, math.floor((y - 23) / 39)
+      slot = row * 2 + col + 1
+    end
+    return slot
+  end
+
+  -- Only the translated Bag header contains a back key. The strip
+  -- showing the two teams above it is not a navigation control.
+  local function bagHeaderAt(x,y)
+    y=y-(THEME.hgss.battleBagOffsetY or 0)
+    if y<33 or y>=63 then return end
+    if x>=5 and x<29 then return "back" end
+    if x>=62 and x<92 then return "left" end
+    if x>=158 and x<187 then return "right" end
+  end
+
+  -- The native menu stays open behind Gear panels. Bind touches to the
+  -- displayed row and its recipient before checking the underlying menu.
+  local function panelAt(ds,panel,x,y)
+    if panel.kind=="bag" and THEME.style=="hgss" then
+      local key=bagHeaderAt(x*THEME.hgssScale,y*THEME.hgssScale)
+      if key then return panel,key end
+    elseif y < HEADER and x < 24 then return panel,"back" end
+    if panel.kind=="party" then
+      local slot=partyAt(x,y)
+      local index=panel.battleOrder and panel.battleOrder[slot] or slot
+      local targets=panel.itemUse and session.battle.itemTargets or nil
+      return panel,slot,ds.game.player.party[index],targets and targets[index]
+    elseif panel.kind=="pp_item_move" then
+      local row=displayRuntime.ppItemAt(panel,x,y)
+      return panel,row,panel.items[row] and panel.items[row].move.id
+    elseif panel.kind=="bag" then
+      local index
+      local blocks=session.battle.itemBlocks
+      if THEME.style=="hgss" then
+        local hx,hy=x*THEME.hgssScale,y*THEME.hgssScale
+        if hy>=63+(THEME.hgss.battleBagOffsetY or 0) then
+          local recent=displayRuntime.recentItem:available(session.game.save)
+          local view=ds:bagWindowModel(panel,recent)
+          index=THEME.hgss:battleBagHit(hx,hy,view)
+          if index=="recent" then return panel,index,recent,blocks and blocks[recent] end
+        end
+      elseif y>=HEADER then
+        local first,count=choiceWindow(panel.items,panel.index)
+        local row=math.floor((y-25)/28)+1
+        if x>=8 and x<152 and row>=1 and row<=count then index=first+row-1 end
+      end
+      local id=panel.items[index] and panel.items[index].value
+      return panel,index,id,blocks and blocks[id]
+    end
+    return panel
+  end
+
+  local function infoAt(x,y)
+    local selected=displayRuntime.enemyInfoSelection
+    if y<HEADER and x<24 and (session.battleInfoDetail or selected~=nil) then return "back" end
+    if session.battle.double and selected==nil then
+      local slot
+      if THEME.style=="hgss" then
+        slot=THEME.hgss:enemyInfoOpponentHit(x*THEME.hgssScale,y*THEME.hgssScale)
+      elseif x>=6 and x<154 and y>=26 and y<136 then
+        slot=y<84 and 1 or 3
+      end
+      for _,mon in ipairs(session.battle.battlers or {}) do
+        if slot and mon.id==slot and mon.side=="enemy" and not mon.absent then return slot end
+      end
+      return
+    end
+    if session.battleInfoDetail then return end
+    local info=displayRuntime.enemyInfo()
+    if THEME.style=="hgss" then
+      return THEME.hgss:enemyInfoHit(x*THEME.hgssScale,y*THEME.hgssScale,info.dvs~=nil,info)
+    elseif y>=52 and y<72 and x>=118 and info.dvs then return "dvs"
+    elseif y>=HEADER and y<79 and info.profileAvailable then return "profile"
+    elseif y>=90 and assist("type_hints") then return x<80 and "weak" or "resist" end
+  end
+
+  -- A detail arrow and the move beneath it are distinct actions, even
+  -- when the finger travels only a few pixels.
+  function displayRuntime.dsCommandAt(x,y)
+    local ds,battle=displayRuntime.ds,session.battle
+    if not (ds and ds.four and battle) or session.moveInfo then return end
+    local native=ds:battleNative()
+    if not native then return end
+    if currentBattleUIMode()=="info" then
+      local action=infoAt(x,y)
+      local slot=type(action)=="number" and action or displayRuntime.enemyInfoSelection
+      local foe=native.foe
+      if slot and native.foes then foe=native.foes[(slot+1)/2] end
+      return "enemyInfo",action,foe,session.battleInfoDetail
+    end
+    if ds.panel then return panelAt(ds,ds.panel,x,y) end
+    if battle.prompt=="target" then return displayRuntime.dsTargetAt(x,y) end
+    if battle.prompt=="menu" or battle.prompt=="safari" then
+      local choice=choiceAt(x,y,battle.prompt=="safari")
+      return battle.prompt,choice,native.ally
+    end
+    if battle.prompt=="moves" then
+      local slot,info=moveAt(x,y)
+      local move=battle.moves and battle.moves[slot]
+      return (info and assist("move_details") and "info:" or "move:")..tostring(slot),
+        move and move.id,native.ally
+    end
+  end
+
   local function tapBattle(x, y)
     if session.battle.nativeUnsupported then return end
     if currentBattleUIMode() == "info" then
-      if y < HEADER and x < 24 and (session.battleInfoDetail or displayRuntime.enemyInfoSelection ~= nil) then
-        back(); return
-      end
-      if session.battle.double and displayRuntime.enemyInfoSelection == nil then
-        local slot = THEME.style == "hgss"
-          and THEME.hgss:enemyInfoOpponentHit(x * THEME.hgssScale, y * THEME.hgssScale)
-          or THEME.style ~= "hgss" and x >= 6 and x < 154 and y >= 26 and y < 136
-            and (y < 84 and 1 or 3)
-        for _, mon in ipairs(session.battle.battlers or {}) do
-          if mon.id == slot and mon.side == "enemy" and not mon.absent then
-            displayRuntime.enemyInfoSelection, session.dirty = mon.id, true
-            break
-          end
-        end
-        return
-      end
-      if THEME.style == "hgss" then
-        local hx, hy = x * THEME.hgssScale, y * THEME.hgssScale
-        if session.battleInfoDetail then
-          if hy < 30 and hx < 27 then session.battleInfoDetail, session.dirty = nil, true end
-        else
-          local info = displayRuntime.enemyInfo()
-          local action = THEME.hgss:enemyInfoHit(hx, hy, info.dvs ~= nil, info)
-          if action then session.battleInfoDetail, session.dirty = action, true end
-        end
-        return
-      end
-      if session.battleInfoDetail then
-        if y < HEADER and x < 22 then session.battleInfoDetail, session.dirty = nil, true end
-      elseif y >= 52 and y < 72 and x >= 118 and displayRuntime.enemyInfo().dvs then
-        session.battleInfoDetail, session.dirty = "dvs", true
-      elseif y >= HEADER and y < 79 and displayRuntime.enemyInfo().profileAvailable then
-        session.battleInfoDetail, session.dirty = "profile", true
-      elseif y >= 90 and assist("type_hints") then
-        session.battleInfoDetail, session.dirty = x < 80 and "weak" or "resist", true
-      end
+      local action=infoAt(x,y)
+      if action=="back" then back()
+      elseif type(action)=="number" then displayRuntime.enemyInfoSelection,session.dirty=action,true
+      elseif action then session.battleInfoDetail,session.dirty=action,true end
       return
     end
     local top = session.game and session.game.stack and session.game.stack:top()
@@ -91,14 +235,8 @@ return function(
             press("a")
           end
         end
-      elseif y >= 23 then
-        local slot
-        if THEME.style == "hgss" then
-          slot = THEME.hgss:partySlot(x, y, #(session.battle.party or {}))
-        else
-          local col, row = x >= 81 and 1 or 0, math.floor((y - 23) / 39)
-          slot = row * 2 + col + 1
-        end
+      else
+        local slot=partyAt(x,y)
         if (session.battle.party or {})[slot] then
           party.index = slot
           press("a")
@@ -112,13 +250,9 @@ return function(
         local hx, hy = x * THEME.hgssScale, y * THEME.hgssScale
         local bagY = THEME.hgss.battleBagOffsetY or 0
         if hy < 63 + bagY then
-          if hx < 29 then
-            press("b")
-          elseif categorizedBag(top) and hx >= 62 and hx < 92 then
-            press("left")
-          elseif categorizedBag(top) and hx >= 158 and hx < 187 then
-            press("right")
-          end
+          local key=bagHeaderAt(hx,hy)
+          if key=="back" then press("b")
+          elseif key and categorizedBag(top) then press(key) end
         else
           local view = hgssRuntime.bagView(menu)
           local index = THEME.hgss:battleBagHit(hx, hy, view)
@@ -158,19 +292,7 @@ return function(
       return
     end
     if session.battle.prompt == "safari" then
-      local choice
-      if THEME.style == "hgss" then
-        if bottomBattleHud() then
-          choice = THEME.hgss:battleFullMoveHit(x * THEME.hgssScale, y * THEME.hgssScale)
-        else
-          choice = THEME.hgss:safariHit(x * THEME.hgssScale, y * THEME.hgssScale)
-        end
-      elseif bottomBattleHud() then
-        choice = fullBattleChoice(x, y)
-      elseif y >= 24 then
-        local col, row = x >= 81 and 1 or 0, y >= 81 and 1 or 0
-        choice = row * 2 + col + 1
-      end
+      local choice = choiceAt(x,y,true)
       local action = displayRuntime.SafariPage.action(displayRuntime.SafariPage.model(session.battle), choice)
       if not action then return end
       submit("safari", { action = action })
@@ -240,6 +362,16 @@ return function(
     end
     if not session.moveInfo and session.battle.nativeCanReveal then press("a"); return end
     if session.moveInfo or session.battle.prompt == "locked" then return end
+    if displayRuntime.ds and displayRuntime.ds.four and session.battle.prompt=="target" then
+      local target=displayRuntime.dsTargetAt(x,y)
+      if target=="back" then return submit("back") end
+      if target~=nil then return submit("target",{target=target}) end
+      return
+    end
+    if displayRuntime.ds and session.battle.prompt ~= "menu" and session.battle.prompt ~= "moves" then
+      if session.battle.prompt == "advance" then press("a") end
+      return
+    end
     if session.battle.prompt == "advance" then
       press("a")
       return
@@ -262,45 +394,12 @@ return function(
           return
         end
       end
-      if THEME.style == "hgss" then
-        local hx, hy = x * THEME.hgssScale, y * THEME.hgssScale
-        if hy < 30 and hx < 28 then back(); return end
-        local slot, info
-        if bottomBattleHud() then
-          slot, info = THEME.hgss:battleFullMoveHit(hx, hy)
-          if not slot then return end
-        else
-          if hy < 33 or hy >= 198 then return end
-          local column = hx >= 120 and 1 or 0
-          local row = hy >= 118 and 1 or 0
-          slot = row * 2 + column + 1
-          local cardX, cardY = 6 + column * 116, 33 + row * 85
-          if hx < cardX or hx >= cardX + 112 or hy < cardY or hy >= cardY + 80 then return end
-          info = hx >= cardX + 94 and hx < cardX + 112
-            and hy >= cardY and hy < cardY + 24
-        end
-        local move = session.battle.moves[slot]
-        if not move then return end
-        local disabled = THEME:moveUnavailableReason(move) ~= nil
-        if assist("move_details") and info then
-          move.battleSlot = slot
-          session.moveInfo = move
-          hgssRuntime.beginAnimation("battle_move_info")
-          session.dirty = true
-        elseif not disabled then
-          submit("move", { slot = slot })
-        end
-        return
-      end
-      local grid = companionMoveGrid(battleState())
-      local slot, cardX, cardY = moveSlotAt(
-        x, y, #(session.battle.moves or {}), grid)
+      local slot,info=moveAt(x,y)
+      if slot=="back" then back(); return end
       local move = session.battle.moves[slot]
       if not move then return end
       local disabled = THEME:moveUnavailableReason(move) ~= nil
-      if assist("move_details")
-          and inside(x, y, cardX + (grid and 62 or 130),
-                     cardY + (grid and 0 or 13), 14, 14) then
+      if assist("move_details") and info then
         move.battleSlot = slot
         session.moveInfo = move
         hgssRuntime.beginAnimation("battle_move_info")
@@ -311,25 +410,25 @@ return function(
       return
     end
     if session.battle.prompt ~= "menu" then return end
-    local choice
-    if THEME.style == "hgss" then
-      if bottomBattleHud() then
-        choice = THEME.hgss:battleFullMoveHit(x * THEME.hgssScale, y * THEME.hgssScale)
-      else
-        choice = THEME.hgss:battleChoice(
-          x * THEME.hgssScale, y * THEME.hgssScale)
-      end
-    elseif bottomBattleHud() then
-      choice = fullBattleChoice(x, y)
-    elseif y >= 24 then
-      local col, row = x >= 81 and 1 or 0, y >= 81 and 1 or 0
-      choice = row * 2 + col + 1
-      -- Game path [Gen 3]: classic native root order is fight/item/party/run; common touch actions use fight/party/item/run.
-      if displayRuntime.gen3 then choice = ({ 1, 3, 2, 4 })[choice] end
-    end
+    local choice=choiceAt(x,y)
     if not choice then return end
-    if displayRuntime.gen3 then
-      submit("menu", { choice = ({ "fight", "party", "item", "run" })[choice] })
+    if displayRuntime.gen3 or displayRuntime.ds then
+      choice = ({ "fight", "party", "item", "run" })[choice]
+      if choice=="run" and session.battle.itemUsed then return end
+      if choice == "run" and displayRuntime.ds and session.battle.backToFirst then
+        if displayRuntime.ds:undoDouble(session.battle) then
+          if displayRuntime.touchDispatch then displayRuntime.touchGuard.pending = true end
+          displayRuntime.haptic("snap")
+          session.dirty = true
+        end
+        return
+      end
+      if displayRuntime.ds and displayRuntime.ds:openPanel(choice, session.battle) then
+        displayRuntime.haptic("snap")
+        session.dirty = true
+        return
+      end
+      submit("menu", { choice = choice })
       return
     end
     local raw = battleState()

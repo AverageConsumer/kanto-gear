@@ -76,7 +76,7 @@ return function(
       expProgress = mon.expProgress or displayRuntime.partyExpProgress(mon),
       statusId = statusId,
       statusLabel = THEME:statusName(statusId, mod.content),
-      pokerus = compat.summary.pokerusState(source, displayRuntime.gen3 and 3 or compat.isGen2() and 2 or 1),
+      pokerus = compat.summary.pokerusState(source, displayRuntime.gameGeneration()),
       type = type1, type2 = type2,
       typeLabel = THEME:typeName(type1, mod.content),
       type2Label = THEME:typeName(type2, mod.content),
@@ -87,10 +87,13 @@ return function(
     }
   end
 
-  local function partyCard(mon, x, y, selected, details, focused, interactive)
+  local function partyCard(mon, x, y, selected, details, focused, interactive, target)
+    local hint=type(target)=="number" and ("+"..target.." "..THEME:translate("HP"))
+      or target and THEME:translate(target)
     if THEME.style == "hgss" then
       local source = mon and (mon.source or mon)
       local view = displayRuntime.partyView(mon)
+      if view then view.itemHint=hint end
       THEME.hgss:partyCard(view, x, y, selected, details,
         function(_, portraitX, portraitY, size, fainted)
           if compat.partyEgg(source) then
@@ -119,18 +122,23 @@ return function(
       text(name, x + 29, y + 9, selected and render.PAPER or render.INK)
       return
     end
-    if not drawSprite(mon.species, "front", x + 2, y + 4, 27, 27,
+    local size,levelY=hint and 22 or 27, hint and 13 or 14
+    if not drawSprite(mon.species, "front", x + 2, y + 4, size, size,
                       nil, mon, true, nil, nil, session.battle and "battle" or "summary") then
       compat.drawPokemonIcon(source, x + 2, y + 2)
     end
     text(name, x + 29, y + 4, selected and render.PAPER or render.INK)
-    text(THEME:format("L%d", mon.level or 0), x + 29, y + 14,
+    text(THEME:format("L%d", mon.level or 0), x + 29, y + levelY,
          selected and render.PAPER or render.DARK)
-    hpBar(x + 29, y + 25, 41, mon.hp, mon.maxHp)
-    expBar(x + 29, y + 30, 41, mon.expProgress or 0, selected)
+    hpBar(x + 29, y + (hint and 22 or 25), 41, mon.hp, mon.maxHp)
+    if hint then
+      text(fit(hint,11), x+3, y+27, selected and render.PAPER or render.INK)
+    else
+      expBar(x + 29, y + 30, 41, mon.expProgress or 0, selected)
+    end
     local view = displayRuntime.partyView(mon)
     if view.statusLabel then
-      text(fit(view.statusLabel, 4), x + 52, y + 14, selected and render.PAPER or render.INK)
+      text(fit(view.statusLabel, 4), x + 52, y + levelY, selected and render.PAPER or render.INK)
     end
     local pokerus = view.pokerus
     if pokerus then
@@ -162,6 +170,10 @@ return function(
     end
   end
 
+  local function movingTile()
+    return session.touchDown and session.touchDown.homeHeld or displayRuntime.home.swapSource
+  end
+
   function displayRuntime.homePageElements()
     local home = displayRuntime.home
     displayRuntime.refreshDeviceSurfaces()
@@ -174,7 +186,7 @@ return function(
       end
     end
     local slots = home.editing and displayRuntime.Home.plusSlots(
-      home.layout, displayRuntime.homeCatalog, home.page, home.swapSource)
+      home.layout, displayRuntime.homeCatalog, home.page, movingTile())
       or nil
     if slots then
       local rowItems = {}
@@ -302,7 +314,7 @@ return function(
     local model = {
       page = home.page, pages = pages, tiles = tiles, slots = slots, unreadTiles = unreadTiles,
       help = displayRuntime.homeHelpActive(), editing = home.editing,
-      dragging = home.swapSource, steps = assist("journey_stats") and compactSteps(session.steps) or "--",
+      dragging = movingTile(), steps = assist("journey_stats") and compactSteps(session.steps) or "--",
       route = explorer.route or "UNKNOWN AREA",
       overview = overview, image = explorer.image,
       player = explorer.player, markers = explorer.markers,

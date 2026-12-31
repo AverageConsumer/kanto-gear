@@ -1,4 +1,4 @@
-return function(THEME, compat, displayRuntime, header, render, screenState, session)
+return function(THEME, compat, displayRuntime, header, render, screenState, session, assist)
   local keys = { "left", "up", "down", "right", "a", "b" }
   local labels = { "<", "^", "v", ">", "A", "B" }
   local navSlots = { map = 0, condition = 1, contacts = 2, ribbons = 3 }
@@ -7,6 +7,7 @@ return function(THEME, compat, displayRuntime, header, render, screenState, sess
   -- Read the device's own unlock inventory without constructing or opening it.
   function displayRuntime.deviceTargetUnlocked(id, target)
     if not target then return true end
+    if displayRuntime.ds then return id == "pokegear" and displayRuntime.ds:gearUnlocked(target) end
     if id == "pokegear" then
       if displayRuntime.gen3 or not compat.isGen2() then return false end
       local Pokegear = require("src.ui.gen2.Pokegear")
@@ -57,7 +58,7 @@ return function(THEME, compat, displayRuntime, header, render, screenState, sess
   function displayRuntime.applyDeviceSupport()
     displayRuntime.closeDeviceApp()
     local gen3 = displayRuntime.gen3
-    local supported = { pokegear = compat.isGen2() and not gen3,
+    local supported = { pokegear = compat.isGen2() and not gen3 or displayRuntime.ds ~= nil and displayRuntime.ds.four,
       pokenav = gen3 and gen3.hoenn or false }
     for id, value in pairs(supported) do
       displayRuntime.storeById[id].hidden = not value
@@ -71,6 +72,7 @@ return function(THEME, compat, displayRuntime, header, render, screenState, sess
     if not session.active or THEME.style ~= "hgss" or screenState() ~= "active"
         or displayRuntime.pendingDeviceApp then return false end
     if not displayRuntime.deviceTargetUnlocked(id, target) then return false end
+    if displayRuntime.ds then return id == "pokegear" and displayRuntime.ds:gearUnlocked() end
     if id == "pokegear" then
       if displayRuntime.gen3 or not compat.isGen2() then return false end
       return require("src.ui.gen2.StartMenu").availability({ game = session.game, save = session.game.save }).pokegear == true
@@ -114,7 +116,10 @@ return function(THEME, compat, displayRuntime, header, render, screenState, sess
 
   local function refresh(app)
     local live = function() return active(app) end
-    if app.id == "pokegear" then
+    if displayRuntime.ds then
+      local ds = displayRuntime.ds
+      app.view = ds:gearView(app.native, app.view, live, ds.four and not app.native.card and assist("area_map"))
+    elseif app.id == "pokegear" then
       app.view = displayRuntime.PokegearPage.project(app.native, session.game, app.view, live)
     else
       app.view = displayRuntime.gen3Ui:pokenav(app.layer, live)
@@ -141,7 +146,9 @@ return function(THEME, compat, displayRuntime, header, render, screenState, sess
         app.proxy = setmetatable({ input = app.input }, { __index = game, __newindex = game })
         displayRuntime.deviceApp = app
         session.page, displayRuntime.home.activeApp = app.id:upper(), app.id
-        if app.id == "pokegear" then
+        if displayRuntime.ds then
+          app.native, app.target = displayRuntime.ds:gearDevice(app.target), nil
+        elseif app.id == "pokegear" then
           app.native = require("src.ui.gen2.Pokegear").new(app.proxy, {
             onClose = displayRuntime.closeDeviceApp,
             onCall = function(call)
@@ -194,6 +201,8 @@ return function(THEME, compat, displayRuntime, header, render, screenState, sess
       end
       app.nav.Host.handleInput(app.input)
       app.nav.Host.update(dt or 1 / 60)
+    elseif displayRuntime.ds then
+      displayRuntime.ds:stepRadio(app.native, dt)
     else
       if game.currentLandmark then app.native.currentLandmark = game:currentLandmark() end
       app.native:update(dt or 1 / 60)
@@ -208,6 +217,7 @@ return function(THEME, compat, displayRuntime, header, render, screenState, sess
     if not app or not active(app) then return end
     refresh(app)
     if app.view then displayRuntime.drawStartMenu(app.view); return end
+    if displayRuntime.ds then return end
     header("POKéNAV", true)
     local G, H = render.G, THEME.hgss
     G.push("all"); G.scale(1 / THEME.hgssScale, 1 / THEME.hgssScale)
@@ -224,14 +234,43 @@ return function(THEME, compat, displayRuntime, header, render, screenState, sess
     G.pop()
   end
 
-  function displayRuntime.tapDeviceApp(x, y)
+  -- Gear rebuilds rows on every refresh. Keep stable IDs, including
+  -- the caller and the particular ring behind an Answer button.
+  function displayRuntime.gearTouch(x, y)
+    local app = displayRuntime.deviceApp
+    local model = app and app.view and app.view.pokegearModel
+    if not model then return end
+    local action, arg = displayRuntime.PokegearPage.hit(model, x, y)
+    return action, type(arg) == "table" and arg.id or arg, app.native.contact, app.native.ring,
+      action == "station" and arg.current or false
+  end
+
+  function displayRuntime.tapDeviceApp(x, y, down)
     local app = displayRuntime.deviceApp
     if not app or app.target or not ready(app) then return end
     refresh(app)
     local press = function(key) app.pressed[key] = true end
+    if displayRuntime.ds and not app.view then return end
     if app.id == "pokegear" then
+      if down and displayRuntime.ds then
+        local action, id, contact, ring, playing = displayRuntime.gearTouch(x, y)
+        if down.gearApp ~= app or down.gearAction ~= action or down.gearId ~= id
+            or down.gearContact ~= contact or down.gearRing ~= ring or down.gearPlaying ~= playing then return end
+      end
       local action, arg = displayRuntime.PokegearPage.hit(app.view.pokegearModel, x, y)
-      if action then displayRuntime.PokegearPage.apply(app.view, action, arg, press) end
+      if action == "travel" and displayRuntime.ds then
+        local cursor = displayRuntime.regionCursor
+        cursor.fly, cursor.selected, cursor.sheet, cursor.key = false, false, nil, nil
+        displayRuntime.openHomeApp("map")
+        return
+      end
+      if action and displayRuntime.ds then
+        if displayRuntime.ds:applyGear(app.native, app.view.pokegearModel, action, arg) == "close" then
+          displayRuntime.closeDeviceApp()
+          return
+        end
+        refresh(app)
+      elseif action then displayRuntime.PokegearPage.apply(app.view, action, arg, press) end
     elseif app.view then
       if y < 30 and x < 27 then press("b")
       else

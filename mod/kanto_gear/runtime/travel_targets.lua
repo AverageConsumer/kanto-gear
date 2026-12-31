@@ -10,7 +10,9 @@ return function(display,compat,session,assist)
     if id==session.mapId then return not display.caveMask() end
     -- Match Cave.active. Individual checklist permissions never lift darkness.
     if session.discoveryPolicy.mode~="spoiler" then
-      if display.gen3 then
+      if display.ds and display.ds.four then
+        if display.ds:darkCave(id) then return false end
+      elseif display.gen3 then
         local def=display.travelAtlas().maps[id]
         if def and (tonumber(def.cave) or 0)~=0 then return false end
       elseif compat.isGen2() then
@@ -21,6 +23,102 @@ return function(display,compat,session,assist)
       end
     end
     return display.knownMap(id)
+  end
+
+  -- Carry only stable identifiers through a warp. A detached room's
+  -- actor is never the object the host will actually talk to.
+  function T.pickup(row)
+    local ds=display.ds
+    if not ds or not ds.four or not row or row.kind~="item" or not row.id or not row.itemId
+        or row.done or row.available==false or row.outsideMap or not row.mapId
+        or not assist("items") or not T.allowed(row.mapId) then return end
+    if row.dsGift and (not assist("gifts") or not row.actorId or not row.script) then return end
+    return {mapId=row.mapId,id=row.id,kind="item",itemId=row.itemId,dsGift=row.dsGift,
+      script=row.script,actorId=row.actorId,x=row.x,y=row.y}
+  end
+
+  function T.interaction(row)
+    if row.kind=="item" then return T.pickup(row) end
+    if not T.allowed(row.mapId) then return end
+    if row.kind=="person" and row.objectId and row.script and (not row.trainer or assist("trainers")) then
+      return {kind="person",mapId=row.mapId,objectId=row.objectId,script=row.script,trainer=row.trainer}
+    elseif row.kind=="warp" and row.border and row.toMap and row.anchor then
+      return {kind="warp",mapId=row.mapId,border=row.border,toMap=row.toMap,anchor=row.anchor,
+        worldX=row.worldX,worldZ=row.worldZ}
+    elseif row.kind=="sign" or row.kind=="inspect" then
+      local event=row.event or row
+      return {kind=row.kind,mapId=row.mapId,x=event.x,z=event.z,id=event.id}
+    end
+  end
+
+  function T.startPickup(row)
+    local target=T.pickup(row)
+    if not target then return end
+    local ds=display.ds
+    if session.page~="LOCAL" and not display.openHomeApp("explorer") then return end
+    if display.explorer.locationPreview then display.clearExplorerSnapshot() end
+    display.explorer.selected=nil
+    display.beginJourney({id=target.mapId,ds=ds.ids.mapNumber(target.mapId),
+      name=row.label,interaction=target},false,display.explorerControls())
+  end
+
+  -- Only inspect the cells of the outdoor strip already on screen.
+  -- Keep these targets separate from the current area's checklist.
+  function T.borderMarkers(model,people,keys)
+    local ds,l,v=display.ds,model.walkLayout,model.overview
+    if not l or not v.connectedLand or v.cave then return end
+    local x0=math.floor((l.innerX-l.left)/l.tileSize)
+    local z0=math.floor((l.innerY-l.top)/l.tileSize)
+    local x1=math.ceil((l.innerX+l.innerW-l.left)/l.tileSize)-1
+    local z1=math.ceil((l.innerY+l.innerH-l.top)/l.tileSize)-1
+    if x0>=0 and z0>=0 and x1<v.width and z1<v.height then return end
+    local seen={}
+    local function collect(x,z)
+      local map=v.connectedLand(x,z)
+      if not map or seen[map] then return end
+      seen[map]=true
+      local id=ds.ids.map(map)
+      if not id or not T.allowed(id) then return end
+      local world=ds.game.world
+      local function onStrip(o)
+        local u,w=o.x-ds.origin.x,o.z-ds.origin.y
+        return u>=x0 and u<=x1 and w>=z0 and w<=z1 and v.connectedLand(u,w)==map
+      end
+      for _,event in ipairs(ds.game.events:mapData(map).background or {}) do
+        if event.kind==1 and event.id<8800 and onStrip(event) then
+          people[#people+1]={kind="sign",border=map,mapId=id,event=event,
+            x=event.x-ds.origin.x,y=event.z-ds.origin.y}
+          keys[#keys+1]=table.concat({id,"sign",event.id,event.x,event.z},":")
+        end
+      end
+      for _,door in ipairs(world:warps(map)) do
+        if onStrip(door) and door.map~=map and ds.maps[door.map] and door.anchor~=256
+            and world:warps(door.map)[door.anchor+1] and world:leadsOut(map,door.x,door.z) then
+          people[#people+1]={kind="warp",border=map,mapId=id,toMap=door.map,anchor=door.anchor,
+            x=door.x-ds.origin.x,y=door.z-ds.origin.y,worldX=door.x,worldZ=door.z}
+          keys[#keys+1]=table.concat({id,"door",door.x,door.z,door.map,door.anchor},":")
+        end
+      end
+      for _,o in ipairs(world:objects(map)) do
+        local u,w=o.x-ds.origin.x,o.z-ds.origin.y
+        if onStrip(o) and o.id and o.script and o.script>0 and not o.passable
+            and (not o.trainer or assist("trainers")) and (not o.item or assist("items")) then
+          local sprite=assist("berries") and ds:treeSprite(map,o) or o.sprite
+          local m={kind=o.item and "item" or "person",state="open",border=map,mapId=id,
+            x=u,y=w,objectId=o.id,script=o.script,trainer=o.trainer,source={sprite=sprite,facing=o.dir}}
+          if o.item then
+            m.id=id.."_obj_"..o.id
+            m.itemId=ds.records.name(ds.game,"item",o.item)
+          end
+          people[#people+1]=m
+          keys[#keys+1]=table.concat({id,o.id,u,w,o.script,tostring(sprite),tostring(o.dir),tostring(o.item)},":")
+        end
+      end
+    end
+    collect(x0,z0)
+    collect(x1,z0)
+    collect(x0,z1)
+    collect(x1,z1)
   end
 
   local function events(id,def)

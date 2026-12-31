@@ -145,6 +145,48 @@ clear()
 now = now + 10; display.pollNoticeSources(now)
 T.eq(#display.notices.queue, 0, "each only once")
 
+-- HeartGold can boot several times with the same local date and events.
+-- Bind the summary to the save only after a card actually reaches the screen.
+do
+  local original, storage, source = display.ds, mod.storage, display.sourceGame
+  local owner, saved = {}, nil
+  display.ds = {four=true, player=function() return owner end}
+  display.sourceGame = game
+  mod.storage = {
+    read=function(_, target, key)
+      if target == game and key == "notifications/calendar" then return saved end
+    end,
+    write=function(_, target, key, value)
+      if target == game and key == "notifications/calendar" then saved=value end
+      return true
+    end,
+  }
+  local function restart()
+    clear()
+    display.noticeSources.save = nil
+    now = now + 10
+    display.pollNoticeSources(now)
+    return find("calendar:today")
+  end
+  local waiting = restart()
+  T.check(waiting and not saved, "queueing a summary does not record delivery")
+  owner = {}
+  waiting.onShown()
+  T.eq(saved, nil, "a stale summary cannot mark a different player")
+  T.check(restart() ~= nil, "a dropped summary can be offered again")
+  display.noticeCard(now)
+  T.check(saved and #saved.events == 2, "showing the card records its open events")
+  rows[1], rows[2] = rows[2], rows[1]
+  T.eq(restart(), nil, "sorting the same events differently does not repeat the card")
+  rows[2].key = "different"
+  T.check(restart() ~= nil, "a replacement event with the same count is news")
+  rows[2].key = "contest:1"
+  saved.day = "20000101"
+  T.check(restart() ~= nil, "a new date can repeat the same events")
+  display.ds, mod.storage, display.sourceGame = original, storage, source
+  display.noticeSources.save = session.game.save
+end
+
 -- Stamps: a silver stamp where you stand, with the app installed.
 clear()
 display.setPackageInstalled("achievements", true)

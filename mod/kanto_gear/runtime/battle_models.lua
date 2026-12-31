@@ -10,7 +10,7 @@ return function(
     return ("%.1f"):format(value)
   end
 
-  function hgssRuntime.moveView(move, enemyTypes)
+  function hgssRuntime.moveView(move, enemyTypes, skipDescription)
     local source = compat.moveInfoEntry(move)
       or type(move) == "table" and move or {}
     local def = session.game.data.moves[source.id] or {}
@@ -35,26 +35,30 @@ return function(
     local descriptionLines = {}
     if details and card and card.description then
       descriptionLines = THEME:descriptionLines(card.description, 21, 2, 196)
-    elseif details then
+    elseif details and not skipDescription then
       descriptionLines = compat.moveInfoLines(source, def,
         battleState() and battleState().ruleset)
     end
+    local nativeClass = displayRuntime.ds and displayRuntime.ds.four and source.category
     return {
       id = source.id,
+      details = details,
       available = source.id ~= nil,
       name = name,
       type = moveType,
       typeLabel = THEME:typeName(moveType, mod.content),
-      category = details and (card and card.category or source.extCategory) or nil,
+      category = details and (card and card.category or source.extCategory
+        or nativeClass and string.upper(nativeClass)) or nil,
       ppLabel = THEME:translate("PP"),
       ppText = THEME:format("%d/%d", source.pp or maxPp, maxPp),
       -- (the card's low-PP tint reads these)
       pp = source.pp or maxPp, maxPp = maxPp,
       powerLabel = THEME:translate("PWR"),
       power = power or 0,
-      powerText = (details or compat.isGen2() or displayRuntime.gen3) and hgssRuntime.numberLabel(power) or "--",
+      variablePower = source.variablePower,
+      powerText = (details or compat.isGen2() or displayRuntime.gen3 or displayRuntime.ds) and hgssRuntime.numberLabel(power) or "--",
       accuracyLabel = THEME:translate("ACC"),
-      accuracyText = (details or compat.isGen2() or displayRuntime.gen3) and hgssRuntime.numberLabel(accuracy) or "--",
+      accuracyText = (details or compat.isGen2() or displayRuntime.gen3 or displayRuntime.ds) and hgssRuntime.numberLabel(accuracy) or "--",
       stabLabel = "STAB",
       matchupLabel = THEME:translate("MATCHUP"),
       effectiveness = assist("type_hints") and (source.effectiveness or enemyTypes
@@ -88,17 +92,31 @@ return function(
       actionButton = button and { id = button.id, label = button.label, type = button.type,
         armed = button.armed, wild = session.battle.kind == "wild" or session.battle.wild } or nil,
       fightLabel = THEME:translate("FIGHT"),
-      bagLabel = THEME:translate("BAG"),
+      sportBalls = session.battle.sportBalls,
+      ballChance = session.battle.sportBalls and assist("catch_odds") and session.battle.ballChance or nil,
+      bagLabel = session.battle.sportBalls and THEME:format("BALL x%d", session.battle.sportBalls) or THEME:translate("BAG"),
       partyLabel = THEME:translate("POKEMON"),
-      runLabel = THEME:translate("RUN"),
-      moveIndex = customBattleLayout() and session.battle.moveIndex or nil,
+      itemUsed = session.battle.itemUsed,
+      backToFirst = session.battle.backToFirst,
+      runLabel = THEME:translate(session.battle.itemUsed and "ITEM USED" or session.battle.backToFirst and "BACK" or "RUN"),
+      moveIndex = (customBattleLayout() or displayRuntime.ds and displayRuntime.ds.four) and session.battle.moveIndex or nil,
       details = assist("move_details"), typeHints = assist("type_hints"),
       moves = {},
     }
     for slot = 1, 4 do
       local move = (session.battle.moves or {})[slot] or {}
-      view.moves[slot] = hgssRuntime.moveView(move)
-      if detailMove == move or detailMove and detailMove.battleSlot == slot then view.moveIndex = slot end
+      local selected = detailMove == move or detailMove and detailMove.battleSlot == slot
+      local ds = displayRuntime.ds
+      view.moves[slot] = hgssRuntime.moveView(move, nil, ds and ds.four and not selected)
+      if selected then
+        view.moveIndex = slot
+        local reason = ds and ds.four and view.details and ds:moveRefusal(slot, move)
+        if reason then
+          view.moves[slot].disabledLines = THEME.hgss:v4Prose(function()
+            return THEME:descriptionLines(reason, 34, 3, 196)
+          end)
+        end
+      end
     end
     return view
   end
@@ -156,7 +174,7 @@ return function(
   end
 
   function hgssRuntime.battleTeams()
-    local playerTeam, enemyTeam = {}, {}
+    local playerTeam, enemyTeam = { contestCatch = session.battle.contestCatch }, {}
     local function teamState(source)
       source = source or {}
       local mon = source.mon or source
@@ -173,7 +191,9 @@ return function(
     local raw = battleState()
     local enemies = raw and (raw.enemyParty
       or raw.battle and raw.battle.enemyParty) or nil
-    if enemies then
+    if session.battle.trainerBalls then
+      for slot, ball in ipairs(session.battle.trainerBalls) do enemyTeam[slot]=ball end
+    elseif enemies then
       for slot, mon in ipairs(enemies) do
         enemyTeam[slot] = teamState(mon)
       end
@@ -218,6 +238,10 @@ return function(
 
   function hgssRuntime.bagView(menu)
     local odds, kinds = {}, {}
+    local function blockedLabel(id)
+      local reason=session.battle.itemBlocks and session.battle.itemBlocks[id]
+      return reason and THEME:translate(reason)
+    end
     local showCatchOdds = assist("catch_odds")
       and (caughtWild(session.battle.kind, true) or session.battle.wild == true)
     for _, item in ipairs(session.battle.items or {}) do
@@ -238,17 +262,28 @@ return function(
       if upper:match("^TM%d") or upper:match("^HM%d") then
         icon = "machine"
       end
+      local blocked=blockedLabel(item.value)
       items[index] = {
         value = item.value, label = label,
         right = item.right, cancel = item.cancel,
-        catchChance = showCatchOdds and odds[item.value] or nil,
+        disabled = blocked~=nil,
+        disabledLabel = blocked,
+        catchChance = not blocked and showCatchOdds and odds[item.value] or nil,
         catchLabel = THEME:translate("CATCH"), icon = icon or "item",
+        itemSprite = displayRuntime.ds and item.value and displayRuntime.ds:itemIcon(item.value) or nil,
       }
+    end
+    local recent = displayRuntime.lastBagItem()
+    if displayRuntime.ds and recent and not kinds[recent.id] then recent = nil end
+    if recent and displayRuntime.ds and displayRuntime.ds.four then
+      local blocked=blockedLabel(recent.id)
+      recent.disabledLabel=blocked
+      recent.catchChance=kinds[recent.id]=="ball" and not blocked and showCatchOdds and odds[recent.id] or nil
     end
     return {
       title = menu.title or THEME:translate("BAG"), items = items,
       index = menu.index or 1, categorized = categorizedBag(menu),
-      recent = displayRuntime.lastBagItem(),
+      recent = recent,
     }
   end
 

@@ -54,6 +54,7 @@ return function(
   end
 
   function displayRuntime.startMenu()
+    if displayRuntime.ds then return nil end
     local nativeTop = displayRuntime.gen3Ui and displayRuntime.gen3Ui.Stack.top()
       or session.game and session.game.stack and session.game.stack:top()
     displayRuntime.nativeDexView = THEME.style == "hgss" and displayRuntime.NativeDex.project(nativeTop, session.game,

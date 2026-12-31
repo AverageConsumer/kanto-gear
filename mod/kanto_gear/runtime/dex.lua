@@ -43,7 +43,7 @@ return function(
   function compat.enemyInfo(enemy, data, save, mon)
     enemy, data = enemy or {}, data or {}
     local species = enemy.species
-    local def = species and data.pokemon and data.pokemon[species] or {}
+    local def = enemy.dexForm or species and data.pokemon and data.pokemon[species] or {}
     local entry = compat.isGen2()
       and data.gen2Pokedex and data.gen2Pokedex.entries
       and data.gen2Pokedex.entries[species] or def.dexEntry
@@ -62,14 +62,26 @@ return function(
       kind = entry and entry.kind,
       description = {},
     }
-    for _, typeId in ipairs(def.types or {}) do
+    local live = displayRuntime.ds and displayRuntime.ds.four and enemy.battleTypes
+    for _, typeId in ipairs(live or def.types or {}) do
       if typeId ~= info.types[#info.types] then
         info.types[#info.types + 1] = typeId
       end
     end
     if entry then
       local heightM, height = tonumber(entry.heightM), tonumber(entry.height)
-      if heightM then
+      if displayRuntime.ds then
+        info.heightValue, info.weightValue = entry.heightText or "--", entry.weightText or "--"
+        local ds=displayRuntime.ds
+        if ds.four and def.index==487 and info.caught then
+          local p=ds:player()
+          local first=p and (p.seenForms or {})["487"]
+          if (enemy.look and enemy.look.form or first and first[1])==1 then
+            info.heightValue,info.weightValue=ds:text(814,487) or info.heightValue,ds:text(812,487) or info.weightValue
+          end
+        end
+        info.height, info.weight = "HEIGHT " .. info.heightValue, "WEIGHT " .. info.weightValue
+      elseif heightM then
         info.heightValue = ("%.1f M"):format(heightM)
         info.weightValue = ("%.1f KG"):format(tonumber(entry.weightKg) or 0)
         info.height = THEME:format("HEIGHT %.1f M", heightM)
@@ -127,7 +139,10 @@ return function(
     local function add(source)
       for id in pairs(source or {}) do found[id] = true end
     end
-    if compat.isGen2() then
+    if displayRuntime.ds then
+      add(session.game.save.visited)
+      add(mod.save:get("achievement_visits", {}))
+    elseif compat.isGen2() then
       local encounters = data.gen2Encounters or {}
       add(encounters.grass)
       add(encounters.water)
@@ -152,7 +167,36 @@ return function(
     if displayRuntime.gen3 and state.nativeRevision ~= displayRuntime.gen3.dexRevision then
       state.data, state.nativeRevision = nil, displayRuntime.gen3.dexRevision
     end
+    local ds=displayRuntime.ds
+    local johto
+    if ds and ds.four then
+      local player=ds:player()
+      local unlocked=player and player.nationalDex==true or false
+      if state.owner~=player or state.unlocked~=unlocked then
+        displayRuntime.closeDexResearch()
+        state.query,state.results,state.queryOwner,state.queryRegion=nil,nil,nil,nil
+        state.lookRows,state.lookQuery,state.lookSpecies=nil,nil,nil
+        state.owner,state.unlocked=player,unlocked
+        state.national,state.data,state.page,state.selected=unlocked,nil,1,nil
+        state.view="index"
+      end
+      local numbers=player and ds:johtoNumbers()
+      state.switchDex=numbers and (unlocked or assist("unknown_species"))
+      if not state.switchDex then state.national=false end
+      if not state.national then johto=numbers end
+      -- A live regional broadcast replaces four grass slots on this
+      -- map. Do not retain that mix after tuning out or leaving.
+      local sound=ds:regionalSound()
+      local broadcast=sound and (session.mapId or "")..":"..sound
+      local swarm=ds:swarmIndex()
+      if state.swarm~=swarm or state.regional~=johto or state.dsRevision~=ds.dexRevision or state.broadcast~=broadcast then
+        state.swarm, state.broadcast=swarm, broadcast
+        state.regional,state.dsRevision,state.data=johto,ds.dexRevision,nil
+        state.habitatPlan=nil
+      end
+    end
     if state.data then return state.data end
+    if displayRuntime.ds then displayRuntime.ds:loadSpecies() end
     local save, data = session.game.save or {}, session.game.data or {}
     local seen = save.pokedex and save.pokedex.seen or {}
     local caught = compat.caughtDex(save)
@@ -162,11 +206,13 @@ return function(
     end
     local entries, caughtCount = {}, 0
     for species, def in pairs(data.pokemon or {}) do
-      if tonumber(def.dex) and (not displayRuntime.gen3
+      local number=tonumber(def.dex)
+      if johto then number=johto[number] end
+      if number and (not displayRuntime.gen3
           or displayRuntime.gen3:dexNumber(species) ~= nil) then
         local owned = caught[species] == true
         entries[#entries + 1] = {
-          species = species, dex = displayRuntime.gen3 and displayRuntime.gen3:dexNumber(species) or tonumber(def.dex),
+          species = species, dex = displayRuntime.gen3 and displayRuntime.gen3:dexNumber(species) or number,
           name = displayRuntime.knownSpecies(species)
             and (def.name or tostring(species):gsub("_", " ")) or "???",
           seen = owned or seen[species] == true, caught = owned,
@@ -213,6 +259,12 @@ return function(
 
   function displayRuntime.habitatMethods()
     local save = session.game.save or {}
+    if displayRuntime.ds and displayRuntime.ds.four then
+      local badges = displayRuntime.ds.game.player.badgeSet or {}
+      local reasons = displayRuntime.Habitats.methods(save, session.game.data.items or {}, badges["3"])
+      if not badges["0"] and not reasons["ROCK SMASH"] then reasons["ROCK SMASH"] = "NEED BADGE" end
+      return reasons
+    end
     -- Game path [Gen 1/2/3]: Surf uses each generation's badge and field-move requirements.
     local surfBadge = compat.isGen2() and THEME.fieldTools.gen2Badge(save, "FOG")
       or not compat.isGen2() and (tonumber((save.inventory or {}).SOULBADGE) or 0) > 0
@@ -225,8 +277,13 @@ return function(
     local state, now = displayRuntime.pokedex, love.timer.getTime()
     local mode = Discovery.current().signature
     local period = compat.timePeriod(session.game.world) or "DAY"
+    local ds = displayRuntime.ds
+    local swarm = ds and ds.four and ds:swarmIndex() or nil
+    local contestDay = ds and ds.four and ds:contestDay() or nil
+    local safariArea = ds and ds.four and ds:safariArea() or nil
     local cached = state.habitatPlan
-    if cached and cached.source == selected and cached.map == session.mapId and cached.mode == mode
+    if cached and cached.safariArea == safariArea and cached.contestDay == contestDay and cached.swarm == swarm
+        and cached.source == selected and cached.map == session.mapId and cached.mode == mode
         and cached.period == period and now < cached.refreshAt then return cached end
     local visited = mod.save:get("achievement_visits", {})
     if type(visited) ~= "table" then visited = {} end
@@ -234,7 +291,8 @@ return function(
     local plan = displayRuntime.Habitats.plan(
       Discovery.filter(selected.habitat and selected.habitat.appearances, function(row)
         return displayRuntime.knownMap(row.mapId)
-      end), session.mapId, period, visited, methods)
+      end), session.mapId, period, visited, methods, swarm, contestDay, safariArea)
+    plan.swarm, plan.contestDay, plan.safariArea = swarm, contestDay, safariArea
     plan.source, plan.map, plan.period, plan.refreshAt, plan.mode = selected, session.mapId, period, now + 0.5, mode
     state.habitatPlan = plan
     if not cached or cached.signature ~= plan.signature then session.dirty = true end
@@ -245,8 +303,8 @@ return function(
     return drawSprite(mon.species, "front", x, y, size, size, nil, nil, true)
   end
 
-  function displayRuntime.pokedexPokemon(species, name)
-    local info = Discovery.dex(compat.enemyInfo({ species = species, name = name }, session.game.data, session.game.save), session.discoveryPolicy)
+  function displayRuntime.pokedexPokemon(species, name, look, def)
+    local info = Discovery.dex(compat.enemyInfo({ species = species, name = name, look = look, dexForm = def }, session.game.data, session.game.save), session.discoveryPolicy)
     info.type = info.types[1]
     info.type2 = info.types[2] or info.type
     info.typeLabel = info.type and THEME:typeName(info.type, mod.content)
@@ -258,8 +316,52 @@ return function(
     return info
   end
 
+  function displayRuntime.closeDexResearch()
+    local state=displayRuntime.pokedex
+    if state.research and state.research.image then state.research.image:release() end
+    state.research=nil
+  end
+
+  -- Keep the full Dex available to Home and the Store. Only navigation
+  -- inside the app follows the filtered order.
+  function displayRuntime.dexResults()
+    local state,ds=displayRuntime.pokedex,displayRuntime.ds
+    local dex=displayRuntime.pokedexData()
+    if not state.query then return dex end
+    if state.queryOwner~=state.owner or state.queryRegion~=state.regional or not ds or not ds.four then
+      state.query,state.results=nil,nil
+      return dex
+    end
+    if state.results and state.results.source==dex then return state.results end
+    local rows={entries={},bySpecies={},caught=0,source=dex}
+    local data=session.game.data.pokemon
+    local numbered={}
+    for _,entry in ipairs(dex.entries) do
+      if entry.revealed and entry.seen then numbered[data[entry.species].index]=entry end
+    end
+    local matches, choices = ds:dexMatches(state.national, state.query, numbered)
+    for _,id in ipairs(matches) do
+      local entry=numbered[id]
+      if entry then
+        local row=setmetatable(choices and choices[id] or {},{__index=entry})
+        row.index=#rows.entries+1
+        rows.entries[row.index],rows.bySpecies[row.species]=row,row
+        if entry.caught then rows.caught=rows.caught+1 end
+      end
+    end
+    rows.total=#rows.entries
+    state.results=rows
+    return rows
+  end
+
   function displayRuntime.pokedexModel()
-    local state, dex = displayRuntime.pokedex, displayRuntime.pokedexData()
+    local state, dex = displayRuntime.pokedex, displayRuntime.dexResults()
+    if state.view=="search" then
+      if state.research and state.research.player==state.owner then
+        return {view="search",image=state.research.image}
+      end
+      state.view="index"
+    end
     if not state.selected and dex.entries[1] then
       state.selected = dex.entries[1].species
     end
@@ -272,27 +374,99 @@ return function(
         tint = row.seen and THEME.hgss.colors.silver
           or THEME.hgss.colors.shadow
       end
+      local ds=displayRuntime.ds
+      local looks=ds and ds.four and row.seen and ds:dexForms(row.species)
       return drawSprite(row.species, "front", x, y, size, size,
-        tint, nil, true)
+        tint, row.look or looks and looks[1] or nil, true)
     end
     if state.view == "index" then
       local region = displayRuntime.gen3 and
           ((session.game.save.pokedex.national and "NATIONAL" or compat.currentRegion():upper()) .. " DEX")
-          or (compat.isGen2() and "NATIONAL DEX" or "KANTO DEX")
-      return displayRuntime.PokedexPage.index(state, dex, region, drawPokemon)
+          or ((displayRuntime.ds or compat.isGen2()) and "NATIONAL DEX" or "KANTO DEX")
+      local model=displayRuntime.PokedexPage.index(state,dex,state.regional and "JOHTO" or region,drawPokemon)
+      local ds=displayRuntime.ds
+      model.searchable=ds and ds.four and ds:dexReader()~=nil
+      if state.query then
+        model.tools={{label="SEARCH",search=true},{label="BACK",clear=true}}
+        model.filtered=true
+      elseif state.switchDex then
+        model.tools={{label="JOHTO",national=false,active=not state.national},
+          {label="NATIONAL DEX",national=true,active=state.national}}
+      end
+      return model
     end
     if not selected or selected.revealed == false then
       state.view = "index"
       return displayRuntime.pokedexModel()
     end
     local permitted = { stats = assist("dex_stats"), habitat = assist("habitats"),
-      moves = assist("dex_moves"), evolutions = assist("dex_evolutions") }
+      moves = assist("dex_moves"), evolutions = (not displayRuntime.ds or displayRuntime.ds.four) and assist("dex_evolutions") }
     if permitted[state.view] == false then state.view = "profile" end
-    local def = session.game.data.pokemon[selected.species] or {}
-    local info = displayRuntime.pokedexPokemon(selected.species, selected.name)
-    info.index = selected.index
+    local ds=displayRuntime.ds
+    local looks=ds and ds.four and selected.seen and ds:dexForms(selected.species)
+    if state.lookRows ~= looks or state.lookQuery ~= state.query then
+      state.lookRows, state.lookQuery = looks, state.query
+      state.lookIndex, state.compare = selected.matchIndex or 1, false
+    end
+    local look = looks and (looks[state.lookIndex] or looks[1])
+    local def = look and ds:formData(selected.species, look.form) or session.game.data.pokemon[selected.species] or {}
+    local info = displayRuntime.pokedexPokemon(selected.species, selected.name, look, def)
+    info.index, info.look = selected.index, look
+    if state.regional then info.dex=selected.dex end
+    local atlas=ds and ds.four and selected.seen and assist("habitats") and assist("encounter_details")
+    if state.view=="area" then
+      local panel=state.research
+      if atlas and panel and panel.species==def.index and panel.player==ds:player()
+          and panel.mode==Discovery.current().signature and panel.map==session.mapId
+          and (panel.area.region==0 or panel.player.nationalDex) then
+        local a=panel.area
+        local row=a.list[a.rows.at]
+        local actions={{label="BACK",key="back"},{label=({"MORN","DAY","NITE"})[a.time+1],key="z"}}
+        if panel.player.nationalDex then actions[3]={label=a.region==0 and "JOHTO" or "KANTO",key="select"} end
+        return {view="area",pokemon=info,dsArea=panel.image,compactActions=true,actions=actions,
+          previous=a.rows.at>0,following=a.rows.at<#a.list,
+          caption=row and areaName(ds.ids.map(row.map)) or THEME:format("%d AREAS",#a.list)}
+      end
+      displayRuntime.closeDexResearch()
+      state.view="profile"
+    end
+    if state.view=="cry" or state.view=="size" then
+      local cry=state.view=="cry"
+      local panel=state.research
+      if not looks or not panel or (cry and panel.id or panel.species)~=def.index
+          or (cry and panel.audio~=ds.game.audio or not cry and panel.player~=ds:player())
+          or not cry and not info.caught then
+        displayRuntime.closeDexResearch()
+        state.view="profile"
+      else
+        local actions={{label="BACK",key="back"}}
+        local model={view=state.view,pokemon=info,drawPokemon=drawPokemon,compactActions=true,actions=actions}
+        if cry then
+          model.playing,model.wave,model.failed=panel:playing(),panel:wave(),panel.failed
+          actions[2]={label="PLAY",key="play",inert=model.playing}
+        else
+          model.dsSize=panel.image
+          actions[2]={label="HEIGHT",key="height"}
+          actions[3]={label="WEIGHT",key="weight"}
+        end
+        return model
+      end
+    end
+    if state.view=="forms" then
+      if not looks or state.lookSpecies~=selected.species then state.view="profile"
+      else
+        local left=math.min(state.lookIndex or 1,#looks)
+        local right=state.compare and math.min(state.otherIndex or 1,#looks) or left
+        return {view="forms",pokemon=info,looks=looks,left=left,right=right,
+          comparing=state.compare,canCycle=#looks>(state.compare and 2 or 1),caption=ds:text(802,170),
+          action=ds:text(802,state.compare and 172 or 168),
+          drawLook=function(i,back,x,y)
+            return drawSprite(selected.species,back and "back" or "front",x,y,80,80,nil,looks[i],true)
+          end,flip=state.flip}
+      end
+    end
     -- Game path [Gen 1 vs Gen 2/3]: base-stat totals use one Special stat in Gen 1 and split Special Attack/Defense thereafter.
-    local stats, bst = displayRuntime.PokedexPage.stats(def.baseStats or {}, compat.isGen2() or displayRuntime.gen3 ~= nil)
+    local stats, bst = displayRuntime.PokedexPage.stats(def.baseStats or {}, compat.isGen2() or displayRuntime.gen3 ~= nil or displayRuntime.ds ~= nil)
     local moves = displayRuntime.pokedexMoveRows(def)
     local habitat = Discovery.filter(selected.habitat and selected.habitat.appearances, function(row)
       return displayRuntime.knownMap(row.mapId)
@@ -301,10 +475,12 @@ return function(
     for _, appearance in ipairs(habitat) do areas[appearance.mapId] = true end
     local areaCount = 0
     for _ in pairs(areas) do areaCount = areaCount + 1 end
+    local visitedOnly=ds and ds.four
+    local countText=visitedOnly and THEME:format("%d VISITED",areaCount) or THEME:format("%d AREAS",areaCount)
     local common = {
       pokemon = info, drawPokemon = drawPokemon,
       statsText = assist("dex_stats") and THEME:format("BST %d", bst) or nil,
-      habitatText = assist("habitats") and THEME:format("%d AREAS", areaCount) or nil,
+      habitatText = assist("habitats") and countText or nil,
       movesText = assist("dex_moves") and THEME:format("%d MOVES", #moves) or nil, cards = {},
     }
     for _, card in ipairs(displayRuntime.PokedexPage.cards) do
@@ -312,6 +488,12 @@ return function(
     end
     if state.view == "profile" then
       common.view = "profile"
+      if looks then
+        common.lookLabel=ds:text(802,170)
+        common.voice=ds.game.audio and ds.game.audio.archive~=nil
+        common.measure=info.caught
+        common.number=def.index
+      end
       displayRuntime.PokedexPage.description(state, common)
       return displayRuntime.PokedexPage.controls(common, dex)
     elseif state.view == "stats" then
@@ -329,13 +511,17 @@ return function(
     elseif state.view == "evolutions" then
       local native = displayRuntime.gen3
       local evolution = native and require("src.core.game3.evolution")
-      local rows, available = displayRuntime.Evolutions.rows(def, native and 3 or compat.isGen2() and 2 or 1, {
+      local rows, available = displayRuntime.Evolutions.rows(def, displayRuntime.ds and 4 or native and 3 or compat.isGen2() and 2 or 1, {
         format = function(key, ...) return THEME:format(key, ...) end,
         itemName = function(id)
           local item = id and session.game.data.items[id]
           return item and item.name or THEME:translate("UNKNOWN ITEM")
         end,
         knownSpecies = displayRuntime.knownSpecies,
+        moveName = function(id) return (session.game.data.moves[id] or {}).name or "???" end,
+        speciesName = function(id)
+          return displayRuntime.knownSpecies(id) and (session.game.data.pokemon[id] or {}).name or "???"
+        end,
         -- Game path [FireRed/LeafGreen]: absent RTC and native national-Dex evolution gates must be shown as restrictions, not guessed availability.
         noClock = native and not (native.profile.clock and native.profile.clock.rtc),
         nationalAllows = native and function(id) return evolution.nationalAllows(id, native.session) end,
@@ -360,10 +546,13 @@ return function(
     local plannedRows
     plannedRows, common.page, common.pages = displayRuntime.PokedexPage.window(plan.rows, state.habitatPage, 3)
     state.habitatPage, common.view = common.page, "habitat"
-    common.summary = areaCount > 0
-      and THEME:format("%d AREAS", areaCount) or THEME:translate("NO WILD AREA")
-    common.matchText = plan.count > 0 and THEME:format("%d MATCHING AREAS", plan.count)
+    common.summary = (visitedOnly or areaCount > 0) and countText or THEME:translate("NO WILD AREA")
+    common.visitedOnly=visitedOnly
+    common.matchText = plan.count == 1 and THEME:translate("1 MATCHING AREA")
+      or plan.count > 1 and THEME:format("%d MATCHING AREAS", plan.count)
       or THEME:translate("NO MATCHING AREA KNOWN")
+    if visitedOnly and areaCount==0 then common.matchText="" end
+    common.hasArea,common.number,common.mode=atlas,def.index,Discovery.current().signature
     common.rows = displayRuntime.habitatRows(plannedRows)
     return displayRuntime.PokedexPage.controls(common, dex)
   end
@@ -396,13 +585,25 @@ return function(
   end
 
   function displayRuntime.selectPokedexSpecies(index)
-    local changed = displayRuntime.PokedexPage.select(displayRuntime.pokedex, displayRuntime.pokedexData(), index)
-    if changed then session.dirty = true end
+    local state = displayRuntime.pokedex
+    local changed = displayRuntime.PokedexPage.select(state, displayRuntime.dexResults(), index)
+    if changed then
+      -- Reopening a result restores its matching form after manual comparisons.
+      state.lookRows, session.dirty = nil, true
+    end
     return changed
   end
 
   function displayRuntime.cyclePokedex(direction)
-    local changed = displayRuntime.PokedexPage.cycle(displayRuntime.pokedex, displayRuntime.pokedexData(),
+    local state=displayRuntime.pokedex
+    if state.view=="forms" then
+      local model=displayRuntime.pokedexModel()
+      if not model.canCycle or not model.looks then return false end
+      state.lookIndex=displayRuntime.PokedexPage.nextLook(model,false,direction)
+      session.dirty=true
+      return true
+    end
+    local changed = displayRuntime.PokedexPage.cycle(displayRuntime.pokedex, displayRuntime.dexResults(),
       displayRuntime.pokedexModel(), direction)
     if changed then displayRuntime.requestPageMotion(direction); session.dirty = true end
     return changed
@@ -413,6 +614,13 @@ return function(
     { id = "BALL", label = "POKE BALLS" },
     { id = "KEY_ITEM", label = "KEY ITEMS" },
     { id = "TM_HM", label = "TM/HM" },
+  }
+  displayRuntime.dsPockets = {
+    [4] = { { id = "ITEM", label = "ITEMS" }, { id = "MEDICINE", label = "MEDICINE" },
+      { id = "BALL", label = "POKE BALLS" }, { id = "TM_HM", label = "TM/HM" }, { id = "BERRY", label = "BERRIES" },
+      { id = "MAIL", label = "MAIL" }, { id = "BATTLE", label = "BATTLE ITEMS" }, { id = "KEY_ITEM", label = "KEY ITEMS" } },
+    [5] = { { id = "ITEM", label = "ITEMS" }, { id = "BALL", label = "POKE BALLS" }, { id = "MEDICINE", label = "MEDICINE" },
+      { id = "TM_HM", label = "TM/HM" }, { id = "BERRY", label = "BERRIES" }, { id = "KEY_ITEM", label = "KEY ITEMS" } },
   }
 
 end

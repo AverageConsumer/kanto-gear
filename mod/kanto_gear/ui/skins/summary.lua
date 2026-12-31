@@ -198,12 +198,17 @@ return function(H, ui, K)
     RR(x + 59, y + 16, 160, 13, 3, mix(a.D, { 0, 0, 0, 1 }, 0.2))
     RR(x + 60, y + 17, 158, 11, 2, well)
     local label = mix(a.Hi, WHITE, 0.2)
-    self:withoutShadow(function()
-      self:partyInfo(move.powerLabel or translate("PWR"), x + 65, y + 16, label)
-      self:partyInfo(move.accuracyLabel or translate("ACC"), x + 127, y + 16, label)
-    end)
-    self:partyInfo(move.powerText or "--", x + 86, y + 16, WHITE, 28, "right")
-    self:partyInfo(move.accuracyText or "--", x + 148, y + 16, WHITE, 30, "right")
+    if move.ppGain then
+      local gain=move.ppGain>0 and "+"..move.ppGain.." "..translate("PP") or translate("NO EFFECT")
+      self:partyInfo(self:fitPartyInfo(gain,148), x+65, y+16, WHITE, 148, "center")
+    else
+      self:withoutShadow(function()
+        self:partyInfo(move.powerLabel or translate("PWR"), x + 65, y + 16, label)
+        self:partyInfo(move.accuracyLabel or translate("ACC"), x + 127, y + 16, label)
+      end)
+      self:partyInfo(move.powerText or "--", x + 86, y + 16, WHITE, 28, "right")
+      self:partyInfo(move.accuracyText or "--", x + 148, y + 16, WHITE, 30, "right")
+    end
     if interactive and selected then self:focusFrame(x, y, 228, 34) end
     self:endPress(pressed)
   end

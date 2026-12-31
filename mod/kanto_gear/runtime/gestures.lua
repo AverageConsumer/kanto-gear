@@ -64,6 +64,7 @@ return function(
   local function swipe(dx, down)
     if displayRuntime.noticeSwipe and displayRuntime.noticeSwipe(down) then return end
     if session.battle and currentBattleUIMode() == "info" then return end
+    if session.fieldChoice or session.pendingAction then return end
     if displayRuntime.pageChoice(dx < 0 and 1 or -1) then return end
     if THEME.style == "hgss" and not session.moveInfo then
       local summary = displayRuntime.summaryContext()
@@ -173,6 +174,27 @@ return function(
   local function swipeVertical(dy, down)
     if displayRuntime.noticeSwipe and displayRuntime.noticeSwipe(down) then return end
     if session.battle and currentBattleUIMode() == "info" then return end
+    -- The field app stays selected underneath a DS battle. Give the
+    -- visible Bag priority even when Explorer or the Store owns that app.
+    local ds=displayRuntime.ds
+    local panel=session.battle and ds and ds.panel
+    if panel and panel.kind=="bag" then
+      local stride=4
+      if THEME.style=="hgss" then
+        local x,y=down.x*THEME.hgssScale,down.y*THEME.hgssScale
+        local offset=THEME.hgss.battleBagOffsetY or 0
+        if x<6 or x>=234 or y<66+offset or y>=200+offset then return end
+        local recent=displayRuntime.recentItem:available(session.game.save)
+        local view=ds:bagWindowModel(panel,recent)
+        local _,count=THEME.hgss:battleBagWindow(view)
+        stride=count
+      end
+      local previous=panel.index
+      panel.index=math.max(1,math.min(#panel.items,previous+(dy<0 and stride or -stride)))
+      if panel.index~=previous then ds:clearPanelNotice() end
+      session.dirty=true
+      return
+    end
     if displayRuntime.pageChoice(dy < 0 and 1 or -1) then return end
     if displayRuntime.startMenu() then return end
     if session.radarOpen then return end

@@ -1,9 +1,9 @@
 return function(ART, CARD_COLORS, CIRC, CIRCrows, H, K, P, R, RR, RRrows, WHITE, base, floor, hex, max, min, mix, translate, ui)
   local function cardTier(model)
     if model.stars == nil then return 0, CARD_COLORS.plain[1] end
-    local stars = max(0, min(4, model.stars))
+    local stars = max(0, min(5, model.stars))
     local set = CARD_COLORS[model.cardFamily] or CARD_COLORS.hoenn
-    return stars, set[stars + 1]
+    return stars, set[min(#set, stars + 1)]
   end
 
   local MEDALS = {
@@ -63,7 +63,8 @@ return function(ART, CARD_COLORS, CIRC, CIRCrows, H, K, P, R, RR, RRrows, WHITE,
       ART({ "....o....", "...o#o...", "ooo###ooo", "o#######o", ".o#####o.", ".o##o##o.", ".oo...oo." },
         x + w - 14 - (s - 1) * 10, y + 3, { o = colors.outline, ["#"] = hex("f8e070") })
     end
-    self:partyInfo(self:fitPartyInfo(model.idText or "ID -----", 120), x + 8, y + 2, WHITE)
+    local idInk = model.cardFamily == "johto" and (tier == 5 and hex("ffdc70") or hex("221e29")) or WHITE
+    self:partyInfo(self:fitPartyInfo(model.idText or "ID -----", 120), x + 8, y + 2, idInk)
     -- portrait window
     local px, py = x + w - 62, y + 22
     RR(px, py, 54, 66, 3, colors.outline)
@@ -145,6 +146,7 @@ return function(ART, CARD_COLORS, CIRC, CIRCrows, H, K, P, R, RR, RRrows, WHITE,
         self:label(value, x + 12, y + 44, LCD_DARK, w - 24, "center")
       end
       self:partyInfo(self:fitPartyInfo(translate("TOTAL STEPS"), w - 30), x + 15, y + 70, LCD_DARK, w - 30, "center")
+      if model.hidden then return end
       -- road to the next ten thousand: a segmented LCD track with a flag
       local total = tonumber(model.steps) or 0
       local goal = (floor(total / 10000) + 1) * 10000
@@ -161,6 +163,7 @@ return function(ART, CARD_COLORS, CIRC, CIRCrows, H, K, P, R, RR, RRrows, WHITE,
       ART({ "#...", "###.", "####", "#...", "#...", "#..." }, fx2, ty - 1, { ["#"] = LCD_DARK })
       self:partyInfo(goalText, fx2 + 8, ty - 3, LCD_DARK)
     end)
+    if model.hidden then return end
     -- Pokétch-style reset key (same hit rectangle)
     local pressed = self:beginPress(54, 165, 132, 38, true)
     local a = K.rampOf(hex("e04838"))

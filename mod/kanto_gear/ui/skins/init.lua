@@ -228,6 +228,12 @@ return function(H, ui, read)
   end
   function H:ambientDue(now)
     if self.motionEnabled == false or self.ambientEnabled == false then return false end
+    -- A suspended display can skip the entire remaining animation. Paint
+    -- its final state once even if the normal refresh window has expired.
+    if self.finishMotionAt and now >= self.finishMotionAt then
+      self.finishMotionAt, self.ambientLast = nil, now
+      return true
+    end
     if not self.ambientUntil or now > self.ambientUntil then return false end
     local rate = self.ambientRate or 0.25
     if self.ambientFastUntil and now <= self.ambientFastUntil then
@@ -268,6 +274,7 @@ return function(H, ui, read)
     end
     local p = (t - st.t0) / duration
     if p >= 1 then return 1 end
+    self.finishMotionAt = max(self.finishMotionAt or 0, st.t0 + duration)
     self:wantAmbient(duration - (t - st.t0) + 0.02, 1 / 60)
     return max(0, p)
   end
@@ -299,6 +306,7 @@ return function(H, ui, read)
     local d = duration or 0.16
     local p = (t - st.t0) / d
     if p >= 1 then return target end
+    self.finishMotionAt = max(self.finishMotionAt or 0, st.t0 + d)
     self:wantAmbient(d - (t - st.t0) + 0.02, 1 / 60)
     return floor(st.from + (target - st.from) * easeOut(p) + 0.5)
   end

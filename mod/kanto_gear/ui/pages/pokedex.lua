@@ -165,6 +165,16 @@ function Page.inDescription(model, x, y)
   return model.view == "profile" and inside(x, y, 7, 108, 226, 44)
 end
 
+function Page.nextLook(model, right, direction)
+  local count=#model.looks
+  local index=right and model.right or model.left
+  if count<2 or model.comparing and count<3 then return index end
+  local other=right and model.left or model.right
+  local nextIndex=(index-1+direction)%count+1
+  if model.comparing and nextIndex==other then nextIndex=(nextIndex-1+direction)%count+1 end
+  return nextIndex
+end
+
 function Page.hit(model, x, y)
   if model.canUse == false then return end
   if y >= 0 and y < 28 then
@@ -174,12 +184,43 @@ function Page.hit(model, x, y)
       if x >= 120 and x < 138 then return "next" end
     end
   end
+  if model.view=="search" then
+    if inside(x,y,0,30,240,180) then
+      return "edit",{x=math.floor(x*256/240),y=math.floor((y-30)*256/240)}
+    end
+    return
+  end
+  if model.view=="forms" then
+    if y>=183 and y<210 and x>=7 and x<233 then
+      if x<118 or #model.looks==1 then return "back" end
+      if x>=122 then return "compare" end
+    end
+    local col=x<120 and 1 or 2
+    local dx=x-(col==1 and 7 or 122)
+    if dx>=0 and dx<111 then
+      if y>=30 and y<150 then return "flip",col end
+      if model.canCycle and y>=151 and y<179 then
+        if not model.comparing then return col==1 and "prev" or "next" end
+        if col==1 then return dx<55 and "prev" or "next" end
+        return dx<55 and "other_prev" or "other_next"
+      end
+    end
+    return
+  end
+  if model.hasArea and inside(x,y,159,50,67,19) then return "area" end
+  if model.dsArea then
+    if model.previous and inside(x,y,7,161,42,22) then return "up" end
+    if model.following and inside(x,y,191,161,42,22) then return "down" end
+  end
   if model.actions then
     for index, action in ipairs(model.actions) do
       if not action.inert and inside(x, y, Page.actionRect(index, #model.actions, model.compactActions)) then return "action", index end
     end
   end
   if model.view == "profile" then
+    if model.lookLabel and (inside(x,y,12,39,60,60) or inside(x,y,172,82,55,21)) then return "forms" end
+    if model.voice and inside(x,y,77,82,43,21) then return "cry" end
+    if model.measure and inside(x,y,122,82,48,21) then return "size" end
     if (model.descriptionPages or 1) > 1 then
       if inside(x, y, Page.pagerRect(-1, true)) then return "description_prev" end
       if inside(x, y, Page.pagerRect(1, true)) then return "description_next" end
@@ -190,8 +231,11 @@ function Page.hit(model, x, y)
       end
     end
   elseif model.view == "index" then
-    for index in ipairs(model.tools or {}) do
-      if inside(x, y, Page.toolRect(index)) then return "tool", index end
+    if model.searchable and not model.filtered and inside(x,y,8,33,48,31) then return "search" end
+    for index,tool in ipairs(model.tools or {}) do
+      if inside(x, y, Page.toolRect(index)) then
+        return tool.search and "search" or tool.clear and "clear" or "tool",index
+      end
     end
     for index, entry in ipairs(model.entries) do
       if entry.revealed ~= false and not (model.forms and entry.selected)

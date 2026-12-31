@@ -23,6 +23,13 @@ local i18n = I18N.new(function(language) return catalogs[language] end,
 check(i18n:language() == "de", "explicit language is selected")
 check(i18n:text("START GAME") == catalogs.de["START GAME"],
   "German catalog is used")
+check(i18n:text("TM/HM") == "TM/VM" and i18n:format("HM%s", "01") == "VM01",
+  "German machine labels keep leading zeroes")
+for locale, catalog in pairs(catalogs) do
+  for _, key in ipairs({ "MAIL", "BATTLE ITEMS", "TM%s", "HM%s" }) do
+    check(catalog[key] and catalog[key] ~= "", locale .. " has a label for " .. key)
+  end
+end
 selected = "fr"
 check(i18n:language() == "fr", "language changes without restarting")
 check(i18n:format("SIGNALS %d", 3) == string.format(

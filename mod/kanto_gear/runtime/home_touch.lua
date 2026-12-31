@@ -1,6 +1,29 @@
 return function(
   THEME, displayRuntime, inside, session
 )
+  local function moveTile(source, target)
+    local home = displayRuntime.home
+    if target.id == source then return end
+    local column = target.column + math.floor(target.columns / 2)
+    if displayRuntime.Home.drop(home.layout, displayRuntime.homeCatalog, source, home.page, column, target.row) then
+      home.swapSource = nil
+      displayRuntime.saveHome()
+      displayRuntime.haptic("snap")
+    end
+  end
+
+  function displayRuntime.dropHomeTile(source, x, y)
+    local tiles, slots = displayRuntime.homePageElements()
+    for _, targets in ipairs({ tiles, slots }) do
+      for _, target in ipairs(targets) do
+        local left, top, width, height = THEME.hgss:homeRect(target)
+        if inside(x, y, left, top, width, height) then
+          return moveTile(source, target)
+        end
+      end
+    end
+  end
+
   function displayRuntime.tapHome(x, y)
     local home, layout = displayRuntime.home, displayRuntime.home.layout
     displayRuntime.refreshDeviceSurfaces()
@@ -81,11 +104,8 @@ return function(
           home.swapSource, session.dirty = tile.id, true
         elseif home.swapSource == tile.id then
           home.swapSource, session.dirty = nil, true
-        elseif displayRuntime.Home.swap(layout, displayRuntime.homeCatalog,
-            home.swapSource, tile.id) then
-          home.swapSource = nil
-          displayRuntime.saveHome()
-          displayRuntime.haptic("snap")
+        else
+          moveTile(home.swapSource, tile)
         end
         return
       end
@@ -94,13 +114,7 @@ return function(
         local left, top, width, height = THEME.hgss:homeRect(slot)
         if inside(x, y, left, top, width, height) then
           if home.swapSource then
-            local column = slot.column + math.floor(slot.columns / 2)
-            if displayRuntime.Home.drop(layout, displayRuntime.homeCatalog,
-                home.swapSource, home.page, column, slot.row) then
-              home.swapSource = nil
-              displayRuntime.saveHome()
-              displayRuntime.haptic("snap")
-            end
+            moveTile(home.swapSource, slot)
           else
             home.library, home.addSlot = true, slot
             home.libraryKind, home.libraryPage = "app", 1
@@ -120,7 +134,8 @@ return function(
         opened = displayRuntime.openHomeApp("tools")
       end
     elseif surface and surface.widget == "achievements" then
-      local area = displayRuntime.currentAchievement().area
+      local stamp = displayRuntime.currentAchievement()
+      local area = stamp.area or stamp.pending
       opened = displayRuntime.openHomeApp("achievements")
       if opened and area then
         local state = displayRuntime.achievements

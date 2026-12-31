@@ -25,6 +25,13 @@ end
 function Session.safe(game, gen)
   if not game or game.transitioning or game.battle or game.linkSession then return false end
   -- Game path [Gen 1/2/3]: online entry needs each engines own idle proof; Gen 3 has a global UI stack and field/script locks.
+  if gen == 4 then
+    -- HeartGold has no Gen 1 menu stack. Use the native field and
+    -- playthrough checks, and keep invitations off during assisted walks.
+    if not game.player or game.saving or game.motion or game.route or game.unionUi
+        or not game.roaming or not game:roaming() then return false end
+    return require("src.core.game4.State").open(game) == game.player
+  end
   if gen == 3 then
     if game.phase ~= "field" or not game.session then return false end
     local loaded = package.loaded
@@ -64,8 +71,9 @@ function Session.new(game, identity, client)
 end
 function Session:context()
   local id = self.identity()
-  local player = self.game.session or self.game.save and self.game.save.player or {}
-  return { game = self.game, data = self.game.data, version = id.version,
+  local ds = id.generation > 3
+  local player = ds and self.game.player or self.game.session or self.game.save and self.game.save.player or {}
+  return { game = self.game, data = not ds and self.game.data or nil, version = id.version,
     name = id.name, trainerId = player.trainerId or player.id,
     gender = player.gender, gen = id.generation }
 end

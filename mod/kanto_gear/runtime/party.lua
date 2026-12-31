@@ -3,9 +3,9 @@ return function(
   partyCard, partyData, render, session
 )
   local function drawParty(list, title, back, activeSpecies, selectedSlot,
-                           paged)
+                           paged, forced, targets)
     header(THEME:translate(title or "PARTY"),
-      back or displayRuntime.home.activeApp ~= nil,
+      not forced and (back or displayRuntime.home.activeApp ~= nil),
       paged and displayRuntime.home.activeApp == nil)
     if THEME.style == "hgss" then
       render.G.push()
@@ -18,7 +18,7 @@ return function(
       }, function(slot, x, y, selected, details, focused)
         local mon = list[slot]
         partyCard(mon, x, y, selected or mon and activeSpecies and mon.species == activeSpecies,
-          details, focused)
+          details, focused, nil, targets and targets[slot])
       end)
       render.G.pop()
       return
@@ -30,7 +30,7 @@ return function(
                 selectedSlot and selectedSlot == i
                   or (not selectedSlot and mon and (mon.active
                     or (activeSpecies and mon.species == activeSpecies))),
-                paged and not back)
+                paged and not back, nil, nil, targets and targets[i])
     end
   end
 
@@ -52,8 +52,7 @@ return function(
       local entering = hgssRuntime.progress("party_swap")
       if entering then
         THEME.hgss:partySwapTransition(drawSwapCard, source, source,
-          entering, hgssRuntime.animation.actionCount or 2,
-          THEME:translate("STATS"), THEME:translate("SWAP"))
+          entering, hgssRuntime.animation.rows)
       elseif swapCommit then
         THEME.hgss:partySwapCommitTransition(drawSwapCard,
           hgssRuntime.animation.source, hgssRuntime.animation.target, swapCommit)
@@ -111,6 +110,21 @@ return function(
     end
     local choices = session.fieldChoice.kind == "soft_source"
       and session.fieldChoice.action.sources or session.fieldChoice.source.targets
+    if displayRuntime.ds and displayRuntime.ds.four then
+      -- Field action rows only carry slots and HP. Fill the cards from the
+      -- corresponding party records, retaining the action's exact slot order.
+      local party,cards=partyData(),{}
+      local members=session.fieldChoice.action.members
+      local byMember={}
+      if members then
+        for _,row in ipairs(party) do byMember[row.source.native]=row end
+      end
+      for i,choice in ipairs(choices) do
+        if members then cards[i]=byMember[members[choice.slot]] or choice
+        else cards[i]=party[choice.slot] or choice end
+      end
+      choices=cards
+    end
     drawParty(choices, session.fieldChoice.kind == "soft_source"
       and "HEAL WITH" or "HEAL TARGET", true)
   end

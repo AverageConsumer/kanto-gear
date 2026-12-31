@@ -15,7 +15,7 @@ return function(THEME, areaName, compat, displayRuntime, mod, render, session)
     return displayRuntime.shinyHuntSupported and displayRuntime.shinyHuntSupported() or false
   end
   local function family()
-    local generation = displayRuntime.gen3 and 3 or compat.isGen2() and 2 or 1
+    local generation = displayRuntime.gameGeneration()
     local ok, edition = pcall(function() return require("src.core.GameVersion").get() end)
     return Moments.family(generation, ok and edition or nil)
   end
@@ -52,7 +52,7 @@ return function(THEME, areaName, compat, displayRuntime, mod, render, session)
 
   local function playSeconds()
     local game = storageGame()
-    local ok, value = pcall(compat.playSeconds, game and game.save)
+    local ok, value = pcall(compat.playSeconds, displayRuntime.ds and displayRuntime.ds.save or game and game.save)
     return ok and tonumber(value) or nil
   end
 
@@ -147,6 +147,7 @@ return function(THEME, areaName, compat, displayRuntime, mod, render, session)
     local game = storageGame()
     state.data, state.durable, state.fight, state.page, state.unseen = Moments.normalize(nil), false, nil, 1, nil
     state.endedAt, state.roamer = nil, nil
+    state.alphabet,state.champion,state.shell=nil,nil,nil
     if not game then return end
     local loaded = false
     local storage = mod.storage
@@ -160,6 +161,31 @@ return function(THEME, areaName, compat, displayRuntime, mod, render, session)
       if ok and type(value) == "table" then state.data = Moments.normalize(value) end
     end
     retro()
+  end
+
+  -- Game4 does not emit Gen 2's unown.unlocked or bug_contest.scored.
+  -- Observe the saved letters and the short-lived judging result instead.
+  function displayRuntime.observeJohtoMoments()
+    local ds=displayRuntime.ds
+    local p=ds and ds.four and ds:player()
+    if not p or not state.data then return end
+    if not state.alphabet then
+      local initial=state.alphabet==nil
+      state.alphabet=Moments.alphabet(p.caughtForms and p.caughtForms["201"])
+      if state.alphabet then award({{id="unown_alphabet",species="UNOWN",retro=initial}}) end
+    end
+    -- EvolutionScene adds the extra party member after the move prompts.
+    if state.shell then
+      local added=p.party and p.party[state.shell]
+      if added and added.species==292 then award({{id="hollow_shell",species="SHEDINJA"}}) end
+      if added or not (ds.game.battle and ds.game.battle.evolution) then state.shell=nil end
+    end
+    local c=p.contest
+    if not state.champion and c and c.placement==0 and c.ranking and c.ranking[1]==5 and c.caught then
+      state.champion=true
+      local species=ds.records.name(ds.game,"species",c.caught.species)
+      award({{id="bug_champion",species=species,shiny=c.caught.shiny}})
+    end
   end
 
   -- From Shiny Hunt, the moment a shiny is met.
@@ -222,6 +248,15 @@ return function(THEME, areaName, compat, displayRuntime, mod, render, session)
     state.roamer = nil
     fight = Moments.newFight({ kind = kind or "wild", trainer = key, foe = foeName,
       species = kind ~= "trainer" and payload.species or nil, roamer = roamer })
+    local ds=displayRuntime.ds
+    if ds and ds.four then
+      local battle=ds:battleNative()
+      fight.roamer=battle and battle.roamerId~=nil or nil
+      fight.contest=battle and battle.contest and true or nil
+      fight.safari=battle and battle.safari and true or nil
+      -- Game4 Modes.wild uses opening message 1246 for script battles.
+      fight.scripted=battle and battle.opening==1246 or false
+    end
     fight.startedAt = clock()
     if kind ~= "trainer" and payload.species ~= nil then fight.foe = speciesName(payload.species) end
     state.fight = fight
@@ -241,10 +276,12 @@ return function(THEME, areaName, compat, displayRuntime, mod, render, session)
     payload = payload or {}
     -- Game packs met at the start of a battle.
     if payload.kind == "ghost" then award({ { id = "tower_ghost" } }) end
-    if payload.kind == "wild" and not displayRuntime.gen3 and compat.isGen2() then
-      local mon = enemyMon(payload.battle)
+    local hg = displayRuntime.ds and displayRuntime.ds.four
+    if payload.kind == "wild" and (hg or not displayRuntime.gen3 and compat.isGen2()) then
+      local mon = hg and displayRuntime.ds:enemy() or enemyMon(payload.battle)
       local seen = mon and displayRuntime.shinyReadMon and displayRuntime.shinyReadMon(mon)
-      if seen and seen.shiny and Moments.is(seen.species, "GYARADOS") then
+      if seen and seen.shiny and Moments.is(seen.species, "GYARADOS")
+          and (not hg or fight.scripted and session.mapId=="LAKE_OF_RAGE") then
         award({ { id = "red_gyarados", species = seen.species, name = seen.name, shiny = true } })
       end
     end
@@ -261,6 +298,9 @@ return function(THEME, areaName, compat, displayRuntime, mod, render, session)
       local party
       if displayRuntime.gen3 then
         party = displayRuntime.gen3.session and displayRuntime.gen3.session.party
+      elseif displayRuntime.ds then
+        displayRuntime.ds:refresh(true)
+        party = displayRuntime.ds.save.party
       else
         local game = storageGame()
         party = game and game.save and game.save.party
@@ -270,6 +310,12 @@ return function(THEME, areaName, compat, displayRuntime, mod, render, session)
         if seen and (Moments.is(seen.species, species) or Moments.is(seen.name, species)) then return true end
       end
       return false
+    end
+    local ds=displayRuntime.ds
+    if ds and ds.four and Moments.is(payload.fromSpecies,"NINCADA") then
+      local p=ds:player()
+      state.shell=p and p.party and #p.party<6 and #p.party+1 or nil
+      return
     end
     local found = Moments.evolved(payload.fromSpecies, payload.toSpecies, partyHas)
     local mon = payload.mon

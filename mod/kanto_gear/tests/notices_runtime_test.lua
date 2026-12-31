@@ -61,6 +61,9 @@ T.check(played[1] and played[1].volume == 1 and played[1].samples > 0, "the chim
 T.check(display.noticeUnread("shiny"), "Shiny Hunt carries a dot")
 T.eq(display.noticeCard(now), nil, "the card waits while the battle owns the screen")
 session.battle = nil
+session.toolArmed = {id="dig"}
+T.eq(display.noticeCard(now), nil, "a queued card waits for the Field Kit confirmation")
+session.toolArmed = nil
 local card = display.noticeCard(now)
 T.check(card ~= nil and card.title ~= nil and card.species == "ZUBAT", "the card shows once the battle is over")
 T.eq(#played, 1, "an announced card does not chime twice")
@@ -170,12 +173,14 @@ T.eq(display.notices.history[2].title, "SECOND", "history follows display order"
 T.eq(display.notices.history[1].detail, "ORIGINAL", "the original displayed message remains readable")
 display.resetNotices(); display.bindNoticeHistory()
 T.eq(#display.notices.history, 2, "save reload restores history")
+T.check(display.noticeUnread("shiny"), "the unread app dot survives a reload")
 T.eq(#display.notices.queue, 0, "restoring history does not replay cards")
 T.eq(display.notices.history[1].onOpen, nil, "persisted history carries no stale callback")
 local originalSave = game.save
 game.save = {inventory={},party={},pokedex={}}
 display.resetNotices(); display.bindNoticeHistory()
 T.eq(#display.notices.history, 0, "another save has its own history")
+T.check(not display.noticeUnread("shiny"), "unread dots stay with their own save")
 game.save = originalSave
 display.bindNoticeHistory()
 mod.options:set("ui_motion", false)
@@ -209,6 +214,8 @@ T.check(display.noticeShadeActive(), "static rows keep the drawer open")
 display.noticeShadeTouch("tap", 70, 60)
 T.eq(session.page, "SHINY", "a history entry opens its installed app")
 T.check(not display.noticeShadeActive(), "opening a destination closes the drawer")
+display.resetNotices(); display.bindNoticeHistory()
+T.check(not display.noticeUnread("shiny"), "opening the app clears its dot across reloads")
 display.openNoticeHistory(); display.noticeShadeTouch("tap", 10, 10)
 T.eq(session.page, "SHINY", "closing the drawer returns to the same app")
 session.page = "HOME"

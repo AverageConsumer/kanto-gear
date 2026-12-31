@@ -337,9 +337,11 @@ return function(H, ui, K)
       local lines = move.disabledLines or { move.disabledLabel or translate("DISABLED") }
       self:v4Window(14, 111, 212, 38, { fill = mix(colors.surface, RED, 0.35) })
       local top = 111 + floor((38 - #lines * 10) / 2)
-      for index, line in ipairs(lines) do
-        self:partyInfo(self:fitPartyInfo(line, 196), 22, top + (index - 1) * 10, colors.ink, 196, "center")
-      end
+      self:v4Prose(function()
+        for index, line in ipairs(lines) do
+          self:partyInfo(self:fitPartyInfo(line, 196), 22, top + (index - 1) * 10, colors.ink, 196, "center")
+        end
+      end)
     else
       local label, eff = self:battleEffectLabel(move)
       local stabX = eff ~= nil and 14 or 68
@@ -368,11 +370,11 @@ return function(H, ui, K)
       for ly = 168, 192, 12 do R(20, ly, 200, 1, self.dark and { 1, 1, 1, 0.05 } or { 0, 0, 0, 0.05 }) end end
     self:v4Prose(function()
       if lines[2] then
-        self:partyInfo(self:fitPartyInfo(lines[1], 196), 22, 158, colors.ink, 196, "center")
-        self:partyInfo(self:fitPartyInfo(lines[2], 196), 22, 171, colors.ink, 196, "center")
-        if lines[3] then self:partyInfo(self:fitPartyInfo(lines[3], 196), 22, 184, colors.ink, 196, "center") end
+        self:partyInfo(self:fitPartyInfo(lines[1], 204), 18, 158, colors.ink, 204, "center")
+        self:partyInfo(self:fitPartyInfo(lines[2], 204), 18, 171, colors.ink, 204, "center")
+        if lines[3] then self:partyInfo(self:fitPartyInfo(lines[3], 204), 18, 184, colors.ink, 204, "center") end
       else
-        self:partyInfo(self:fitPartyInfo(lines[1], 196), 22, 169, colors.ink, 196, "center")
+        self:partyInfo(self:fitPartyInfo(lines[1], 204), 18, 169, colors.ink, 204, "center")
       end
     end)
   end

@@ -5,6 +5,27 @@ local letterRows = {
   qwertz = { "qwertzuiop", "asdfghjkl", "yxcvbnm" },
 }
 
+-- HeartGold draws and reads the same grid. Reorder only the original
+-- Latin keys, leaving digits, symbols and custom alphabets to the host.
+function Page.heartGoldGrid(grid, page, layout)
+  local rows = letterRows[layout]
+  if not rows or (page ~= 1 and page ~= 2) or type(grid) ~= "table" then return grid end
+  for i, original in ipairs({ "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ " }) do
+    local line = grid[i]
+    if type(line) ~= "table" then return grid end
+    if page == 2 then original = original:lower() end
+    for j = 1, #original do
+      if line[j] ~= original:sub(j,j) then return grid end
+    end
+  end
+  for i, letters in ipairs(rows) do
+    if page == 1 then letters = letters:upper() end
+    for j = 1, #letters do grid[i][j] = letters:sub(j,j) end
+  end
+  grid[2][10] = " "
+  return grid
+end
+
 local function touchRows(items, layout)
   local letters, extras, rows = {}, {}, {}
   for index, item in ipairs(items) do

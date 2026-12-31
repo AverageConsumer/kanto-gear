@@ -68,7 +68,7 @@ return function(ART, BOOK_G, CH, CIRC, FLAG_G, H, K, R, RING, RR, TONES, WHITE, 
 
   -- Silph Connect profile card: avatar seat, name, game chip, status pill,
   -- an animated link line while waiting.
-  function H:v4PssCard(name, game, status, mode, note, height, waiting, peer)
+  function H:v4PssCard(name, game, status, mode, note, height, waiting, peer, place)
     local c = self.colors
     local accent = mode == "trade" and hex("3878d0") or mode == "battle" and hex("e05040")
       or mode == "ready" and c.hp or mode == "offline" and c.silverDark or (cg(self) and self.tok.acc.M or hex("3878d0"))
@@ -79,7 +79,14 @@ return function(ART, BOOK_G, CH, CIRC, FLAG_G, H, K, R, RING, RR, TONES, WHITE, 
     K.CIRCrows(15, 41, 42, 21, 42, mix(c.surface, accent, self.dark and 0.45 or 0.32))
     -- the peer in the seat; with no peer (left, unknown) the plain glyph
     trainerFigure(self, peer or false, 36, 80, 38, "down", accent)
-    self:partyName(self:fitPartyInfo(name or "", 150), 66, 42, c.ink, 150)
+    local nameWidth=150
+    if place then
+      local label=self:fitPartyInfo(place,83)
+      local width=self:partyInfoWidth(label)
+      self:partyInfo(label,222-width,42,c.mutedInk,width)
+      nameWidth=150-width
+    end
+    self:partyName(self:fitPartyInfo(name or "",nameWidth),66,42,c.ink,nameWidth)
     local x = 66
     if game then x = x + self:v4Pill(game, x, 58, hex("6a7a90"), { raw = true, maxW = 90 }) + 4 end
     if status then self:v4Pill(status, x, 58, accent, { raw = true, maxW = 220 - x }) end
@@ -204,7 +211,8 @@ return function(ART, BOOK_G, CH, CIRC, FLAG_G, H, K, R, RING, RR, TONES, WHITE, 
   -- Silph Connect lobby: own trainer plate with link key, a ready switch,
   -- player cards with game chips, and a pager. Hits match ui/features/pss.lua.
   local GAME_TINT = { red = "e04838", blue = "3878d0", yellow = "e8c030", gold = "c89a30", silver = "8890a0",
-    crystal = "7a68d0", firered = "e86030", leafgreen = "48a858", emerald = "30a878", ruby = "c03048", sapphire = "3060c8" }
+    crystal = "7a68d0", firered = "e86030", leafgreen = "48a858", emerald = "30a878", ruby = "c03048", sapphire = "3060c8",
+    heartgold = "c89a30", soulsilver = "8890a0", black = "383840", white = "a0a8b8" }
   function H:v4PssLobby(state, hit, data)
     local c = self.colors
     local G = ui.graphics

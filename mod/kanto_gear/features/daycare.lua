@@ -32,6 +32,9 @@ function M.compatibility(generation, value)
     return { tier = tier, chance = math.floor(byte * 100 / 256 + 0.5) }
   end
   if value <= 0 then return { tier = 0, chance = 0 } end
+  if generation == 5 then
+    return { tier = value >= 70 and 3 or value >= 50 and 2 or 1, chance = math.max(1, math.floor(value / 16 + 0.5)) }
+  end
   return { tier = value >= 70 and 3 or value >= 50 and 2 or 1, chance = math.floor(value) }
 end
 
@@ -123,7 +126,8 @@ function M.build(input, policy)
     if input.eggWaiting then
       out.egg = { waiting = true }
     elseif counting then
-      out.egg = { waiting = false, stepsToCheck = out.odds and input.stepsToCheck or nil }
+      out.egg = { waiting = false, stepsToCheck = out.odds and input.stepsToCheck or nil,
+        interval = input.interval }
     end
     if out.egg and policy.eggSpecies and input.egg then
       out.egg.species, out.egg.speciesName = input.egg.species, input.egg.speciesName
@@ -158,7 +162,7 @@ function M.headline(model)
     end
   end
   if soonest and soonest.stage <= 2 then return { kind = "hatching", egg = soonest } end
-  if model.egg and model.egg.stepsToCheck then return { kind = "egg_check", steps = model.egg.stepsToCheck } end
+  if model.egg and model.egg.stepsToCheck then return { kind = "egg_check", steps = model.egg.stepsToCheck, interval = model.egg.interval } end
   if soonest then return { kind = "hatching", egg = soonest } end
   if #model.parents > 0 or model.boarder then return { kind = "boarding" } end
   return { kind = "empty" }

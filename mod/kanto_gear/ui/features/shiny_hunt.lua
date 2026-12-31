@@ -72,6 +72,7 @@ return function(H, G, translate, format)
   local function tookLine(view, hunt, count)
     if count == 1 then return translate("ON THE FIRST TRY") end
     if count == 8192 and hunt.method ~= "EGGS" then return translate("EXACTLY 1 IN 8192!") end
+    if hunt.method == "MIXED" then return format("AFTER %s ATTEMPTS",view.group(count)) end
     return format(hunt.method == "EGGS" and "AFTER %s EGGS" or "AFTER %s ENCOUNTERS", view.group(count))
   end
 
@@ -124,7 +125,7 @@ return function(H, G, translate, format)
       portrait(self, view, "*", 96, 66, 48)
       sparkle(self, 150, 70, true, 0)
       sparkle(self, 88, 108, false, 2)
-      small(self, translate("NO HUNT YET"), 14, 120, 212, c.ink, "center")
+      small(self, translate(view.shelf and #view.shelf > 0 and "NO TARGET" or "NO HUNT YET"), 14, 120, 212, c.ink, "center")
       wrapped(self, translate("PICK A POKEMON TO COUNT ITS ENCOUNTERS."), 14, 130, 212, quiet, "center")
       button(self, 42, 170, 156, 34, key(self), translate("PICK A TARGET"), true, "pick", hit)
       return
@@ -157,7 +158,7 @@ return function(H, G, translate, format)
     else
       self:partyInfo(self:fitPartyInfo(hunt.countText, width), left, 78, c.ink)
     end
-    local unit = translate(hunt.method == "EGGS" and "EGGS" or hunt.method == "MANUAL" and "RESETS" or "ENCOUNTERS")
+    local unit = translate(hunt.method == "MIXED" and "ATTEMPTS" or hunt.method == "EGGS" and "EGGS" or hunt.method == "MANUAL" and "RESETS" or "ENCOUNTERS")
     local pillW = 0
     if hunt.phases > 0 then
       local label = hunt.phases == 1 and translate("1 PHASE") or format("%d PHASES", hunt.phases)
@@ -239,7 +240,7 @@ return function(H, G, translate, format)
     self:panel(6, 124, 228, 44, false)
     local top = view.milestones[#view.milestones].need
     local next = translate("PAST EVERY MILESTONE")
-    if hunt.nextShare and hunt.boosted > 0 then next = format("NEXT: %s", view.percent(hunt.nextShare))
+    if hunt.nextShare and (hunt.boosted > 0 or (hunt.international or 0)>0) then next = format("NEXT: %s", view.percent(hunt.nextShare))
     elseif hunt.nextShare then next = format("NEXT: %s AT %s", view.percent(hunt.nextShare), view.group(hunt.nextNeed)) end
     small(self, translate("MILESTONES"), 12, 126, 90, quiet)
     self:partyInfo(self:fitPartyInfo(next, 126), 12, 126, c.ink, 216, "right")
@@ -274,7 +275,9 @@ return function(H, G, translate, format)
     elseif view.here and view.here.now then here = translate("FOUND IN THIS AREA")
     elseif view.here then here = translate("NOT IN THIS AREA RIGHT NOW") end
     local tip
-    if view.boost then
+    if view.internationalRolls then
+      tip = format("MASUDA: %d ROLLS PER EGG",view.internationalRolls)
+    elseif view.boost then
       tip = format(view.boost.ditto and "SHINY DITTO BOARDING: EGGS 1/%d" or "SHINY PARENT BOARDING: EGGS 1/%d",
         view.boostedOdds)
     elseif view.generation == 2 then tip = translate("A SHINY PARENT MAKES EGGS 1 IN 64")
@@ -416,7 +419,9 @@ return function(H, G, translate, format)
           hit(6, y, 228, 22, "target", slot.item.index)
           local pressed = self:beginPress(6, y, 228, 22, true)
           self:panel(6, y, 228, 22, entry.active, accent)
-          if entry.any then
+          if entry.clear then
+            self:partyInfoCentered("-", 8, y + 5, 22, 12, quiet)
+          elseif entry.any then
             G.push(); G.translate(10, y + 2); G.scale(0.75, 0.75); self:v4Icon("shiny", 0, 0); G.pop()
           else
             portrait(self, view, entry.species, 9, y + 1, 20)
@@ -494,7 +499,7 @@ return function(H, G, translate, format)
     if not view.auto then
       self:v4Pill(translate("PAUSED"), left + width, y + 43, c.silverDark, { right = true, maxW = min(56, room) })
     elseif room >= 30 then
-      small(self, translate(hunt.method == "EGGS" and "EGGS" or hunt.method == "MANUAL" and "RESETS" or "ENCOUNTERS"),
+      small(self, translate(hunt.method == "MIXED" and "ATTEMPTS" or hunt.method == "EGGS" and "EGGS" or hunt.method == "MANUAL" and "RESETS" or "ENCOUNTERS"),
         left + countW + 6, y + 43, room, quiet)
     end
     rect(left, y + 66, width, 4, c.band)

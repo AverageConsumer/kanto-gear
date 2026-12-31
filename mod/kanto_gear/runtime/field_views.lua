@@ -6,12 +6,13 @@ return function(
   session, text
 )
   local function drawStepsDetail()
-    local exact = assist("journey_stats") and ("%.0f"):format(session.steps) or "--"
+    local visible = assist("journey_stats")
+    local exact = visible and ("%.0f"):format(session.steps) or "--"
     header(THEME:translate("STEPS"), true)
     if THEME.style == "hgss" then
       render.G.push()
       render.G.scale(1 / THEME.hgssScale, 1 / THEME.hgssScale)
-      THEME.hgss:steps({ steps = exact })
+      THEME.hgss:steps({ steps = exact, hidden = not visible })
       render.G.pop()
       return
     end
@@ -21,7 +22,7 @@ return function(
     box("fill", 73, 30, 3, 4, render.DARK)
     centered(exact, 55, render.INK, #exact <= 12 and 2 or 1, true)
     centered(THEME:translate("TOTAL"), 82, render.DARK)
-    button(34, 105, 92, 28, THEME:translate("RESET"), false)
+    if visible then button(34, 105, 92, 28, THEME:translate("RESET"), false) end
   end
 
   -- Game path [Gen 2 vs Gen 1]: caught markers use 8px battle-HUD art in Gen 2 and the 16px BALL icon in Gen 1.
@@ -205,6 +206,7 @@ return function(
         ready = session.radarFrame >= RADAR_FRAMES,
         signals = radarSignals(),
         gen3 = displayRuntime.gen3 ~= nil,
+        reach = displayRuntime.ds and displayRuntime.ds.four and displayRuntime.ds.dowsingReach,
       })
       render.G.pop()
       return
@@ -213,6 +215,11 @@ return function(
     local gx, gy, cell, cols, rows = 25, 34, 10, 11, 9
     -- Game path [Gen 3]: radar scan covers the native 15x11 viewport; Gen 1/2 use the narrower asymmetric Itemfinder region.
     if displayRuntime.gen3 then gx, gy, cell, cols, rows = 20, 34, 8, 15, 11 end
+    if displayRuntime.ds and displayRuntime.ds.four then
+      cols=displayRuntime.ds.dowsingReach*2+1
+      rows,cell=cols,math.floor(100/cols)
+      gx,gy=math.floor((160-cols*cell)/2),34
+    end
     box("fill", gx, gy, cols * cell, rows * cell, render.PAPER)
     for col = 0, cols do
       box("fill", gx + col * cell, gy, 1, rows * cell, render.DARK)
@@ -289,7 +296,8 @@ return function(
         if model.id == session.pendingAction.id then icon = model.icon break end
       end
       render.G.push(); render.G.scale(1 / THEME.hgssScale, 1 / THEME.hgssScale)
-      THEME.hgss:toolPrompt({ label = session.pendingAction.label, icon = icon })
+      THEME.hgss:toolPrompt({ label = session.pendingAction.label, icon = icon,
+        destination = session.pendingAction.destination })
       render.G.pop()
       return
     end

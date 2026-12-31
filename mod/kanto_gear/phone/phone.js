@@ -92,17 +92,23 @@ function applyPreferences() {
   buttonSize.title = buttonSize.disabled ? "Set each module's size in Arrange" : "";
   refreshControls(); fit();
 }
+function supported(button) {
+  if (button === "x" || button === "y") return capability === "ds";
+  if (button === "l" || button === "r") return capability === "ds" || capability === "gba";
+  return capability !== "none";
+}
 function usable(button) {
   return frame > 0 && socket && socket.readyState === WebSocket.OPEN && !settings.open
-    && !editing && preferences.controls && capability !== "none"
-    && (button !== "l" && button !== "r" || capability === "gba");
+    && !editing && preferences.controls && supported(button);
 }
 function refreshControls() {
   arrange.disabled = !frame || !preferences.controls || capability === "none";
   for (const button of buttons) {
     button.disabled = !usable(button.dataset.button);
-    // Arrange all modules even in GB games, so the same layout also fits GBA shoulders.
-    if (button.dataset.shoulder !== undefined) button.hidden = capability !== "gba" && !editing;
+    if (button.dataset.shoulder !== undefined) {
+      const shoulder = button.dataset.button;
+      button.hidden = !supported(shoulder) && !(editing && (shoulder === "l" || shoulder === "r"));
+    }
   }
 }
 function pulse() {
@@ -347,7 +353,7 @@ form.addEventListener("submit", event => {
     if (["f,auto", "f,nearest", "f,bilinear", "f,sharp"].includes(event.data)) {
       imageFilter = event.data.slice(2); paintOutput(); return;
     }
-    if (["c,gb", "c,gba", "c,none"].includes(event.data)) {
+    if (["c,gb", "c,gba", "c,ds", "c,none"].includes(event.data)) {
       if (editing) finishLayout(false);
       releaseAll(); capability = event.data.slice(2); refreshControls(); fit(); return;
     }
@@ -424,7 +430,8 @@ document.getElementById("settings-open").addEventListener("click", () => {
   releaseAll(); settings.showModal(); refreshControls();
 });
 document.getElementById("settings-close").addEventListener("click", () => settings.close());
-settings.addEventListener("close", refreshControls);
+// Dialog close events can arrive a frame after Escape or fullscreen.
+new MutationObserver(refreshControls).observe(settings, { attributes: true, attributeFilter: ["open"] });
 settings.addEventListener("change", event => {
   const key = event.target.id.replace("setting-", "");
   if (key === "remember") {

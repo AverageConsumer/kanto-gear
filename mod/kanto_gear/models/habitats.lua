@@ -26,27 +26,52 @@ function Habitats.methods(save, items, surfBadge)
   end
   reasons.SURF = not moves.SURF and "NEED SURF" or not surfBadge and "NEED BADGE" or nil
   reasons.HEADBUTT = not moves.HEADBUTT and "NEED HEADBUTT" or nil
-  reasons["RARE TREE"] = reasons.HEADBUTT
+  reasons["RARE TREE"], reasons["SECRET TREE"] = reasons.HEADBUTT, reasons.HEADBUTT
   reasons["ROCK SMASH"] = not moves.ROCK_SMASH and "NEED ROCK SMASH" or nil
   return reasons
 end
 
-function Habitats.plan(appearances, currentMap, period, visited, methods)
+function Habitats.swarmReason(a, swarm)
+  if a.swarm ~= nil and (swarm == a.swarm) ~= a.during then
+    return a.during and "SWARM ONLY" or "AFTER SWARM"
+  end
+end
+
+-- Zero denotes the single regional roster used on all three days.
+local contestDays = { [0]="TUE/THU/SAT", [2]="TUE", [4]="THU", [6]="SAT" }
+function Habitats.contestReason(a, day)
+  if a.contestDay and (not day or a.contestDay ~= 0 and a.contestDay ~= day) then
+    return contestDays[a.contestDay]
+  end
+end
+
+function Habitats.plan(appearances, currentMap, period, visited, methods, swarm, contestDay, safariArea)
   local rows, matching, signature = {}, {}, {}
   local effort = { WALK = 1, CONTEST = 1, SURF = 2, OLD = 3, GOOD = 3,
-    SUPER = 3, HEADBUTT = 4, ["RARE TREE"] = 5, ["ROCK SMASH"] = 5, ROAMING = 6 }
+    SUPER = 3, HEADBUTT = 4, ["RARE TREE"] = 5, ["SECRET TREE"] = 5, ["ROCK SMASH"] = 5, ROAMING = 6 }
+  -- Don't show a second, unavailable percentage for a species that
+  -- already has this method and time in today's version of the bank.
+  local function slot(a) return a.swarm .. ":" .. a.method .. ":" .. (a.time or "") end
+  local today = {}
+  for _, a in ipairs(appearances) do
+    if a.swarm and not Habitats.swarmReason(a, swarm) then today[slot(a)] = true end
+  end
   for index, appearance in ipairs(appearances) do
-    local here = appearance.mapId == currentMap
-    local known = here or visited[appearance.mapId] == true
+    local sameMap = appearance.mapId == currentMap
+    local here = sameMap and (not appearance.safariArea or appearance.safariArea == safariArea)
+    local known = sameMap or visited[appearance.mapId] == true
     local inTime = not appearance.time or appearance.time == period
-    local reason = methods[appearance.method]
+    local delayed = Habitats.swarmReason(appearance, swarm)
+    local reason = delayed or Habitats.contestReason(appearance, contestDay) or methods[appearance.method]
     local matches = known and inTime and not reason
     local rank = matches and (here and 1 or 2) or known and (reason and 4 or 3) or 5
     local status = not known and "NOT VISITED" or reason
-      or not inTime and "ONLY %s" or here and "HERE NOW" or nil
-    rows[#rows + 1] = { appearance = appearance, index = index, rank = rank,
-      current = matches and here or false, matches = not not matches,
-      status = status, period = appearance.time }
+      or not inTime and "ONLY %s" or here and "HERE NOW" or contestDays[appearance.contestDay]
+    if not delayed or not today[slot(appearance)] then
+      rows[#rows + 1] = { appearance = appearance, index = index, rank = rank,
+        current = matches and here or false, matches = not not matches,
+        status = status, period = appearance.time }
+    end
     if matches then matching[appearance.mapId] = true end
   end
   table.sort(rows, function(a, b)

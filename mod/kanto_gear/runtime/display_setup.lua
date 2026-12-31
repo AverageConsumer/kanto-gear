@@ -24,6 +24,18 @@ return function(THEME, displayRuntime, mod, render, resetSwapState, session)
     if game.generation == 3 and game.phase == "boot" and game.boot and not game.boot.custom then
       return game.boot.phase == "title" or game.boot.phase == "menu"
     end
+    -- HeartGold keeps the opening movie and the interactive logo in
+    -- the same title mode. Match the first tick that accepts Start.
+    if displayRuntime.ds and displayRuntime.ds.four and game.title then
+      local title = game.title
+      if title.mode == "menu" then return not title.notice end
+      if title.mode ~= "title" or title.opening or title.exitAt or title.service or title.wipeAt
+          or not title.since or not game.time then return false end
+      local flight = displayRuntime.ds.titleFlight
+      if not flight then return false end
+      local tick = math.floor((game.time - title.since) * flight.rate + 1e-6) - 1
+      return tick >= flight.delay and tick <= flight.delay + flight.duration
+    end
     -- Public eligibility includes menus, moving players, scripts, warps and
     -- battles in all generations. Unknown/busy states defer the modal.
     if not (mod.world and mod.world.availableFieldActions) then return false end

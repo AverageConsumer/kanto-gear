@@ -386,8 +386,8 @@ return function(
     return model
   end
 
-  local function drawLevelUpStats(mon)
-    local model = displayRuntime.levelUpModel(mon)
+  local function drawLevelUpStats(mon, gain)
+    local model = displayRuntime.levelUpModel(mon, gain)
     header(THEME:translate("LEVEL UP"))
     if THEME.style == "hgss" then
       render.G.push(); render.G.scale(1 / THEME.hgssScale, 1 / THEME.hgssScale)

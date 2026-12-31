@@ -3,13 +3,24 @@ return function(
   companionMoveGrid, customBattleLayout, displayRuntime, fit, header, hgssRuntime,
   mod, outline, render, session, text
 )
+  local function chanceLabel(chance)
+    if chance == nil then return "--" end
+    if chance == math.floor(chance) then return ("%d%%"):format(chance) end
+    return ("%.1f%%"):format(chance)
+  end
+
+  function displayRuntime.ballChanceLabel()
+    local chance = session.battle.ballChance
+    return chance and assist("catch_odds") and chanceLabel(chance) or nil
+  end
+
   local function drawBattleRoot()
     if THEME.style == "hgss" then
       local mon = hgssRuntime.battleMon()
       local playerTeam, enemyTeam = hgssRuntime.battleTeams()
       render.G.push()
       render.G.scale(1 / THEME.hgssScale, 1 / THEME.hgssScale)
-      local selected = customBattleLayout() and session.battle.menuIndex or nil
+      local selected = (customBattleLayout() or displayRuntime.ds and displayRuntime.ds.four) and session.battle.menuIndex or nil
       if bottomBattleHud() then
         THEME.hgss:battleFullRoot(mon, hgssRuntime.battleStatus("player"),
           hgssRuntime.battleStatus("enemy"), hgssRuntime.battlePortrait,
@@ -26,9 +37,9 @@ return function(
     button(3, 24, 76, 54, THEME:translate("FIGHT"), session.battle.menuIndex == 1)
     button(81, 24, 76, 54, THEME:translate(displayRuntime.gen3 and "ITEM" or "PKMN"),
       session.battle.menuIndex == (displayRuntime.gen3 and 3 or 2))
-    button(3, 81, 76, 56, THEME:translate(displayRuntime.gen3 and "PKMN" or "ITEM"),
-      session.battle.menuIndex == (displayRuntime.gen3 and 2 or 3))
-    button(81, 81, 76, 56, THEME:translate("RUN"), session.battle.menuIndex == 4)
+    button(3, 81, 76, 56, session.battle.sportBalls and THEME:format("BALL x%d", session.battle.sportBalls) or THEME:translate(displayRuntime.gen3 and "PKMN" or "ITEM"),
+      session.battle.menuIndex == (displayRuntime.gen3 and 2 or 3), displayRuntime.ballChanceLabel())
+    button(81, 81, 76, 56, THEME:translate(session.battle.itemUsed and "ITEM USED" or session.battle.backToFirst and "BACK" or "RUN"), session.battle.menuIndex == 4)
   end
 
   local function drawSafari()
@@ -37,6 +48,11 @@ return function(
       render.G.push()
       render.G.scale(1 / THEME.hgssScale, 1 / THEME.hgssScale)
       local model = displayRuntime.SafariPage.model(session.battle)
+      if session.battle.ballChance and assist("catch_odds") then
+        local ball = model.actions[1]
+        ball.chance = THEME.hgss:battleCatchLabel(session.battle.ballChance)
+        if not bottomBattleHud() then ball.detail = ball.detail .. "  " .. ball.chance end
+      end
       model.index = customBattleLayout() and session.battle.menuIndex or nil
       if bottomBattleHud() then
         THEME.hgss:battleTeamStrip(playerTeam, enemyTeam)
@@ -52,7 +68,7 @@ return function(
     header(THEME:translate("SAFARI"))
     button(3, 24, 76, 54,
            THEME:format("BALL x%d", session.battle.safariBalls or 0),
-           session.battle.menuIndex == 1)
+           session.battle.menuIndex == 1, displayRuntime.ballChanceLabel())
     local actions = displayRuntime.SafariPage.model(session.battle).actions
     button(81, 24, 76, 54, THEME:translate(actions[2].label), session.battle.menuIndex == 2)
     button(3, 81, 76, 56, THEME:translate(actions[3].label),
@@ -91,11 +107,6 @@ return function(
     return "1X"
   end
 
-  local function chanceLabel(chance)
-    if chance == nil then return "--" end
-    if chance == math.floor(chance) then return ("%d%%"):format(chance) end
-    return ("%.1f%%"):format(chance)
-  end
 
   displayRuntime.moveInfoBadge = function(x, y, dark)
     outline(x, y, 11, 11, dark and render.PAPER or render.INK)

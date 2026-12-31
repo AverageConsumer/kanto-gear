@@ -21,6 +21,10 @@ local nativeData = os.getenv("KANTO_GEAR_NATIVE_GEN2")
 if nativeData then
   run.data.gen2Landmarks = dofile(nativeData .. "/landmarks.lua")
   run.data.text = dofile(nativeData .. "/rom_text.lua")
+else
+  local version = os.getenv("POKEPORT_VERSION")
+  run.data.gen2Landmarks = require("tests.fixture_data.gen2_landmarks_s7_d").table(version)
+  run.data.text = require("tests.fixture_data.gen2_rom_text_s7_d").text(run.data.text, version)
 end
 local game = { data = run.data, save = save, world = world, overworld = world, stack = Stack,
   input = { wasPressed = function() return false end } }

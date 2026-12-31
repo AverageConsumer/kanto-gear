@@ -60,7 +60,8 @@ local function addEncounters(rows, bySpecies, slots, method, buckets, context)
         local range = levels[species]
         row.appearances[#row.appearances + 1] = {
           method = method, chance = chance, time = context.time,
-          mapId = context.mapId, section = context.section,
+          mapId = context.mapId, section = context.section, swarm = context.swarm, during = context.during,
+          contestDay = context.contestDay, safariArea = context.safariArea,
           minLevel = range.min, maxLevel = range.max,
         }
       end

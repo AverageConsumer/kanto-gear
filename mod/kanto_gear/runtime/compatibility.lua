@@ -49,12 +49,23 @@ return function(
     "@kanto_gear/ui/pages/summary.lua"))()
 
 
+  function displayRuntime.gameGeneration()
+    return displayRuntime.ds and displayRuntime.ds.generation or displayRuntime.gen3 and 3 or compat.isGen2() and 2 or 1
+  end
+
+  function displayRuntime.worldPosition()
+    if displayRuntime.ds then return displayRuntime.ds:current() end
+    return mod.world and mod.world:current()
+  end
+
   function compat.isGen2()
     return session.game and session.game.save and session.game.save.generation == 2
   end
 
   -- Host path [Gen 2]: hosts expose tod or daytime and DARK or NITE; normalize labels without changing the native clock.
   function compat.timePeriod(world)
+    local ds=displayRuntime.ds
+    if ds and ds.four and world and world==ds.world then return ds:encounterPeriod() end
     local period = world and tostring(world.tod or world.daytime or ""):upper()
     if period == "DARK" then period = "NITE" end
     return (period == "MORN" or period == "DAY" or period == "NITE")
@@ -66,7 +77,7 @@ return function(
 
   function compat.clockTimestamp(currentGame, source, now)
     if source ~= "game" or not (currentGame and currentGame.save
-        and (currentGame.save.generation == 2 or currentGame.save.generation == 3)) then return now, false end
+        and (currentGame.save.generation or 1) >= 2) then return now, false end
     local world = currentGame.world
     if not (world and type(world.hour) == "function"
         and type(world.minute) == "function") then return now, false end
@@ -146,6 +157,7 @@ return function(
   compat.romCodes = {
     red = "RD", blue = "BL", yellow = "YL", gold = "GD", silver = "SV",
     crystal = "CR", firered = "FR", leafgreen = "LG", emerald = "EM", ruby = "RU", sapphire = "SA",
+    heartgold = "HG", soulsilver = "SS", black = "BK", white = "WT",
   }
 
   function compat.systemId(version, release)
@@ -308,6 +320,11 @@ return function(
   end
 
   function compat.drawMapMarker(x, y, scale, feetAnchored, facing)
+    if displayRuntime.ds then
+      if displayRuntime.ds:drawPlayer(render.G, x, y, scale, feetAnchored, facing) then return end
+      THEME:drawMapMarker(x, y)
+      return
+    end
     if displayRuntime.gen3 then
       if displayRuntime.gen3:drawPlayer(render.G, x, y, scale, feetAnchored, facing) then return end
       THEME:drawMapMarker(x, y)
@@ -324,7 +341,7 @@ return function(
   end
 
   function compat.drawMapActor(actor, x, y, scale, feetAnchored, tint, maxSize)
-    if not actor then return false end
+    if not actor or displayRuntime.ds then return false end
     if displayRuntime.gen3 then
       return displayRuntime.gen3:drawActor(render.G, actor, x, y, scale, feetAnchored, tint, maxSize)
     end

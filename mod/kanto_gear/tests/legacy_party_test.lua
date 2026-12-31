@@ -203,4 +203,38 @@ if generation == 2 then
   T.check(not targets.valid(),"answered Bag give picker rejects stale touches")
 end
 if _G.KANTO_GEAR_RENDER_CAPTURE then _G.KANTO_GEAR_RENDER_CAPTURE(run,display,game) end
+
+-- Exercise the Party app separately from the native party menu.
+do
+  stack.states={world}
+  save.party={mon("FIRST"),mon("SECOND"),mon("THIRD")}
+  local session=up(input,"session")
+  local tap=up(display.noticeShadeHeaderTap,"tap")
+  local api=up(display.saveHome,"mod")
+  local old=api.world.canReorderParty
+  api.world.canReorderParty=function() return true end
+  session.active,session.page,session.battle=true,"PARTY",nil
+  display.home.activeApp="party"
+  local function touch(x,y,fromX,fromY)
+    tap(x/1.5,y/1.5,{x=(fromX or x)/1.5,y=(fromY or y)/1.5})
+  end
+  touch(55,89)
+  T.eq(session.partyActionSlot,nil,"gap between cards cannot open a party action")
+  touch(126,55,115,55)
+  T.eq(session.partyActionSlot,nil,"sliding across cards keeps the party open")
+  touch(55,111)
+  T.eq(session.partyActionSlot,3,"third party card opens its own actions")
+  local rows=display.partyActionRows(3)
+  local _,top=theme.hgss:partyActionRow(2,#rows)
+  touch(80,top+2,80,top-10)
+  T.eq(session.partyActionSlot,3,"sliding from stats to swap keeps actions open")
+  touch(80,top+8)
+  T.eq(session.partyMoveFrom,3,"fresh swap chooses the third member")
+  touch(126,55,115,55)
+  T.eq(session.partyMoveFrom,3,"crossing cards cannot commit a swap")
+  touch(12,12)
+  T.eq(session.partyMoveFrom,nil,"back cancels the pending swap")
+  T.eq(session.page,"PARTY","back from a swap returns to the party")
+  api.world.canReorderParty=old
+end
 T.finish("Kanto Gear shared legacy party flows")

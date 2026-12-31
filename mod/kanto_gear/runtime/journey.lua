@@ -13,7 +13,8 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
   function display.travelAtlas() return atlas end
   local function translate(key) return THEME:translate(key) end
   local reasons={MISSING="TARGET UNAVAILABLE",CUT="NEED CUT",SURF="NEED SURF",ROCK_SMASH="NEED ROCK SMASH",
-    FLASH="NEED FLASH",DEVON_SCOPE="DEVON SCOPE / ROUTE 120"}
+    FLASH="NEED FLASH",["NEED SPACE"]="NEED SPACE",["PARTY FULL"]="PARTY FULL",["NEED BADGE"]="NEED BADGE",
+    ["NEED SURF"]="NEED SURF",DEVON_SCOPE="DEVON SCOPE / ROUTE 120"}
 
   -- Gen 1 shares a Town Map point between the road and its interiors.
   -- Resolve the outdoor member even if cursor tie-breaking picked a cave.
@@ -38,6 +39,16 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
 
   function display.journeyDestination(point)
     local data=session.game and session.game.data
+    if display.ds then
+      local ds=display.ds
+      local number=ds.four and ds.ids and point and ds.ids.mapNumber(point.id)
+      if number and assist("area_map") then
+        local detail=display.travelTargets.allowed(point.id)
+        if point.id==session.mapId and not detail then return end
+        return {id=point.id,name=point.name,ds=number,detail=detail,here=point.id==session.mapId}
+      end
+      return
+    end
     if not point or not data or not assist("area_map") or not ensureAtlas(data) then return end
     local key=point.walkId or point.id
     if compat.isGen2() then key=data.gen2Landmarks.landmarks[point.landmark or key]
@@ -50,12 +61,13 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     return {id=id,name=point.name,gym=atlas.gyms[id],detail=detail,here=id==session.mapId}
   end
 
-  local function release(t)
+  local function release(t,keepRun)
+    if t.runToken and not keepRun then mod.input:release(t.runToken); t.runToken=nil end
     if t.token then mod.input:release(t.token); t.token=nil end
   end
   local function reset(t)
     release(t)
-    t.node,t.goal,t.job,t.enter,t.wait=nil,nil,nil,nil,0
+    t.node,t.goal,t.job,t.enter,t.wait,t.onward=nil,nil,nil,nil,0,nil
     session.dirty=true
   end
   function display.endJourney(reason)
@@ -75,6 +87,9 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     {label="TRAVEL MODE",choices={{"WALKING","walk"},{"RUNNING","run"},{"USE BIKE","bike"}}},
     controls[2],controls[3],
   }
+  local dsControls={{label="TRAVEL MODE",choices={{"WALKING","walk"},{"RUNNING","run"}}}}
+  local dsTravel={{label="TRAVEL MODE",choices={{"WALKING","walk"},{"RUNNING","run"},
+    {"USE BIKE","bike"},{"FLY + WALK","fly"},{"FLY + BIKE","both"}}},controls[2],controls[3]}
   -- Like Home, store UI preferences per playthrough without requiring a
   -- game save. Never persist destinations, actors, routes or input state.
   local function remember(t)
@@ -99,9 +114,10 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     end
     if type(saved)~="table" then saved=mod.save:get("explorer_preferences") end
     if type(saved)~="table" then saved={} end
-    walk.options={explorer=true,controls=localControls,
-      encounters=validChoice(controls[3],saved.encounters),stopUncaught=saved.stopUncaught==true,
-      mode=validChoice(localControls[1],saved.mode),textSpeed=validChoice(localControls[2],saved.textSpeed)}
+    local choices=display.ds and not display.ds.four and dsControls or localControls
+    walk.options={explorer=true,controls=choices,
+      encounters=not choices[3] and "manual" or validChoice(controls[3],saved.encounters),stopUncaught=saved.stopUncaught==true,
+      mode=validChoice(choices[1],saved.mode),textSpeed=validChoice(localControls[2],saved.textSpeed)}
     return walk.options
   end
   function display.closeExplorerControls()
@@ -120,6 +136,13 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     -- until the player confirms a choice in the navigator.
     local previous=type(saved)=="table" and saved or nil
     saved=previous or {mode=mod.options:get("travel_mode"),textSpeed=mod.options:get("travel_text")}
+    if display.ds then
+      local modes=display.ds.four and dsTravel or dsControls
+      return {controls=modes,mode=validChoice(modes[1],saved.mode),
+        encounters=modes[3] and validChoice(modes[3],saved.encounters) or "manual",
+        stopUncaught=saved.stopUncaught==true,
+        textSpeed=modes[2] and validChoice(modes[2],saved.textSpeed) or "manual",previousChoices=previous}
+    end
     return {controls=controls,mode=validChoice(controls[1],saved.mode),
       encounters=validChoice(controls[3],saved.encounters),stopUncaught=saved.stopUncaught==true,
       textSpeed=validChoice(controls[2],saved.textSpeed),previousChoices=previous}
@@ -162,16 +185,23 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
       if walk.paused then walk.paused.run=nil end
       if walk.node then field.setPace(t) end
     elseif value~=t.mode then
+      -- The DS search may be headed for an exit instead of the final
+      -- destination. Rebuild that leg when the flight choice changes.
+      local wasFlying=t.mode=="fly" or t.mode=="both"
+      if t.destination and not t.flew and wasFlying~=(value=="fly" or value=="both") then
+        reset(t)
+        if t.expected then t.expected.onward=nil end
+      end
       t.mode,t.bikeAttempt=value,nil
       t.dismount=value=="walk" or value=="fly"
       -- Never interrupt a warp or a flight already in progress.
-      if not t.flew then t.flightChecked,t.noFlyHere=nil,nil end
+      if not t.flew then t.flightChecked,t.noFlyHere,t.connection=nil,nil,nil end
     else return end
     remember(t)
   end
   function display.beginJourney(dest,gym,selection)
     if not dest or gym and not dest.gym or not gym and dest.here and not dest.point then return end
-    if not ensureAtlas(session.game.data) then return end
+    if not dest.ds and not ensureAtlas(session.game.data) then return end
     selection=selection or display.journeyDefaults()
     display.endJourney()
     display.closeExplorerControls()
@@ -179,13 +209,13 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     display.regionCursor.selected=false
     display.explorer.locationPreview,display.explorer.view=nil,nil
     display.explorer.mapFull,session.page=true,"LOCAL"
-    walk.trip={target={id=dest.id,gym=gym and dest.gym,point=dest.point},name=gym and translate("GYM").." "..dest.name or dest.name,
-      controls=controls,mode=selection.mode,textSpeed=selection.textSpeed,
+    walk.trip={target={id=dest.id,gym=gym and dest.gym,point=dest.point,interaction=dest.interaction},name=gym and translate("GYM").." "..dest.name or dest.name,
+      destination=dest.ds,allowRail=selection.allowRail,blocked={},controls=dest.ds and dsTravel or controls,mode=selection.mode,textSpeed=selection.textSpeed,
       encounters=validChoice(controls[3],selection.encounters),stopUncaught=selection.stopUncaught==true,
       visits={},skip={},idle=0,wait=0,failures=0,hops=0}
     local last=selection.previousChoices
-    if not last or last.mode~=selection.mode or last.textSpeed~=selection.textSpeed
-        or last.encounters~=walk.trip.encounters or last.stopUncaught~=walk.trip.stopUncaught then
+    if not selection.explorer and (not last or last.mode~=selection.mode or last.textSpeed~=selection.textSpeed
+        or last.encounters~=walk.trip.encounters or last.stopUncaught~=walk.trip.stopUncaught) then
       remember(walk.trip)
     end
     session.dirty=true
@@ -197,6 +227,11 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     if not t then return end
     local e=t.expected
     if not e or e.to~=payload.mapId or t.hops>=96 then return display.endJourney() end
+    if t.destination then
+      reset(t)
+      t.hops,t.expected,t.failures,t.onward=t.hops+1,e.after,0,e.onward
+      return
+    end
     local gate=t.gateWarp
     if t.armedGate or gate and not field.gateEntered(gate,payload) then return display.endJourney() end
     local leg=gate and gate.touch
@@ -369,16 +404,33 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     if p.cellX==t.node.x and p.cellY==t.node.y and not session.touchDown then transport.pedal(t,p) end
   end
 
+  local dsStep,dsPreview
+  local function loadTravel()
+    if dsStep then return end
+    dsStep,dsPreview=assert(load(mod:read("adapters/ds/journey.lua"),"@kanto_gear/adapters/ds/journey.lua"))()(display,mod,session,reset)
+  end
+  function display.previewFieldTrip(game,x,y,target,approach)
+    loadTravel()
+    return dsPreview(game,x,y,target,approach)
+  end
   function display.stepJourney(game)
     if not game or game~=display.sourceGame then return end
     if walk.untilTime and love.timer.getTime()>=walk.untilTime then display.endJourney() end
     local t=walk.trip
     if not t then return end
-    release(t)
+    -- Game4 gives a new B press priority over direction input. Keep B
+    -- held across steps, releasing it on every pause or cancellation.
+    release(t,display.ds and t.destination and t.mode=="run" and not t.menu and not session.touchDown
+      and not session.battle and not game.battle and not display.noticeShadeActive()
+      and not display.nativeHandoff and not display.ds:busy())
     if not session.active or game.arena or game.linkSession or not assist("area_map")
         or display.overlayHidden then return display.endJourney() end
     if session.battle or game.battle or display.gen3 and game.phase~="field" then t.menu=nil;return end
     if session.page~="LOCAL" or not display.explorer.mapFull then return display.endJourney() end
+    if t.destination then
+      loadTravel()
+      return dsStep(t,game)
+    end
     if t.gateWarp then
       if field.gateCancelled(t.gateWarp,game) then display.endJourney() end
       return

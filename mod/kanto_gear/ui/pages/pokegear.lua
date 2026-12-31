@@ -155,6 +155,7 @@ end
 
 -- Layout, shared by draw and hit (240x216 Gear pixels).
 Page.TOP = 34
+Page.travel = { x = 123, y = 172, w = 110, h = 38 }
 function Page.tiles(count)
   local out = {}
   if count <= 1 then out[1] = { 7, 40, 226, 124 } return out end
@@ -188,6 +189,8 @@ local function inside(x, y, rx, ry, rw, rh) return x >= rx and x < rx + rw and y
 function Page.hit(m, x, y)
   if y < 30 and x < 27 then return "back" end
   if m.mode == "strip" then
+    local button = Page.travel
+    if m.travel and inside(x, y, button.x, button.y, button.w, button.h) then return "travel" end
     for i, r in ipairs(Page.tiles(#m.cards)) do
       if inside(x, y, r[1], r[2], r[3], r[4]) then return "open", m.cards[i] end
     end

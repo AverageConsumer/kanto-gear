@@ -766,7 +766,7 @@ return function(
     local def = session.game.data and session.game.data.items and session.game.data.items[id] or {}
     return { id = id, label = def.name or tostring(id):gsub("_", " "),
       count = session.game.save.inventory[id], icon = displayRuntime.bagItemKind(id, def),
-      itemSprite = displayRuntime.gen3 and displayRuntime.gen3:itemIcon(id) }
+      itemSprite = (displayRuntime.gen3 or displayRuntime.ds) and (displayRuntime.gen3 or displayRuntime.ds):itemIcon(id) }
   end
 
   session.companion = nil

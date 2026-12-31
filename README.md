@@ -7,6 +7,9 @@
 A DS-inspired Pokégear and C-Gear companion mod for **Pokémon Gen 1–3** in
 [Gen1Recomp](https://github.com/bryanthaboi/gen1recomp): Red, Blue, Yellow,
 Gold, Silver, Crystal, Ruby, Sapphire, FireRed, LeafGreen and Emerald.
+Version 5.1.0 adds **experimental HeartGold support**. The device tests
+use HeartGold US on the AYN Thor. SoulSilver, Black and White are declared in
+the manifest but have not had the same testing.
 Play on Android, Windows or Linux, with an optional phone browser display.
 
 <p>
@@ -47,19 +50,20 @@ The clock can follow the game or your device.
 
 ## Get started
 
-1. Install [Gen1Recomp 0.3.93 or newer](https://github.com/bryanthaboi/gen1recomp/releases/latest)
-   and import your own supported ROM.
-2. Find **Kanto Gear** in the [Mod Index](https://bryanthaboi.github.io/gen1recomp-mod-index/)
-   or download the ZIP from the [latest release](https://github.com/AverageConsumer/kanto-gear/releases/latest)
-   and import it from Recomp's **Mods** menu.
+1. Install [Gen1Recomp](https://github.com/bryanthaboi/gen1recomp/releases/latest)
+   and import your own supported ROM. We recommend 0.4.35 or newer for HeartGold.
+2. Import `kanto_gear-5.1.0.zip` from the [GitHub release](https://github.com/AverageConsumer/kanto-gear/releases/tag/v5.1.0)
+   in Recomp's **Mods** menu, or use the [Mod Index](https://bryanthaboi.github.io/gen1recomp-mod-index/)
+   once the update appears there.
 3. Enable the mod and start your game. The first-use display setup starts on one
    screen and helps you choose a layout. Open Gear's **Options** for theme,
-   language and discovery level; **System → Display Setup** reopens the setup.
+   language and discovery level. **System → Display Setup** reopens the setup.
 
 The same ZIP works on Android, Windows and Linux. It includes no ROM or save.
-We recommend [Gen1Recomp 0.4.20](https://github.com/bryanthaboi/gen1recomp/releases/tag/v0.4.20).
-Gear requires **mod API 3**. If you use Recomp 0.3.92 or earlier, keep Kanto Gear
-4.3.1 until you update Recomp.
+Kanto Gear 5.1.0 requires **Recomp 0.4.22 or newer** with mod API 3. Older
+loaders reject DS game IDs even when starting a Gen 1–3 game. On 0.3.93
+through 0.4.21, keep [Kanto Gear 5.0.1](https://github.com/AverageConsumer/kanto-gear/releases/tag/v5.0.1)
+until you update Recomp. On 0.3.92 or earlier, keep Kanto Gear 4.3.1.
 
 All Gen 3 games welcome broader playthrough testing and feedback. Some specialized
 contest, Frontier and other native screens remain on the game screen.
@@ -147,7 +151,11 @@ You may need to take over for puzzles, story events or unusual terrain.
 Encounter handling starts on **Manual**. You can let Gear try to flee from
 ordinary wild battles, use Repels from your Bag, or do both. Enable
 **Stop if uncaught** to take over when you encounter a species you still
-need. Repels are consumed and can prevent encounters before they begin.
+need. Gear also stops for shinies and your active Shiny Hunt target. With
+**Any Pokémon** selected, every wild encounter is a match. To let Gear
+flee again, tap the target card and choose **No Target**. You can resume
+hunts with recorded attempts from the Log tab. Repels are consumed and
+can prevent encounters before they begin.
 
 ### Notifications
 
@@ -304,10 +312,17 @@ use a left-handed or one-hand preset, or arrange and resize the controls yoursel
 Portrait and landscape layouts are separate. **Remember settings** saves these
 preferences only in that browser; it never saves pairing credentials.
 
+In HeartGold, the left shoulder group contains L and Y, and the right group
+contains X and R. X opens the field menu. Press Y to use the first registered
+item or hold R and press Y for the second. In Arrange, each pair moves together.
+
 To return without connecting a phone, tap **Use One Screen** on the pairing
 card. This saves **Combined Screen / Auto** and closes the phone connection.
-You can also open Recomp's **Mods → Kanto Gear → Options → Display Mode**;
-the pairing card stays out of the way while those settings are open.
+In HeartGold, open **Recomp → More → Kanto Gear → Use One Screen** with
+touch or select the Kanto Gear row with the D-pad and press A. The row appears
+in Phone mode. Games with an in-game mod manager also offer
+**Mods → Kanto Gear → Options → Display Mode**. The pairing card stays
+hidden while these settings are open.
 
 This uses a local, **unencrypted** connection, with no account or external service.
 Use a private network you trust. Visible Gear content, including open notes, is

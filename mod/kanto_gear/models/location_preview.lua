@@ -4,6 +4,7 @@
 local M = {}
 
 function M.floor(id)
+  if id == "GOLDENROD_DEPARTMENT_STORE_BASEMENT" then return "B1F" end
   return tostring(id):match("_(B?%d+F)$") or tostring(id):match("_(B?%d+F)_")
     or tostring(id):find("_ROOF", 1, true) and "ROOF" or nil
 end
@@ -43,7 +44,11 @@ function M.resolver(maps, generation)
       end
     end
   end
-  return function(target, current)
+  return M.fromIncoming(maps, generation, incoming)
+end
+
+function M.fromIncoming(maps, generation, incoming)
+  return function(target, current, allowed)
     local def = maps and maps[target.mapId]
     if not def or M.outdoor(def, generation) then return nil end
     local queue, seen, doors = { { id = target.mapId, depth = 0 } }, { [target.mapId] = true }, {}
@@ -52,7 +57,9 @@ function M.resolver(maps, generation)
       local at = queue[index]; index = index + 1
       for _, entry in ipairs(incoming[at.id] or {}) do
         if M.outdoor(maps[entry.mapId], generation) then
-          doors[#doors + 1] = { mapId = entry.mapId, x = entry.x, y = entry.y, depth = at.depth + 1 }
+          if not allowed or allowed(entry.mapId) then
+            doors[#doors + 1] = { mapId = entry.mapId, x = entry.x, y = entry.y, depth = at.depth + 1 }
+          end
         elseif not seen[entry.mapId] then
           seen[entry.mapId] = true
           queue[#queue + 1] = { id = entry.mapId, depth = at.depth + 1 }
@@ -72,7 +79,7 @@ function M.resolver(maps, generation)
     local added = {}
     for _, door in ipairs(doors) do
       local key = door.x .. ":" .. door.y
-      if door.mapId == first.mapId and not added[key] then
+      if door.mapId == first.mapId and (generation ~= 4 or door.depth == first.depth) and not added[key] then
         first.points[#first.points + 1] = { x = door.x, y = door.y }
         added[key] = true
       end

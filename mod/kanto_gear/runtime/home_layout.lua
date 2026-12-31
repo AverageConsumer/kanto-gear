@@ -200,9 +200,12 @@ return function(
       end
     else
       local inventory = save.inventory or {}
+      local ds = displayRuntime.ds
       for index, badge in ipairs(session.game.data.constants
           and session.game.data.constants.badges or {}) do
-        badges[index] = not not inventory[badge.item or badge.id]
+        local slot = index
+        if ds and ds.four then slot = (index <= 8) == (region ~= "KANTO") and (index - 1) % 8 + 1 or nil end
+        if slot then badges[slot] = not not inventory[badge.item or badge.id] end
       end
     end
     local badgeCount = 0
@@ -218,6 +221,12 @@ return function(
         for index, id in ipairs(THEME.gen2Badges[name]) do
           if flags[id] or flags[index] then totalCount = totalCount + 1 end
         end
+      end
+    end
+    if displayRuntime.ds then
+      totalCount, totalBadges = 0, #session.game.data.constants.badges
+      for _, badge in ipairs(session.game.data.constants.badges) do
+        if save.inventory[badge.id] then totalCount = totalCount + 1 end
       end
     end
     local money = tonumber(player.money or save.money) or 0

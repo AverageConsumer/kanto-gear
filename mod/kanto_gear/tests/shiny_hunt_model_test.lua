@@ -7,6 +7,8 @@ local function check(condition, label)
 end
 local function near(a, b, eps) return math.abs(a - b) <= (eps or 1e-9) end
 
+check(S.method({battles=1,hatches=1})=="MIXED", "a static and a hatch are not two eggs")
+check(S.method({battles=1,boosted=4})=="MIXED", "boosted eggs also mix with battles")
 -- Gen 2's DV pattern: Defense, Speed and Special 10, Attack 2/3/6/7/10/11/14/15.
 check(S.gen2Shiny({ attack = 10, defense = 10, speed = 10, special = 10 }), "the classic all-10 spread is shiny")
 for _, attack in ipairs({ 2, 3, 6, 7, 11, 14, 15 }) do
@@ -145,6 +147,43 @@ check(reread.log[2].first == true and reread.log[2].place == "UNION CAVE" and re
   "memories survive storage")
 check(S.normalize({ log = { { species = "A", first = "yes", place = 4 } } }).log[1].place == nil,
   "malformed memories are dropped")
+
+local mixed = S.normalize(nil)
+S.setTarget(mixed, "RATTATA", "Rattata", 1)
+S.observe(mixed, { via = "egg", species = "RATTATA", international = true }, 2)
+S.observe(mixed, { via = "egg", species = "RATTATA" }, 3)
+local restored = S.normalize(mixed)
+local hunt = S.active(restored)
+check(S.count(hunt) == 2 and hunt.international == 1, "two hatches survive reload")
+check(near(S.chance(hunt), 1 - (1 - 1/8192)^6), "one international and one regular egg")
+S.adjust(restored, -2, 4)
+check(S.chance(hunt) == 0, "correcting the count to zero clears the estimated chance")
+S.observe(restored, { via = "battle", species = "RATTATA" }, 5)
+check(near(S.equivalent(hunt), 1) and S.method(hunt) == "ENCOUNTERS",
+  "a removed international hatch cannot boost a later wild encounter")
+check(restored.encounters == 1, "correcting a hunt does not change the lifetime wild counter")
+local legacy = S.normalize(mixed)
+S.active(legacy).manual = -2
+legacy = S.normalize(legacy)
+S.adjust(legacy, 1, 6)
+check(near(S.equivalent(S.active(legacy)), 1) and S.method(S.active(legacy)) == "MANUAL",
+  "a manual reset after loading a corrected counter has full odds")
+local partial = S.normalize(mixed)
+S.adjust(partial, -1, 7)
+check(near(S.equivalent(S.active(partial)), 5), "partial corrections remove ordinary attempts first")
+S.observe(partial, { via = "battle", species = "RATTATA" }, 8)
+check(near(S.equivalent(S.active(S.normalize(partial))), 6), "one retained international hatch and one wild roll")
+local donor = S.normalize(nil)
+S.setTarget(donor, "TOGEPI", "Togepi", 9)
+S.observe(donor, { via = "egg", species = "TOGEPI", boosted = true }, 10)
+S.adjust(donor, -1, 11)
+check(S.chance(S.active(donor)) == 0, "a removed Gen 2 boosted hatch leaves zero chance")
+S.observe(donor, { via = "egg", species = "TOGEPI" }, 12)
+check(near(S.equivalent(S.active(donor)), 1), "a later ordinary hatch retains its own odds")
+S.active(mixed).international = 99
+check(S.active(S.normalize(mixed)).international == 2, "international eggs are a subset of hatches")
+S.active(mixed).international = nil
+check(S.active(S.normalize(mixed)).international == 0, "older hunts keep ordinary odds")
 
 io.write(string.format("%d/%d checks passed  (shiny hunt model)\n", passed, passed + failed))
 if failed > 0 then os.exit(1) end

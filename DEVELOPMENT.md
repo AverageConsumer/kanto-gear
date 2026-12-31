@@ -92,10 +92,11 @@ same private touch input as the full app.
 
 ### API 3 host contract
 
-Gear opts into API 3, available in Gen1Recomp 0.3.93 and newer. The release
-fixtures use the exact 0.4.20 source
-(`ed201a9c35ca04aea5cc5cbd255173ede3058e1c`). API 2 hosts are rejected by
-the manifest.
+The HeartGold manifest targets mod API 3 and requires Gen1Recomp 0.4.22
+or newer. Version 0.4.22 introduced DS mod targets. Older API 3 loaders
+reject the entire manifest on unknown game IDs. Run the SDK tests on
+both the minimum version and 0.4.35. Keep the Gen 1–3 release fixtures
+on 0.4.20 for the stable 5.0.1 branch.
 
 Gen 3 definitions come from `mod.content` and battle snapshots/intents from
 `mod.battle`. Keep native species/item indices at storage, sprite and native

@@ -5,6 +5,12 @@ return function(
 )
   -- Game path [Gen 2/3 vs Gen 1]: prefer native move descriptions; unknown Gen 3 effects stay unknown rather than using Gen 1 inference.
   function compat.moveInfoLines(move, def, ruleset)
+    if displayRuntime.ds and displayRuntime.ds.four and def.description then
+      if THEME.style ~= "hgss" then return THEME:descriptionLines(def.description, 20, 2) end
+      return THEME.hgss:v4Prose(function()
+        return THEME:descriptionLines(def.description, 21, 3, 204)
+      end)
+    end
     if (compat.isGen2() or def.nativeGen3) and type(def.description) == "string"
         and #def.description > 0 then
       local lines = THEME:descriptionLines(def.description, 21, 2, 196)
