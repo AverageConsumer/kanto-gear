@@ -135,6 +135,34 @@ do
   check(not m:hit(7,9,{}) and called==7,"blank press cannot activate a new button")
   check(m:hit(7,9) and called==8,"single-event tap still works")
 end
+-- Readiness describes the current online lobby, never a departed peer
+-- or the offline/connecting state after the client lost its socket.
+do
+  local lobby,note
+  local ui={colors={},beginPress=function() end,endPress=function() end,
+    v4PssButton=function() end,
+    v4PssLobby=function(_,_,_,data) lobby=data end,
+    v4PssCard=function(_,_,_,_,_,reason) note=reason end}
+  assert(loadfile(path.."/ui/features/pss.lua"))()(ui,{},function(key) return key end)
+  local model={session={},notice="RECOMP BLOCKS UI MODS",onlineUnavailable=true}
+  for _,state in ipairs({"offline","connecting","ticket","reconnecting","error","unavailable"}) do
+    model.state=state
+    ui:pss(model)
+    check(not lobby.readyAction and not lobby.readyLabel,state.." hides stale readiness")
+    if state=="error" then
+      check(lobby.status=="OFFLINE" and lobby.message=="CONNECTION FAILED","failure explanation stays outside the narrow badge")
+    end
+  end
+  model.state="online"
+  ui:pss(model)
+  check(lobby.readyLabel==model.notice and not lobby.readyAction,"online restriction remains visible")
+  model.selected="South"
+  ui:pss(model)
+  check(note==nil,"departed trainer has no readiness notice")
+  model.selectedRow={name="South",version="heartgold"}
+  ui:pss(model)
+  check(note==model.notice,"restored trainer shows the host restriction")
+end
 local probes=0
 local missing=Pss.new({resolve=function() probes=probes+1; error("older host") end,identity=function() return {} end})
 missing:open(); missing:action("connect")

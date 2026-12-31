@@ -1,5 +1,11 @@
 # HeartGold integration checks
 
+## Silph Connect after 5.1.0
+
+- Desktop HeartGold US with separate, unlinked profiles and native Recomp clients. A minimal TCP test server on loopback welcomed the clients, forwarded their reported presence and supported session resume. No public connection or account. Checked two 0.4.22 hosts, two 0.4.35 hosts and a mixed pair. Each advertised generation 4, HeartGold, in game and busy. Each saw the other player. Normal profile checks kept trade and battle unavailable.
+- The released build showed Go Ready before connecting. Disconnecting or losing the socket left the online mod restriction on the offline screen or the missing player's card. Limit readiness text to an online lobby or an existing peer. After a forced socket close with the peer card open, the reconnecting view contained no stale notice. Resume restored the same player and the restriction. Disconnect and Connect worked again.
+- Returned to Home with the connection active. When the peer disconnected the count fell from one to zero. Reopening the app showed an empty lobby, then one player when the peer returned. On 0.4.35 also checked two refused connection attempts in German. The narrow badge now reads Offline and the full failure message appears below. No transport or host restriction changes.
+
 ## Thor verification before 5.1.0
 
 - Tested the 5ecc2ac mod on Recomp 0.4.35. In the separate Q3 app, swiping from My Video to Delete or from No to Yes in either prompt did not advance. Declined the second question. Swiping from Profile to Play left the video page open. Started the saved twelfth fight with a tap, slid into Stop without interrupting playback and tapped Stop to end playback. The video checksum stayed unchanged. Removed the temporary Q3 installation and its ROM copy.

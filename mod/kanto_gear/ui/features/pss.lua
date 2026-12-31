@@ -128,8 +128,8 @@ return function(H, G, tr, fmt)
       local row=state.selectedRow
       local available = row and row.canInvite
       local place = row and places[row.where] and tr(places[row.where])
-      local reason = state.notice or (not state.session and "HOST UPDATE NEEDED"
-        or not state.ready and "SET YOUR STATUS TO READY" or not available and "PLAYER NOT READY")
+      local reason = row and (state.notice or (not state.session and "HOST UPDATE NEEDED"
+        or not state.ready and "SET YOUR STATUS TO READY" or not available and "PLAYER NOT READY"))
       if self.v4PssCard then
         self:v4PssCard(row and row.name or tr(state.state == "online" and "PLAYER LEFT"
             or states[state.state] or "OFFLINE"), row and tr(versions[row.version] or "UNKNOWN GAME"),
@@ -153,13 +153,28 @@ return function(H, G, tr, fmt)
       button("BACK",7,188,226,23,"back")
       return
     end
+    -- Readiness only applies to an active connection. The session can
+    -- retain its previous restriction while the host is reconnecting.
+    local readyAction,readyLabel
+    if state.state=="online" then
+      readyAction = state.session and not state.inUse and not state.onlineUnavailable and "ready" or nil
+      readyLabel = state.notice or state.enabled and (state.ready and "GO BUSY" or "FINISH YOUR CURRENT ACTION")
+        or state.session and "GO READY" or "HOST UPDATE NEEDED"
+    end
+    -- The empty panel has room for the full localized failure message.
+    local status = state.ready and "READY" or state.state=="error" and "OFFLINE"
+      or states[state.state] or "OFFLINE"
+    local message = (state.error or state.state=="error") and "CONNECTION FAILED"
+      or state.state=="online" and "NO PLAYERS VISIBLE"
+      or state.state=="offline" and "CONNECT TO SEE PLAYERS" or status
     if self.v4PssLobby then
-      self:v4PssLobby(state, hit, { versions = versions, short = shortVersions, states = states })
+      self:v4PssLobby(state, hit, { versions = versions, short = shortVersions, status = status, message = message,
+        readyAction = readyAction, readyLabel = readyLabel })
       return
     end
     self:panel(7,33,226,32)
     label(state.name or tr("YOUR TRAINER"),10,34,132,14)
-    label(tr(state.ready and "READY" or states[state.state] or "OFFLINE"),10,48,132,14,
+    label(tr(status),10,48,132,14,
       state.ready and c.green or c.mutedInk)
     local pending=state.state=="connecting" or state.state=="reconnecting" or state.state=="ticket"
     local action
@@ -168,17 +183,11 @@ return function(H, G, tr, fmt)
     end
     button(state.inUse and "IN USE" or state.state=="online" and "DISCONNECT"
       or pending and "WAITING" or "CONNECT",147,37,82,24,action)
-    local readyAction = state.state == "online" and state.session and not state.inUse
-      and not state.onlineUnavailable and "ready" or nil
-    local readyLabel = state.notice or state.enabled and (state.ready and "GO BUSY" or "FINISH YOUR CURRENT ACTION")
-      or state.session and "GO READY" or "HOST UPDATE NEEDED"
-    button(readyLabel,7,70,226,18,readyAction)
+    if readyLabel then button(readyLabel,7,70,226,18,readyAction) end
     if #state.rows==0 then
-      self:panel(7,94,226,93)
+      local top=readyLabel and 94 or 70
+      self:panel(7,top,226,187-top)
       person(120,100,c.disabledInk)
-      local message=state.error and "CONNECTION FAILED" or state.state=="online" and "NO PLAYERS VISIBLE"
-        or pending and "CONNECTING" or state.state=="unavailable" and "HOST UPDATE NEEDED"
-        or "CONNECT TO SEE PLAYERS"
       label(tr(message),12,124,216,20,c.mutedInk)
       label(tr("SILPH CONNECT"),12,149,216,16,c.green)
     end
