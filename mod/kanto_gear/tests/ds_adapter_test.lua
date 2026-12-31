@@ -654,11 +654,33 @@ do
   section=progress.section(rows(),4,{save={}})
   assert(#section.rows==2 and section.done==1 and section.rows[1].receiptOnly and not section.rows[1].species)
   p.map=536
+  ds.game.cart.version="heartgold"
   p.caught["23"]=true
   section=progress.section(rows(),4,{save={}})
   assert(section.optional==3 and section.bonusDone==1 and section.total==0)
+  assert(rows()[2].species=="23")
+  ds.game.cart.version="soulsilver"
+  assert(rows()[2].species=="27")
+  assert(progress.section(rows(),4,{save={}}).bonusDone==0)
+  p.caught["27"]=true
+  assert(progress.section(rows(),4,{save={}}).bonusDone==1)
   ds.four=false
   assert(#rows()==0)
+end
+
+-- The English Johto entries are in adjacent banks. Check the lazy
+-- lookup for each cartridge independently, even with the same species.
+do
+  for version,bank in pairs({heartgold=803,soulsilver=804}) do
+    local ds=adapter(true)
+    ds.game.cart={version=version}
+    ds.text=function(_,source,number)
+      assert(number==249)
+      return tostring(source)
+    end
+    local entry=ds:research(249,{}).dexEntry
+    assert(entry.text==tostring(bank) and entry.kind=="816")
+  end
 end
 
 local trainers = facade:areaRows({ "ROUTE_30" })[1]
