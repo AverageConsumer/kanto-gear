@@ -1,4 +1,19 @@
-# HeartGold integration checks
+# HeartGold and SoulSilver integration checks
+
+## SoulSilver US on Recomp 0.4.35
+
+Desktop companion with packaged Gear 1f19129, US IPGE ROM verified against Recomp's US revision. Used an isolated copy of the two-badge Tester fixture with the version set to soulsilver. Recomp loaded the profile as SoulSilver and selected encounter archive a/1/3/6. No personal saves used.
+
+- Inspected Route 34 with trees, water and grass. From the region map opened the Day Care detail, tapped actor 9501 and confirmed the dialogue at (3,7).
+- Staged a trainer battle with Gastly. Opened Moves, Party, Bag and Potion targeting by simulated touch, backed out and checked the top battle remained visible. A slide did not spend a potion or a turn. In a separate battle tapped Psychic. PP went from 10 to 9, one turn elapsed and the foe reached zero HP.
+- Compared Gear's 177 reported walking and surfing groups on maps whose raw encounter banks differ between versions with the SoulSilver archive. Morning, day, night and water species and weights matched. Checked Lugia's description against bank 804.
+- With Fly, badges and visit flags staged, verified 15, 11 and 25 markers from Goldenrod, Saffron and Indigo Plateau respectively. Flew to each of 25 destinations via simulated map touches. All matched host landing coordinates with zero mod errors.
+- These checks do not cover the European revision, hardware, a full story playthrough, link features or all encounter modifiers.
+
+## Thor Q2 after the Fly changes
+
+- On the Thor, an incremental install reported success but Android then removed Q2 and its app directory. Reinstalled 411f28b via a full streamed install, imported HeartGold US again and selected two screens. Used the bundled Tester save with two badges. Previous Q2 settings and any changes relative to the bundled save are not verified as recovered.
+- Route 34 displayed trees, grass, water and the Day Care on the lower display. Tapped the door and then the lady behind the counter. The player reached her and the top screen showed her dialogue. No flight tested on this two-badge profile.
 
 ## Fly destinations after 5.1.0
 
