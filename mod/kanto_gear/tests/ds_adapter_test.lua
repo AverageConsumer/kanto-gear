@@ -690,7 +690,21 @@ do
   facade.townMap=function()local m=read();m.width=208;return m end
   local limited=facade:regionModel("Route 30",nil,"kanto")
   assert(not limited.bothRegions and limited.region=="JOHTO" and limited.playerX==100)
+  facade.townMap=function()
+    local m=read()
+    m.width=232
+    m.places[4]={mapId="INDIGO_PLATEAU",x=220,y=60,fly=true,visited=true}
+    return m
+  end
+  local partial=facade:regionModel("Route 30")
+  assert(not partial.bothRegions and partial.width==232 and partial.pick(220,60).flyable)
+  local intermediate=facade.townMap
+  facade.townMap=function()local m=intermediate();m.width=360;return m end
+  local expanded=facade:regionModel("Route 30",nil,"fly")
+  assert(expanded.width==232 and expanded.key~=model.key and expanded.pick(220,60,true).flyable)
   facade.townMap=read
+  local full=facade:regionModel("Route 30",nil,"fly")
+  assert(full.width==360 and full.key~=expanded.key and full.pick(300,50,true).flyable)
 
   local p={map=76,mapUnlock=2,flags={["280"]=true},pass=1}
   local ds=setmetatable({game={player=p,adopted=true},four=true,ids={map=tostring},
@@ -711,14 +725,17 @@ assert(not model.pick(100, 50).flyPoint and model.pick(150, 120) == nil and mode
 do
   local path="src.core.game4.field.Spawns"
   local old=package.loaded[path]
-  local ds=setmetatable({four=true,ids={mapNumber=function() return 280 end},
+  local ds=setmetatable({four=true,ids={mapNumber=function(id) return id=="ROUTE_26" and 30 or 280 end},
     region=facade.region,world=facade.world,townMap=DS.travelAtlas,
     mod={world={townMap=function()
       local map=facade.townMap()
+      table.insert(map.places,{mapId="ROUTE_26",name="Route 26",x=220,y=72,fly=true,visited=true})
       table.insert(map.places,{mapId="POKEATHLON_DOME",name="Park",x=24,y=24,fly=true,visited=true})
       return map
     end}}},{__index=DS})
-  package.loaded[path]={town=function(n) assert(n==280) end}
+  package.loaded[path]={town=function(n) assert(n==280 or n==30) end}
+  local route=ds:regionModel("Route 30",nil,"kanto")
+  assert(route.pick(52,72,false).id=="ROUTE_26" and not route.pick(52,72,true).flyPoint)
   local park=ds:regionModel("Route 30")
   assert(#park.flyPoints==2)
   for _,x in ipairs({24,31}) do

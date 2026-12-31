@@ -1,5 +1,12 @@
 # HeartGold integration checks
 
+## Fly destinations after 5.1.0
+
+- Desktop HeartGold US, temporary profiles with Fly, badge and visit flags staged. Compared the Fly view with the host's field spawns and reachability on 0.4.22 and 0.4.35. Route 26 had a Fly marker but no valid landing. Kept its ground target. The Johto crop omitted Indigo Plateau and the plateau's Kanto crop omitted western landings. Fly now includes the reachable area, with distinct image crops and cursor bounds. Intermediate map unlock keeps the full 232-pixel sheet.
+- With all destinations visited, tested the center of every eligible marker from Goldenrod (15), Saffron (11) and Indigo Plateau (25) on each host. Counts exclude Route 26 and the Dome. Used simulated touch to fly Route 34 → Indigo Plateau → Goldenrod → Indigo Plateau → Saffron → Indigo Plateau → New Bark. Also completed the first two legs with the intermediate map unlock on both versions.
+- Flew to each of the 25 distinct eligible destinations in a single session per host, passing through the plateau between regions. Checked the actual map and both coordinates against each host spawn after every landing. All 50 matched with no mod errors.
+- With only Johto visible on both hosts, tried Goldenrod while unvisited, then visited without the Fly badge. Both confirmations left the player on Route 34. Restoring the badge enabled the flight to (352,369).
+
 ## National Park route after 5.1.0
 
 - Desktop HeartGold US, temporary Route 34 saves with the Park marked visited, trainer fights suppressed, Repel and a level 60 lead. The Recomp 0.4.35 atlas labels the Pokéathlon Dome landing as National Park. Before the fix a running trip from the Pokégear map repeatedly triggered the construction dialogue inside Gate 102 at (20,7). Gear maps the label to the park when the host has no Dome Fly spawn.
