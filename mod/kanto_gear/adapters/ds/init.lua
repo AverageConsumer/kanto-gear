@@ -1566,11 +1566,30 @@ end
 local AREAS = { johto = { 0, 208 }, kanto = { 168, 360 } }
 local REACH = 20
 
+-- The atlas advertises the Dome and Route 26 as Fly destinations
+-- even though the field API has no Fly spawn for either one.
+-- Normalize the fresh host rows before both picking and transfer search.
+function DS:travelAtlas()
+  local map = self.mod.world:townMap()
+  if self.four and map then
+    for _, place in ipairs(map.places) do
+      if place.mapId == "POKEATHLON_DOME" or place.mapId == "ROUTE_26" then
+        local spawns = optional("src.core.game4.field.Spawns")
+        if not (spawns and spawns.town and spawns.town(self.ids.mapNumber(place.mapId))) then
+          if place.mapId == "POKEATHLON_DOME" then place.mapId = "NATIONAL_PARK" end
+          place.fly, place.visited = false, nil
+        end
+      end
+    end
+  end
+  return map
+end
+
 function DS:townMap()
   local now, player = love.timer.getTime(), self:player()
   local kept = self.atlas
   if kept and kept.owner == player and kept.mapId == self.world.map.id and now < kept.expires then return kept end
-  local map = player and self.mod.world:townMap()
+  local map = player and self:travelAtlas()
   if not map then return nil end
   local key = { map.width, map.height }
   for _, place in ipairs(map.places) do key[#key + 1] = place.visited and "1" or "0" end
@@ -1593,9 +1612,22 @@ function DS:regionModel(area, marker, requested)
   local left, right, height = 0, map.width, self.four and map.height or math.min(map.height, 168)
   if self.four then
     left, right = AREAS[region][1], math.min(map.width, AREAS[region][2])
-    if right <= left then left, right = 0, map.width end
+    -- The intermediate unlock includes Indigo Plateau on the same
+    -- sheet. In Fly mode include every landing allowed from here,
+    -- including both regions when departing from the plateau.
+    if not both then
+      left, right = 0, map.width
+    elseif requested == "fly" then
+      for _, place in ipairs(map.places) do
+        if place.fly then
+          if place.x < left then left = 0 end
+          if place.x >= right then right = place.x < 232 and 232 or map.width end
+        end
+      end
+    end
   end
-  local model = { width = right - left, height = height, key = "ds:" .. region, region = region:upper(), area = area,
+  local key = table.concat({"ds", region, left, right}, ":")
+  local model = { width = right - left, height = height, key = key, region = region:upper(), area = area,
     bothRegions=both, playerX = region==current and map.x and map.x - left or nil,
     playerY = region==current and map.y or nil, flyPoints = {} }
   local points = {}
@@ -1634,9 +1666,9 @@ function DS:regionModel(area, marker, requested)
     local scale = math.min(w / model.width, h / model.height)
     local px, py = math.floor(x + (w - model.width * scale) / 2 + 0.5), math.floor(y + (h - model.height * scale) / 2 + 0.5)
     map.quads = map.quads or {}
-    map.quads[left] = map.quads[left] or G.newQuad(left, 0, model.width, model.height, map.image:getDimensions())
+    map.quads[key] = map.quads[key] or G.newQuad(left, 0, model.width, model.height, map.image:getDimensions())
     G.setColor(1, 1, 1, 1)
-    G.draw(map.image, map.quads[left], px, py, 0, scale, scale)
+    G.draw(map.image, map.quads[key], px, py, 0, scale, scale)
     if model.playerX and model.playerX >= 0 and model.playerX < model.width then
       marker(px + model.playerX * scale, py + model.playerY * scale, 1)
     end

@@ -181,7 +181,7 @@ return function(
     end
     if displayRuntime.ds then
       if state.sourceRegion~=region then state.sheet,state.sourceRegion=nil,region end
-      local model = displayRuntime.homeRegionMap(true,not state.fly and state.sheet or nil)
+      local model = displayRuntime.homeRegionMap(true,state.fly and "fly" or state.sheet)
       if not model.bothRegions then state.sheet=nil end
       if model.width then displayRuntime.RegionPage.bind(state, model) end
       return model

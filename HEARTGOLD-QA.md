@@ -1,4 +1,38 @@
-# HeartGold integration checks
+# HeartGold and SoulSilver integration checks
+
+## SoulSilver US on Recomp 0.4.35
+
+Desktop companion with packaged Gear 1f19129, US IPGE ROM verified against Recomp's US revision. Used an isolated copy of the two-badge Tester fixture with the version set to soulsilver. Recomp loaded the profile as SoulSilver and selected encounter archive a/1/3/6. No personal saves used.
+
+- Inspected Route 34 with trees, water and grass. From the region map opened the Day Care detail, tapped actor 9501 and confirmed the dialogue at (3,7).
+- Staged a trainer battle with Gastly. Opened Moves, Party, Bag and Potion targeting by simulated touch, backed out and checked the top battle remained visible. A slide did not spend a potion or a turn. In a separate battle tapped Psychic. PP went from 10 to 9, one turn elapsed and the foe reached zero HP.
+- Compared Gear's 177 reported walking and surfing groups on maps whose raw encounter banks differ between versions with the SoulSilver archive. Morning, day, night and water species and weights matched. Checked Lugia's description against bank 804.
+- With Fly, badges and visit flags staged, verified 15, 11 and 25 markers from Goldenrod, Saffron and Indigo Plateau respectively. Flew to each of 25 destinations via simulated map touches. All matched host landing coordinates with zero mod errors.
+- These checks do not cover the European revision, hardware, a full story playthrough, link features or all encounter modifiers.
+
+## Thor Q2 after the Fly changes
+
+- On the Thor, an incremental install reported success but Android then removed Q2 and its app directory. Reinstalled 411f28b via a full streamed install, imported HeartGold US again and selected two screens. Used the bundled Tester save with two badges. Previous Q2 settings and any changes relative to the bundled save are not verified as recovered.
+- Route 34 displayed trees, grass, water and the Day Care on the lower display. Tapped the door and then the lady behind the counter. The player reached her and the top screen showed her dialogue. No flight tested on this two-badge profile.
+
+## Fly destinations after 5.1.0
+
+- Desktop HeartGold US, temporary profiles with Fly, badge and visit flags staged. Compared the Fly view with the host's field spawns and reachability on 0.4.22 and 0.4.35. Route 26 had a Fly marker but no valid landing. Kept its ground target. The Johto crop omitted Indigo Plateau and the plateau's Kanto crop omitted western landings. Fly now includes the reachable area, with distinct image crops and cursor bounds. Intermediate map unlock keeps the full 232-pixel sheet.
+- With all destinations visited, tested the center of every eligible marker from Goldenrod (15), Saffron (11) and Indigo Plateau (25) on each host. Counts exclude Route 26 and the Dome. Used simulated touch to fly Route 34 → Indigo Plateau → Goldenrod → Indigo Plateau → Saffron → Indigo Plateau → New Bark. Also completed the first two legs with the intermediate map unlock on both versions.
+- Flew to each of the 25 distinct eligible destinations in a single session per host, passing through the plateau between regions. Checked the actual map and both coordinates against each host spawn after every landing. All 50 matched with no mod errors.
+- With only Johto visible on both hosts, tried Goldenrod while unvisited, then visited without the Fly badge. Both confirmations left the player on Route 34. Restoring the badge enabled the flight to (352,369).
+
+## National Park route after 5.1.0
+
+- Desktop HeartGold US, temporary Route 34 saves with the Park marked visited, trainer fights suppressed, Repel and a level 60 lead. The Recomp 0.4.35 atlas labels the Pokéathlon Dome landing as National Park. Before the fix a running trip from the Pokégear map repeatedly triggered the construction dialogue inside Gate 102 at (20,7). Gear maps the label to the park when the host has no Dome Fly spawn.
+- Replayed by simulated touch on 0.4.22 and 0.4.35 through Goldenrod, Gate 101, Route 35 and Gate 102. Both runs reported arrival in National Park at (40,86). On 0.4.35 the Explorer captures showed detailed terrain on each transition without dragging. Tapping north to (40,82), south to (40,85) and onto the door returned to Gate 102 at (25,3) on both versions.
+- With the Dome flag set, both hosts advertised a Fly point that their field API rejected. This previously prevented a transfer through Goldenrod. With the fix, both flew to Goldenrod, continued on foot to the park and accepted the same three Explorer taps. No mod errors.
+
+## Silph Connect after 5.1.0
+
+- Desktop HeartGold US with separate, unlinked profiles and native Recomp clients. A minimal TCP test server on loopback welcomed the clients, forwarded their reported presence and supported session resume. No public connection or account. Checked two 0.4.22 hosts, two 0.4.35 hosts and a mixed pair. Each advertised generation 4, HeartGold, in game and busy. Each saw the other player. Normal profile checks kept trade and battle unavailable.
+- The released build showed Go Ready before connecting. Disconnecting or losing the socket left the online mod restriction on the offline screen or the missing player's card. Limit readiness text to an online lobby or an existing peer. After a forced socket close with the peer card open, the reconnecting view contained no stale notice. Resume restored the same player and the restriction. Disconnect and Connect worked again.
+- Returned to Home with the connection active. When the peer disconnected the count fell from one to zero. Reopening the app showed an empty lobby, then one player when the peer returned. On 0.4.35 also checked two refused connection attempts in German. The narrow badge now reads Offline and the full failure message appears below. No transport or host restriction changes.
 
 ## Thor verification before 5.1.0
 

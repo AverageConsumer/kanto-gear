@@ -227,7 +227,7 @@ return function(ART, BOOK_G, CH, CIRC, FLAG_G, H, K, R, RING, RR, TONES, WHITE, 
     CIRC(14, 37, 24, mix(c.surface, accent, self.dark and 0.32 or 0.2))
     trainerFigure(self, nil, 26, 59, 21, "down", accent)
     self:partyInfo(self:fitPartyInfo(state.name or tr("YOUR TRAINER"), 100), 43, 34, c.ink)
-    local st = tr(state.ready and "READY" or data.states[state.state] or "OFFLINE")
+    local st = tr(data.status)
     self:v4Pill(st, 43, 49, accent, { raw = true, maxW = 98 })
     local action
     if state.state ~= "unavailable" and not pending and not state.inUse then
@@ -245,33 +245,34 @@ return function(ART, BOOK_G, CH, CIRC, FLAG_G, H, K, R, RING, RR, TONES, WHITE, 
     self:endPress(kp)
     if action then hit(147, 37, 82, 24, action) end
     -- ready strip
-    local readyAction = online and state.session and not state.inUse and not state.onlineUnavailable and "ready" or nil
-    local readyLabel = state.notice or state.enabled and (state.ready and "GO BUSY" or "FINISH YOUR CURRENT ACTION")
-      or state.session and "GO READY" or "HOST UPDATE NEEDED"
-    local rp = self:beginPress(7, 70, 226, 18, readyAction ~= nil)
-    if readyAction then
-      local tone = state.ready and "negative" or "positive"
-      local off = self:v4Choice(7, 70, 226, 18, tone, true)
-      CIRC(14, 74 + off, 9, WHITE); CIRC(15, 75 + off, 7, state.ready and c.hp or c.silverDark)
-      self:partyInfoCentered(self:fitPartyInfo(tr(readyLabel), 200), 20, 70 + off, 206, 15, WHITE)
-    else
-      local fill = mix(c.surface, hex("e8a030"), self.dark and 0.2 or 0.14)
-      if cg(self) then CH(7, 70, 226, 18, 3, mix(fill, c.outline, 0.35)); CH(8, 71, 224, 16, 2, fill)
-      else RR(7, 70, 226, 18, 4, mix(fill, c.outline, 0.35)); RR(8, 71, 224, 16, 3, fill) end
-      ART({ "..o..", ".....", ".ooo.", "..o..", "..o..", ".ooo." }, 14, 76, { o = hex("b07010") })
-      self:partyInfoCentered(self:fitPartyInfo(tr(readyLabel), 200), 20, 70, 206, 17, c.ink)
+    if data.readyLabel then
+      local readyAction, readyLabel = data.readyAction, data.readyLabel
+      local rp = self:beginPress(7, 70, 226, 18, readyAction ~= nil)
+      if readyAction then
+        local tone = state.ready and "negative" or "positive"
+        local off = self:v4Choice(7, 70, 226, 18, tone, true)
+        CIRC(14, 74 + off, 9, WHITE); CIRC(15, 75 + off, 7, state.ready and c.hp or c.silverDark)
+        self:partyInfoCentered(self:fitPartyInfo(tr(readyLabel), 200), 20, 70 + off, 206, 15, WHITE)
+      else
+        local fill = mix(c.surface, hex("e8a030"), self.dark and 0.2 or 0.14)
+        if cg(self) then CH(7, 70, 226, 18, 3, mix(fill, c.outline, 0.35)); CH(8, 71, 224, 16, 2, fill)
+        else RR(7, 70, 226, 18, 4, mix(fill, c.outline, 0.35)); RR(8, 71, 224, 16, 3, fill) end
+        ART({ "..o..", ".....", ".ooo.", "..o..", "..o..", ".ooo." }, 14, 76, { o = hex("b07010") })
+        self:partyInfoCentered(self:fitPartyInfo(tr(readyLabel), 200), 20, 70, 206, 17, c.ink)
+      end
+      self:endPress(rp)
+      if readyAction then hit(7, 70, 226, 18, "ready") end
     end
-    self:endPress(rp)
-    if readyAction then hit(7, 70, 226, 18, "ready") end
     -- players
     if #state.rows == 0 then
-      self:v4Window(7, 94, 226, 93, { radius = 4 })
+      local top = online and 94 or 70
+      self:v4Window(7, top, 226, 187 - top, { radius = 4 })
       -- sonar rings around you, kept inside the box: they grow from the
       -- trainer and fade before they could reach its edge
       local t = self.motionEnabled == false and 0 or self:clock()
       local k = (t % 1.8) / 1.8
       if self.motionEnabled ~= false then self:wantAmbient(0.1, 1 / 15) end
-      local cx, cy = 120, 124
+      local cx, cy = 120, online and 124 or 112
       for i = 0, 2 do
         local p = (k + i / 3) % 1
         local d = 16 + floor(p * 18) * 2
@@ -280,10 +281,7 @@ return function(ART, BOOK_G, CH, CIRC, FLAG_G, H, K, R, RING, RR, TONES, WHITE, 
       end
       floorShadow(self, cx, cy + 9, 18)
       trainerFigure(self, nil, cx, cy + 10, 21, "down", c.silverDark)
-      local message = state.error and "CONNECTION FAILED" or online and "NO PLAYERS VISIBLE"
-        or pending and "CONNECTING" or state.state == "unavailable" and "HOST UPDATE NEEDED"
-        or "CONNECT TO SEE PLAYERS"
-      self:partyInfo(self:fitPartyInfo(tr(message), 210), 7, 154, c.mutedInk, 226, "center")
+      self:partyInfo(self:fitPartyInfo(tr(data.message), 210), 7, 154, c.mutedInk, 226, "center")
       self:partyInfo(tr("SILPH CONNECT"), 7, 168, c.green, 226, "center")
     end
     local enter = self:v4Enter("pss_lobby", tostring(state.page) .. ":" .. #state.rows, 0.26)

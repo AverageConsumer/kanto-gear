@@ -654,11 +654,33 @@ do
   section=progress.section(rows(),4,{save={}})
   assert(#section.rows==2 and section.done==1 and section.rows[1].receiptOnly and not section.rows[1].species)
   p.map=536
+  ds.game.cart.version="heartgold"
   p.caught["23"]=true
   section=progress.section(rows(),4,{save={}})
   assert(section.optional==3 and section.bonusDone==1 and section.total==0)
+  assert(rows()[2].species=="23")
+  ds.game.cart.version="soulsilver"
+  assert(rows()[2].species=="27")
+  assert(progress.section(rows(),4,{save={}}).bonusDone==0)
+  p.caught["27"]=true
+  assert(progress.section(rows(),4,{save={}}).bonusDone==1)
   ds.four=false
   assert(#rows()==0)
+end
+
+-- The English Johto entries are in adjacent banks. Check the lazy
+-- lookup for each cartridge independently, even with the same species.
+do
+  for version,bank in pairs({heartgold=803,soulsilver=804}) do
+    local ds=adapter(true)
+    ds.game.cart={version=version}
+    ds.text=function(_,source,number)
+      assert(number==249)
+      return tostring(source)
+    end
+    local entry=ds:research(249,{}).dexEntry
+    assert(entry.text==tostring(bank) and entry.kind=="816")
+  end
 end
 
 local trainers = facade:areaRows({ "ROUTE_30" })[1]
@@ -690,7 +712,21 @@ do
   facade.townMap=function()local m=read();m.width=208;return m end
   local limited=facade:regionModel("Route 30",nil,"kanto")
   assert(not limited.bothRegions and limited.region=="JOHTO" and limited.playerX==100)
+  facade.townMap=function()
+    local m=read()
+    m.width=232
+    m.places[4]={mapId="INDIGO_PLATEAU",x=220,y=60,fly=true,visited=true}
+    return m
+  end
+  local partial=facade:regionModel("Route 30")
+  assert(not partial.bothRegions and partial.width==232 and partial.pick(220,60).flyable)
+  local intermediate=facade.townMap
+  facade.townMap=function()local m=intermediate();m.width=360;return m end
+  local expanded=facade:regionModel("Route 30",nil,"fly")
+  assert(expanded.width==232 and expanded.key~=model.key and expanded.pick(220,60,true).flyable)
   facade.townMap=read
+  local full=facade:regionModel("Route 30",nil,"fly")
+  assert(full.width==360 and full.key~=expanded.key and full.pick(300,50,true).flyable)
 
   local p={map=76,mapUnlock=2,flags={["280"]=true},pass=1}
   local ds=setmetatable({game={player=p,adopted=true},four=true,ids={map=tostring},
@@ -708,6 +744,31 @@ do
 end
 assert(model.pick(63, 52).flyable and not model.pick(60, 98).flyable and model.pick(60, 98).flyPoint)
 assert(not model.pick(100, 50).flyPoint and model.pick(150, 120) == nil and model.pick(100, 94).id == "ROUTE_30")
+do
+  local path="src.core.game4.field.Spawns"
+  local old=package.loaded[path]
+  local ds=setmetatable({four=true,ids={mapNumber=function(id) return id=="ROUTE_26" and 30 or 280 end},
+    region=facade.region,world=facade.world,townMap=DS.travelAtlas,
+    mod={world={townMap=function()
+      local map=facade.townMap()
+      table.insert(map.places,{mapId="ROUTE_26",name="Route 26",x=220,y=72,fly=true,visited=true})
+      table.insert(map.places,{mapId="POKEATHLON_DOME",name="Park",x=24,y=24,fly=true,visited=true})
+      return map
+    end}}},{__index=DS})
+  package.loaded[path]={town=function(n) assert(n==280 or n==30) end}
+  local route=ds:regionModel("Route 30",nil,"kanto")
+  assert(route.pick(52,72,false).id=="ROUTE_26" and not route.pick(52,72,true).flyPoint)
+  local park=ds:regionModel("Route 30")
+  assert(#park.flyPoints==2)
+  for _,x in ipairs({24,31}) do
+    local walk=park.pick(x,24,false)
+    assert(walk.id=="NATIONAL_PARK" and walk.name=="Park" and not walk.flyPoint)
+    assert(not park.pick(x,24,true).flyable)
+  end
+  package.loaded[path].town=function() return 1 end
+  assert(ds:regionModel("Route 30").pick(24,24,true).flyable)
+  package.loaded[path]=old
+end
 facade.world.map.id="ROOM"
 model=facade:regionModel("Day Care")
 assert(model.pick(101,51,false).id=="ROOM" and model.pick(101,51,true).id=="ROUTE_30")
@@ -2236,7 +2297,7 @@ do
     townMap=function() return {places={town},x=0,y=0} end,
     flyTo=function(_,id) assert(p.map==38 and id=="75");flights=flights+1;return true end},
     input={press=function(_,_,dir) pressed=dir;return dir end}}
-  local ds={mod=mod,ids={map=tostring},origin={mapId="331",x=0,y=0},
+  local ds={mod=mod,travelAtlas=DS.travelAtlas,ids={map=tostring},origin={mapId="331",x=0,y=0},
     maps={[331]={},[38]={fly=true}},routeMoves=function() return {} end,
     contestActive=function() return false end,advanceTravelText=DS.advanceTravelText}
   local display={ds=ds,caveMask=function() return false end,noticeShadeActive=function() return false end,
