@@ -108,9 +108,11 @@ return function(
       end
       session.spriteCache.__badges = ok and card and card.badges or false
     end
+    local ds = displayRuntime.ds
+    local shine = ds and ds.generation == 5 and ds:badgeShine()
     model.drawBadge = function(index, cx, cy, owned)
-      if displayRuntime.ds and displayRuntime.ds.four then
-        return displayRuntime.ds:drawBadge(render.G, index - 1 + (dsKanto and 8 or 0), cx, cy, owned)
+      if ds then
+        return ds:drawBadge(render.G, index - 1 + (dsKanto and 8 or 0), cx, cy, owned, shine and shine[index])
       end
       if displayRuntime.gen3 then return displayRuntime.gen3:drawBadge(render.G, index, cx, cy, owned) end
       if compat.isGen2() then return compat.drawGen2Badge(badgeIds[index], cx - 6, cy - 6, owned, 0.75) end

@@ -231,6 +231,12 @@ do
   local opts={explorer=true,open=true,menu=1,controls={{choices={1,2,3}}}}
   display.walk.options=opts
   local guard={allow=function() return true end}
+  local model=display.explorer.renderModel
+  model.placeX,model.optionsRight,opts.open=130,215,false
+  T.eq(pointer("down",30,36,guard),nil,"old label position releases the sign")
+  T.check(pointer("down",150,36,guard),"right label owns the press")
+  pointer("cancel",nil,nil,guard)
+  model.placeX,model.optionsRight,opts.open=5,73,true
   local chosen=0
   display.chooseJourney=function(t,column,index)
     T.check(t==opts and column==1 and index==2,"select only the intended mode")
@@ -252,7 +258,7 @@ do
   end
   upvalue(pointer,"screenState",state,true)
 end
--- A new press after a Game4 warp may use the quiet time already spent
+-- A new press after a DS warp may use the quiet time already spent
 -- walking. The same exception must never apply to a modal or an old map.
 do
   local resume=upvalue(touch,"resumeFieldPress")
@@ -286,7 +292,11 @@ do
   session.localMap={mapId="UPSTAIRS"};accepted("stale painted layout",false);session.localMap=model.overview
   session.touchDown={};accepted("held touch",false);session.touchDown=nil
   runtime.animation={};accepted("animation owns input",false);runtime.animation=nil
-  display.ds.four=false;accepted("no exception on other hosts",false)
+  display.ds.four,display.ds.generation=false,5
+  accepted("fresh terrain tap after a Unova door",true)
+  hit="person";accepted("Unova NPC retains the guard",false);hit=nil
+  arrival.at=3;accepted("ignore a rapid Unova burst",false);arrival.at=1
+  display.ds.generation=nil;accepted("no exception on other hosts",false)
   upvalue(resume,"screenState",state,true)
 end
 T.eq(#run.errors,0,"guard produces no runtime errors")

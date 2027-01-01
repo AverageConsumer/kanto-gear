@@ -207,8 +207,21 @@ function Page.hit(model, x, y)
     end
     return
   end
+  if model.reference and model.teamCount>1 then
+    if inside(x,y,7,153,48,28) then return "team_prev" end
+    if inside(x,y,185,153,48,28) then return "team_next" end
+  end
   if model.hasArea and inside(x,y,159,50,67,19) then return "area" end
   if model.dsArea then
+    if model.areaWidth then
+      local scale=model.areaWidth/256
+      local u,v=(x-120)/scale+128,(y-27)/scale
+      if u>=0 and u<256 and v>=0 and v<168 then
+        if model.seasonal and v<16 and u<24 then return "l" end
+        if model.seasonal and v<16 and u>=136 and u<160 then return "r" end
+        return "place",{x=u,y=v}
+      end
+    end
     if model.previous and inside(x,y,7,161,42,22) then return "up" end
     if model.following and inside(x,y,191,161,42,22) then return "down" end
   end

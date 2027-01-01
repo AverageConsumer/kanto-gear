@@ -481,8 +481,350 @@ return function(DS,optional)
 
   -- Game4 puts script questions on two large lower-screen buttons.
   -- Keep the old touch centers and let the host handle the final answer.
+  -- Script lists (Day Care, gifts, etc.) occupy the upper field view.
+  -- Keep the question and money window there, with tappable rows below.
+  local function giftScreen(g,s)
+    return g.background=="mysterygift" and s and s.screen and s.screen==optional("src.core.game5.menu.MysteryGift")
+  end
+
+  local function scriptList(g,s)
+    if g.mode=="services" and s==g.service and giftScreen(g,s) then
+      local rows=s.rows or s.buttons
+      return s.job~=nil or rows and rows[s.index]~=nil
+    end
+    if g.background=="competition" and g.mode=="services" and s and s==g.service and not s.screen then
+      return s.rows and s.rows[s.index]~=nil
+    end
+    return g.mode=="services" and s and s==g.service and s.box and not s.screen
+      and s.index and s.rows and s.rows[s.index] and g.background=="field" and not g.saveWindow
+  end
+
+  -- Unova uses custom font slots for the two gender symbols.
+  local function fieldText(text)
+    return (text:gsub("⑭","♂"):gsub("⑮","♀"))
+  end
+
+  local function promptLines(g,printing)
+    if not g.page then return end
+    -- Game5 counts UTF-8 glyphs across the two lines of each page.
+    local remaining=printing and math.max(0,math.floor((g.printTime or 0)*(g.printRate or 0)))
+    local lines={}
+    for i,line in ipairs(g.page) do
+      if remaining then
+        local last=0
+        for char in line:gmatch("[^\128-\191][\128-\191]*") do
+          if remaining==0 then break end
+          remaining,last=remaining-1,last+#char
+        end
+        line=line:sub(1,last)
+      end
+      lines[i]=fieldText(line)
+    end
+    return lines
+  end
+
+  local function cancelLabel(ds,label)
+    return label:upper()=="CANCEL" or label:upper()==ds.translate("CANCEL"):upper()
+  end
+
+  local function serviceChoices(ds,s)
+    local g,rows=ds.game,s.rows or s.buttons
+    local model={page=s,script=g.script,mode=g.mode,fixedButtons=true,entries={},rows=rows,index=s.index}
+    local entries=model.entries
+    if s.job and giftScreen(g,s) then
+      model.entries[1]={index=-3,label=ds.translate("CANCEL"),x=7,y=88,w=226,h=112}
+      model.header="MYSTERY GIFT"
+      return model
+    end
+    if s.box and s.box.prompt and g:printing() then
+      model.prompt=promptLines(g,true)
+      entries[1]={index=0,label=ds.translate("CONTINUE"),x=7,y=88,w=226,h=112}
+      return model
+    end
+    -- Keep an otherwise solitary Cancel on the preceding page. Select
+    -- its real row, even when the script disables the B shortcut.
+    local fold=s.box and #rows>5 and #rows%5==1 and cancelLabel(ds,rows[#rows])
+    local count=fold and #rows-1 or #rows
+    local first=1+math.floor((math.min(s.index,count)-1)/5)*5
+    model.first=first
+    local last=math.min(first+4,count)
+    local nativeCancel=fold and last==count
+    local cancel=not giftScreen(g,s) and (not s.box or s.box.cancel~=false) and not cancelLabel(ds,rows[last])
+    local footer=first>1 or last<count or cancel or nativeCancel
+    local step=math.floor((footer and 144 or 180)/(last-first+1))
+    for i=first,last do
+      entries[#entries+1]={index=i,label=fieldText(rows[i]),selected=s.index==i,
+        x=7,y=27+(i-first)*step,w=226,h=step-4}
+    end
+    if first>1 then entries[#entries+1]={index=-1,label="<",x=7,y=172,w=54,h=36} end
+    if last<count then entries[#entries+1]={index=-2,label=">",x=179,y=172,w=54,h=36} end
+    if nativeCancel then
+      entries[#entries+1]={index=#rows,label=rows[#rows],selected=s.index==#rows,x=64,y=172,w=112,h=36}
+    elseif cancel then
+      entries[#entries+1]={index=-3,label=ds.translate("CANCEL"),x=64,y=172,w=112,h=36}
+    end
+    return model
+  end
+
+  local function serviceAnswer(g,s,row,model)
+    local rows=s.rows or s.buttons
+    if s.box and s.box.prompt and g:printing() then
+      if row==0 then g:press("a") end
+      return
+    end
+    if row==0 then return end
+    if row==-3 then
+      if not s.box or s.box.cancel~=false then g:press("b") end
+      return
+    end
+    local first=1+math.floor((s.index-1)/5)*5
+    local target=row==-1 and (model and model.first or first)-1 or row==-2 and first+5 or row
+    if not rows or not rows[target] then return end
+    for _=1,math.abs(target-s.index) do
+      if g.service~=s or g.mode~="services" then return end
+      g:press(target<s.index and "up" or "down")
+    end
+    if row>0 and g.service==s and g.mode=="services" and s.index==row then g:press("a") end
+  end
+
+  local function shopMenu(g,s)
+    return g.mode=="services" and s and s==g.service and s.screen and s.stage and s.items
+      and s.screen==optional("src.core.game5.menu.Shop")
+  end
+
+  -- Keep the host shop on the primary display. Its item descriptions,
+  -- prices, stock limits and actual transactions stay under game control.
+  local function shopChoices(ds,s)
+    local g=ds.game
+    if s.stage=="list" then
+      local model=serviceChoices(ds,s)
+      model.header="BUY"
+      for _,entry in ipairs(model.entries) do
+        local id=s.items[entry.index]
+        if id then
+          local price=s.prices[id] or ds.inventory.info(g.cart,id).price
+          entry.label=entry.label.."   "..price
+        end
+      end
+      return model
+    end
+    local model={page=s,script=g.script,mode=g.mode,fixedButtons=true,entries={},header="SHOP"}
+    local function button(index,label,x,y,w)
+      table.insert(model.entries,{index=index,label=label,x=x,y=y,w=w,h=48})
+    end
+    if s.stage=="amount" then
+      local id=s.items[s.index]
+      local price=s.prices[id] or ds.inventory.info(g.cart,id).price
+      model.prompt={fieldText(s.rows[s.index]),s.count.." x "..price.." = "..s.count*price}
+      button("left","-10",7,90,53)
+      button("down","-1",65,90,53)
+      button("up","+1",123,90,53)
+      button("right","+10",181,90,52)
+      button("a",ds.translate("OK"),7,150,110)
+      button("b",ds.translate("CANCEL"),123,150,110)
+    elseif s.asked then
+      model.prompt=s.lines
+      button("a",ds.translate("YES"),7,90,226)
+      button("b",ds.translate("NO"),7,150,226)
+    else
+      model.prompt=s.lines
+      button("a",ds.translate("CONTINUE"),7,115,226)
+    end
+    return model
+  end
+
+  local function sameShop(model,s)
+    return model and model.stage==s.stage and model.asked==s.asked
+      and model.count==s.count and model.lines==s.lines
+  end
+
+  local function shopAnswer(g,s,key)
+    if s.stage=="list" then return serviceAnswer(g,s,key) end
+    if s.asked and key=="a" then g:press("up") end
+    if g.service==s then g:press(key) end
+  end
+
+  local introScenes={mysterygift=true,competition=true,titlesave=true,field=true,intro=true,selector=true,name=true,starter=true}
+  local introChoices={gender={},starter={},letter={}}
+  -- These full-screen scripts wait for A after their native reveal.
+  -- Use the live page as the touch identity and keep timed fades inert.
+  local panels={railMap="Trains",diploma="Diploma",testResult="Institute"}
+  local function picture(g)
+    if g.mode=="portrait" then return g.portrait end
+    if g.mode=="board" then return g.field and g.field.gateCamera end
+    if g.mode=="letter" and g.letter and g.giftTime then return introChoices.letter end
+    local name=panels[g.mode]
+    if not name or not g[g.mode] or g.mode=="railMap" and not g.railMapAt then return end
+    local scene=optional("src.core.game5.script."..name)
+    if scene and scene.ready and scene.ready(g) then return g[g.mode] end
+  end
+  local function introChoice(g)
+    -- Consecutive pictures in one event must not share a pending tap.
+    return picture(g) or introChoices[g.mode]
+  end
+  local starterIds={495,498,501}
+
+  local titleLabels={continue="CONTINUE",new="NEW GAME",gift="MYSTERY GIFT",
+    competition="BATTLE COMPETITION",exit="EXIT GAME"}
+  local startRows={start=true}
+  local function unovaTitle(ds,g)
+    if g.leaving or g.done or g.titleStart or g.mode~=g.background then return end
+    local rows
+    if g.mode=="titlesave" then
+      local title=optional("src.core.game5.menu.Title")
+      if not title or not title.rows then return end
+      rows=title.rows(g)
+      if not rows or not rows[g.cursor] or #rows>6 then return end
+      for _,id in ipairs(rows) do if not titleLabels[id] then return end end
+    elseif g.mode=="opening" or g.mode=="title" then
+      rows=startRows
+    else return end
+    -- Discard a held press if the title or the active save changes,
+    -- even if another button now occupies exactly the same position.
+    local menu=ds.unovaTitleMenu
+    if not menu or menu.mode~=g.mode or menu.since~=g.since or menu.rows~=rows
+        or menu.save~=g.continue or menu.refused~=g.refused then
+      menu={mode=g.mode,since=g.since,rows=rows,save=g.continue,refused=g.refused}
+      ds.unovaTitleMenu=menu
+    end
+    return menu
+  end
+
+  local function titlePrompt(ds,g,menu)
+    local entries={}
+    if menu.rows==startRows then
+      entries[1]={index=1,label=ds.translate("TAP TO START"),x=7,y=34,w=226,h=166}
+    else
+      local step=math.floor(174/#menu.rows)
+      for i,id in ipairs(menu.rows) do
+        entries[i]={index=i,label=ds.translate(titleLabels[id]),selected=g.cursor==i,
+          x=7,y=34+(i-1)*step,w=226,h=step-4}
+      end
+    end
+    return {page=menu,mode=g.mode,header="CHOOSE",fixedButtons=true,entries=entries}
+  end
+
+  -- The Y list is an upper-screen overlay. Use the same select-then-open
+  -- interaction as the host and move its insertion cursor for reordering.
+  local function readyList(g,s)
+    if g.mode=="services" and s and s==g.service and s.screen and s.index
+        and g.player.ready and g.player.ready[s.index]
+        and s.screen==optional("src.core.game5.menu.Ready") then return g.player.ready end
+  end
+
+  local function readyState(s,list)
+    return table.concat(list,",")..":"..s.index..":"..tostring(s.line)
+  end
+
+  local function readyPrompt(ds,s,list)
+    local entries={}
+    local position=s.line and (s.line<s.index and s.line+1 or s.line) or s.index
+    local first=1+math.floor((position-1)/5)*5
+    for i=first,math.min(first+4,#list) do
+      local label=ds.game.text:get(173,list[i]):gsub("{ff00:%d+}","")
+      entries[#entries+1]={index=i,label=label,selected=s.index==i,
+        x=7,y=28+(i-first)*28,w=226,h=26}
+    end
+    if first>1 then entries[#entries+1]={index=-1,label="<",x=7,y=172,w=32,h=36} end
+    if first+4<#list then entries[#entries+1]={index=-2,label=">",x=201,y=172,w=32,h=36} end
+    local move=ds.translate("MOVE|ACTION")
+    if move=="MOVE|ACTION" then move="MOVE" end
+    if not s.line then entries[#entries+1]={index=-4,label=move,x=41,y=172,w=80,h=36} end
+    entries[#entries+1]={index=-3,label=ds.translate("CANCEL"),x=s.line and 41 or 123,y=172,w=s.line and 158 or 76,h=36}
+    return {page=s,script=ds.game.script,mode="services",header=s.line and move or "READY",
+      entries=entries,fixedButtons=true,ready=readyState(s,list),first=first}
+  end
+
+  local function readyAnswer(g,s,row,model)
+    if row==-3 then return g:press("b") end
+    if row==-4 then return g:press("select") end
+    local target=row==-1 and model.first-1 or row==-2 and model.first+5 or row
+    if not g.player.ready[target] then return end
+    if row>0 and not s.line and row==s.index then return g:press("a") end
+    -- Insertion lines count gaps before removing the source.
+    if s.line and target<s.index then target=target-1 end
+    local start=s.line or s.index
+    for _=1,math.abs(target-start) do
+      if g.service~=s or g.mode~="services" then return end
+      g:press(target<start and "up" or "down")
+    end
+    if row>0 and g.service==s and s.line==target then g:press("a") end
+  end
+
   function DS:fieldPrompt(menu)
     local g=self.game
+    if self.generation==5 then
+      if not menu or menu~=self:unovaPanel() then return end
+      local ready=readyList(g,menu)
+      if ready then return readyPrompt(self,menu,ready) end
+      if menu==self.unovaTitleMenu then return titlePrompt(self,g,menu) end
+      if menu==introChoice(g) then
+        local entries={}
+        if picture(g) then
+          entries[1]={index=0,label=self.translate("CONTINUE"),x=7,y=88,w=226,h=112}
+          return {page=menu,script=g.script,mode=g.mode,fixedButtons=true,entries=entries}
+        end
+        local gender=g.mode=="gender"
+        local labels=gender and {self.translate("BOY"),self.translate("GIRL")}
+        local height=gender and 76 or 49
+        for i=1,gender and 2 or 3 do
+          entries[i]={index=i,label=gender and labels[i] or g.battle:name(starterIds[i]),
+            selected=(gender and g.cursor or g.choice)==i,x=7,y=34+(i-1)*(height+7),w=226,h=height}
+        end
+        return {page=menu,script=g.script,mode=g.mode,fixedButtons=true,entries=entries}
+      end
+      if menu==g.evolution then
+        return {page=menu,mode=g.mode,script=g.script,fixedButtons=true,header="EVOLUTION",
+          prompt={fieldText(g.battle:label(menu.view.old))},
+          entries={{index=0,label=self.translate("CANCEL"),x=42,y=124,w=156,h=48}}}
+      end
+      if g.mode=="battle" and menu==g.battle and menu.mode=="ask" and menu.question
+          and menu.picks and menu.picks[1] and menu.picks[2] then
+        local model={page=menu,mode=g.mode,script=g.script,fixedButtons=true,
+          answers=menu.picks,prompt={},entries={}}
+        for line in menu.question:gmatch("[^\n]+") do model.prompt[#model.prompt+1]=fieldText(line) end
+        for i=1,2 do
+          model.entries[i]={index=i,label=self.translate(fieldText(menu.picks[i].label)),
+            selected=menu.cursor==i,x=7,y=88+(i-1)*59,w=226,h=53}
+        end
+        return model
+      end
+      if g.mode=="battle" and menu==g.battle.effect then
+        local b=g.battle
+        local model={page=menu,mode=g.mode,script=g.script,fixedButtons=true}
+        if menu.kind=="stats" then model.stats,model.gain=self:unovaLevel(b,menu) end
+        if not model.stats then
+          model.prompt={}
+          for line in (b.message or ""):gmatch("[^\n]+") do
+            model.prompt[#model.prompt+1]=fieldText(line)
+          end
+        end
+        model.entries={{index=0,label=self.translate("CONTINUE"),x=42,y=170,w=156,h=34}}
+        return model
+      end
+      if shopMenu(g,menu) then
+        local model=shopChoices(self,menu)
+        model.stage,model.asked,model.count,model.lines=menu.stage,menu.asked,menu.count,menu.lines
+        model.index,model.rows=menu.index,menu.rows
+        return model
+      end
+      if scriptList(g,menu) then return serviceChoices(self,menu) end
+      if menu~=g.page then return end
+      local printing=g:printing()
+      local ask=g.mode=="confirm" and not printing
+      local lines=promptLines(g,printing)
+      if ask and g.background=="starter" and starterIds[g.choice] then
+        lines={g.battle:name(starterIds[g.choice]),lines[1]}
+      end
+      local model={page=menu,script=g.script,mode=g.mode,fixedButtons=true,prompt=lines,entries={}}
+      if ask then
+        model.entries[1]={index=1,label=self.translate("YES"),selected=g.cursor==1,x=7,y=88,w=226,h=53}
+        model.entries[2]={index=2,label=self.translate("NO"),selected=g.cursor==2,x=7,y=147,w=226,h=53}
+      else
+        model.entries[1]={index=0,label=self.translate("CONTINUE"),x=7,y=88,w=226,h=112}
+      end
+      return model
+    end
     if not menu or menu~=g.prompt or not g.dialog or not g.pages or promptText(g,menu)
         or not (g.events and g.events.thread) or not (g.dualScreen or splitMenu(self)) then return end
     return {page=g.after,dialog=g.dialog,fixedButtons=true,entries={
@@ -534,7 +876,380 @@ return function(DS,optional)
     return {entries=entries,list=menu,done=menu.done,fixedButtons=true,plain=plain}
   end
 
+  -- Only replace the screen on this particular service. The host still
+  -- owns the coroutine, selection, confirmations and inventory changes.
+  local function unovaService(s)
+    local native=s.screen
+    if not native or native.gearLower then return end
+    local member=optional("src.core.game5.menu.Member")
+    local summary=(s.learn~=nil or s.mon and s.list) and native==optional("src.core.game5.menu.Summary")
+    local boxes=s.mode and optional("src.core.game5.menu.Boxes")
+    local storage=boxes and native==boxes.screen
+    local help=s.topics and native==optional("src.core.game5.menu.Help")
+    local mailbox=s.index and native==optional("src.core.game5.menu.Mail")
+    local fame=s.entries and native==optional("src.core.game5.menu.Fame")
+    local badges=s.shine and native==optional("src.core.game5.menu.BadgeCase")
+    local card=s.ink and native==optional("src.core.game5.menu.TrainerCard")
+    local dex=s.at and native==optional("src.core.game5.Dex")
+    local detail=s.list and native==optional("src.core.game5.menu.DexDetail")
+    local reminder=s.ids and s.mon and native==optional("src.core.game5.menu.Reminder")
+    local entry=s.order and s.count and native==optional("src.core.game5.menu.Entry")
+    local region=s.places and native==optional("src.core.game5.menu.TownMap")
+    local pad=s.digits and native==optional("src.core.game5.global.Pad")
+    local dressing=s.outfit and native==optional("src.core.game5.activities.Dressing")
+    local photo=s.cast and native==optional("src.core.game5.activities.MusicalPhoto")
+    local lab=s.play and s.art and optional("src.core.game5.offline.TransferLab")
+    local transfer=lab and native==lab.Play
+    local split=dressing or transfer or entry or region or reminder or storage or summary or help or mailbox or fame or native==member or badges or card or dex or detail
+    if not split and not pad and not photo and native~=optional("src.core.game5.menu.Trash")
+        and native~=optional("src.core.game5.menu.Letter") then return end
+    local panel=setmetatable({gearLower=native.draw,
+      gearBoxes=storage,gearSummary=summary,gearReminder=reminder,gearRegion=region,gearPad=pad,gearTransfer=transfer,gearDressing=dressing,gearPhoto=photo,
+      gearParty=native==member or entry,gearHelp=help,gearMailbox=mailbox,gearCard=card,gearBadges=badges,gearDex=dex,gearDetail=detail,
+      gearUpper=(split or s.behind) and native.upper or nil},{__index=native})
+    if transfer then
+      -- Gear always displays the full lower deck. The compact layout
+      -- uses a different bow position and drag scale.
+      function panel.gearLower(game)
+        s.art:render(s.play,2)
+        if not s.play.finished then game.options.buttons:draw("Quit",0,0,64,false,true) end
+      end
+      function panel.tap(game,x,y)
+        if x<64 and y<24 and not s.play.finished then return native.press(game,"b") end
+      end
+    end
+    if badges then
+      function panel.gearLower(game)
+        native.draw(game.dualScreen and game or setmetatable({dualScreen=true},{__index=game}))
+      end
+    end
+    if mailbox then
+      -- Reading a letter normally replaces the single-screen mailbox.
+      -- Keep the paper above and the native back button below.
+      function panel.gearLower(game)
+        if s.step=="read" and not game.dualScreen then
+          game=setmetatable({dualScreen=true},{__index=game})
+        end
+        native.draw(game)
+      end
+    end
+    -- Inventory.hold would discard the written letter on replacement.
+    -- Reject that recipient before the native picker resumes.
+    if native==member and s.prompt==12 then
+      local mail=optional("src.core.game5.Mail")
+      local function unavailable(game,slot)
+        local m=game.player.party[slot]
+        return not s.line and m and (m.egg or m.mail or mail and mail.is(m.item))
+      end
+      function panel.press(game,key)
+        if key=="a" and unavailable(game,s.index) then return game.audio:effect(0x551) end
+        return native.press(game,key)
+      end
+      function panel.tap(game,x,y)
+        if y<168 and unavailable(game,game.battle:partyTap(x,y)) then return game.audio:effect(0x551) end
+        return native.tap(game,x,y)
+      end
+    end
+    s.screen=panel
+  end
+
+  local function optionsPage(g)
+    local menu=g.mode=="options" and g.menu and g.menu.recomp
+    if menu and menu==g.optionsPage and menu.top and menu.draw and menu.pointer and not menu.leaving then
+      return menu:top()
+    end
+  end
+
+  local function fieldBag(g)
+    return g.mode=="bag" and g.items and (g.bagPick==true or g.bagPick=="sell"
+      or not g.bagPick and g.bagPocket~=nil and g.background=="field")
+  end
+
+  -- The native dual-screen bag exposes six rows but tapping a row
+  -- selects it immediately. Move the window and cursor together on drag.
+  local function bagDrag(ds,g,h,x,y)
+    if not fieldBag(g) or h.owner~=g.items or h.script~=g.script or h.detail or g.bagDetail
+        or not g.items[g.cursor] or h.pick~=g.bagPick
+        or g.bagCarry or g.bagSorted or h.bagCursor~=g.cursor or h.dual~=g.dualScreen
+        or not x or not y or math.abs(x-h.x)>36 or h.y<29 or h.y>=165
+        or g.dualScreen and h.x<109 then return false end
+    local delta=h.y-y
+    if not h.scrolled and math.abs(delta)<=8 then return false end
+    h.scrolled=true
+    local rows=math.floor(math.abs(delta)/22.5+.5)*(delta<0 and -1 or 1)
+    if not h.first then
+      h.startCursor=g.cursor
+      h.first,h.last=1,#g.items
+      if g.dualScreen then
+        local info=ds.inventory and ds.inventory.info
+        if not info then h.cancelled=true;return true end
+        local function pocket(i)
+          local item=g.items[i]
+          local record=item and info(g.cart,item)
+          return record and record.pocket
+        end
+        h.pocket=pocket(g.cursor)
+        if not h.pocket then h.cancelled=true;return true end
+        h.first,h.last=g.cursor,g.cursor
+        while pocket(h.first-1)==h.pocket do h.first=h.first-1 end
+        while pocket(h.last+1)==h.pocket do h.last=h.last+1 end
+        h.top=(g.bagTops or {})[h.pocket] or 0
+      end
+    end
+    if h.pocket then
+      local top=math.max(0,math.min(h.last-h.first-5,h.top+rows))
+      g.bagTops=g.bagTops or {}
+      g.bagTops[h.pocket]=top
+      rows=top-h.top
+    end
+    g.cursor=math.max(h.first,math.min(h.last,h.startCursor+rows))
+    h.bagCursor=g.cursor
+    return true
+  end
+
+  -- Keep the native 3D stage before the single-screen renderer overlays
+  -- hand buttons. Only this performance owns the wrapper. An unplugged
+  -- companion or dual-LCD host continues to use the original draw path.
+  local function musicalPanel(ds,g)
+    local stage=g.mode=="musical" and g.musical
+    local scene=stage and not stage.error and stage.scene
+    local view=scene and optional("src.core.game5.activities.MusicalView")
+    if not view or not view.draw or not view.shade or not view.hit or not scene.draw then return end
+    if not scene.gearStage then
+      local draw=scene.draw
+      scene.gearStage=true
+      function scene:draw(game,current)
+        if game~=g or game.dualScreen or not ds.fieldAvailable or current~=stage or game.musical~=stage then
+          self.gearFrame=nil
+          return draw(self,game,current)
+        end
+        local G=love.graphics
+        local canvas=ds:ensureLowerCanvas()
+        G.push("all")
+        G.setCanvas({canvas,depth=true})
+        G.clear(0,0,0,1,0,1)
+        local ok,err=pcall(draw,self,game,current)
+        G.pop()
+        if not ok then error(err,0) end
+        -- Keep the host canvas usable if the HUD is suppressed this frame.
+        G.draw(canvas,0,0,0,.5,.5)
+        self.gearFrame=canvas
+      end
+    end
+    return stage,view
+  end
+
+  local function globalPanel(g)
+    local app=g.mode=="global" and g.global
+    if not app or app.detail or app.closed or app.game~=g then return end
+    local native=optional("src.core.game5.gts.App")
+    if native and app.paint and app.paint==native.paint and app.pointer and app.pointer==native.pointer then
+      return app
+    end
+  end
+
+  -- Lists, photos and field party pickers have no upper artwork.
+  -- Reuse the field render until the picker closes or its owner changes.
+  local function backdropOwner(g)
+    if g.mode=="party" and g.usingPotion then return g.script end
+    if g.mode=="services" then return g.service end
+  end
+
+  local function fieldBackdrop(g)
+    return g.background=="field" and not g.cover and not g.stage and not g.global
+      and g.player and g.field and g.field.scene and g.field.scene.draw and g.field.scene.map==g.player.map
+  end
+
+  local function serviceBackdrop(ds,g)
+    local owner=backdropOwner(g)
+    local G=love.graphics
+    local canvas=ds:ensureLowerCanvas()
+    if ds.listOwner~=owner or ds.listSurface~=canvas then
+      G.push("all")
+      G.origin()
+      G.setScissor()
+      G.setCanvas({canvas,depth=true})
+      G.clear(0,0,0,1,0,1)
+      G.scale(2,2)
+      g.field.scene:draw(g.player,g.time,0,0)
+      G.pop()
+      ds.listOwner,ds.listSurface=owner,canvas
+    end
+    G.draw(canvas,0,0,0,.5,.5)
+  end
+
+  -- The game has already drawn the single-screen picker into g.canvas.
+  -- Keep that texture for the companion and paint the matching information
+  -- page over just the primary viewport, without changing screen settings.
+  function DS:unovaItemTop()
+    local g=self.game
+    if self.generation~=5 or g.dualScreen or not self.fieldAvailable or not g.script
+        or g.motion then return end
+    if g.menu and g.menu.recomp then
+      local skin=optionsPage(g) and optional("src.core.game5.Recomp")
+      if skin and skin.drawTop then return function(game) skin.drawTop(game.optionsPage) end end
+      return
+    end
+    if g.mode=="name" and g.naming then
+      local view=optional("src.core.game5.View")
+      if view and view.system and g.naming.drawBackdrop then
+        return function(game)
+          local n=game.naming
+          n:drawBackdrop()
+          view.system(game,game.font:wrap(n.error or n.prompt,228))
+        end
+      end
+    elseif g.mode=="words" and g.words and g.words.draw then
+      return function(game) game.words:draw(1) end
+    elseif g.mode=="musical" then
+      local stage,view=musicalPanel(self,g)
+      if stage and stage.scene.gearFrame then
+        return function()
+          local G=love.graphics
+          G.draw(stage.scene.gearFrame,0,0,0,.5,.5)
+          local shade=view.shade(stage)
+          if shade>0 then G.setColor(0,0,0,shade);G.rectangle("fill",0,0,256,192) end
+        end
+      end
+    elseif globalPanel(g) then return function(game) game.global:paint(1) end
+    elseif fieldBag(g) then
+      local bag=optional("src.core.game5.Bag")
+      return bag and bag.draw
+    elseif g.mode=="party" and g.usingPotion then
+      if fieldBackdrop(g) then return function(game) serviceBackdrop(self,game) end end
+      return function() g.battle:drawPartyTop() end
+    elseif g.mode=="services" and g.service then
+      local screen=g.service.screen
+      if not g.service.box and fieldBackdrop(g) and
+          (screen and (screen.gearPhoto or screen.gearParty) or not screen and g.service.rows) then
+        return function(game) serviceBackdrop(self,game) end
+      end
+      if screen and not screen.gearPhoto then return screen.gearLower and screen.gearUpper end
+    end
+  end
+
+  -- The host accepts B during the spinning pieces, after the opening
+  -- music cue. Item and trade evolutions ignore B throughout the scene.
+  local function canStopEvolution(ds,scene)
+    local v=scene and scene.view
+    if not v or v.cancelled or v.state~=4 or not v.old or not v.new
+        or (v.part~=2 and v.part~=3) then return false end
+    local name=ds.records.name
+    local source=ds.data.pokemon[name(ds.game,"species",v.old.id)]
+    local target=name(ds.game,"species",v.new.id)
+    for _,row in ipairs(source and source.evolutions or {}) do
+      if row.species==target and row.method then
+        return not row.method:match("^TRADE") and not row.method:match("^ITEM")
+      end
+    end
+    return false
+  end
+
+  -- In single-screen mode View draws the field and the upper menu
+  -- backdrop first. Keep both and send just the button layer to Gear.
+  local function pauseMenu(ds,g)
+    local menu=g.menu
+    if not (menu and menu.layout and menu.draw and menu.tap and menu.scroll)
+        or g.background~="field" or g.cover or g.script or menu.recomp then return end
+    if not menu.gearDraw then
+      local draw=menu.draw
+      menu.gearDraw=draw
+      menu.draw=function(owner,...)
+        if ds.fieldAvailable and not g.dualScreen and owner==g.menu and not owner.recomp
+            and g.background=="field" and not g.cover and not g.script
+            and (g.mode=="menu" or g.mode=="field" and owner.closeAt) then return end
+        return draw(owner,...)
+      end
+    end
+    return menu
+  end
+
+  function DS:hasCGear()
+    if self.generation~=5 then return false end
+    local p=self.game.player
+    local gear=p and p.cgear and optional("src.core.game5.menu.Gear")
+    return gear and gear.tap and self.game.menu and self.game.menu.idle and true or false
+  end
+
+  local function gearField(ds,g)
+    return ds.fieldAvailable and g.mode=="field" and not g.script and not g.motion
+      and not g.cover and not g.saving and not g.route and ds:hasCGear()
+      and not g.menu.recomp and not g.menu.closeAt
+  end
+
+  function DS:openCGear()
+    local g=self.game
+    if not gearField(self,g) then return false end
+    self.cgearPanel={owner=g.player}
+    return true
+  end
+
+  function DS:unovaPanel()
+    local g=self.game
+    if self.cgearPanel then
+      if self.cgearPanel.owner==g.player and gearField(self,g) then return self.cgearPanel end
+      self.cgearPanel=nil
+    end
+    if self.listOwner and self.listOwner~=backdropOwner(g) then self.listOwner,self.listSurface=nil,nil end
+    if g.mode~="battle" then
+      -- Game5 0.4.35 draws Trash before Back initializes the button
+      -- renderer when the first item has no Use action (e.g. a Poké Ball).
+      if self.generation==5 and not g.dualScreen and not g.buttons and g.cart and g.font then
+        local buttons=optional("src.core.game5.menu.Buttons")
+        if buttons and buttons.new then g.buttons=buttons.new(g.cart,g.font) end
+      end
+      if self.generation~=5 or not self.fieldAvailable or g.motion then return end
+      if g.menu and g.menu.recomp then return optionsPage(g) end
+      if not g.script and (g.mode=="opening" or g.mode=="title" or g.mode=="titlesave") then return unovaTitle(self,g) end
+      self.unovaTitleMenu=nil
+      if g.mode=="menu" then return pauseMenu(self,g) end
+      if not g.script then return end
+      if g.mode=="global" then return globalPanel(g) end
+      if g.mode=="musical" then return (musicalPanel(self,g)) end
+      local page=picture(g)
+      if type(page)=="table" then return page end
+      if g.mode=="confirm" and g.background=="starter" and g.zoomAt and g.time-g.zoomAt<18/60 then return end
+      if introChoices[g.mode] and g.background==g.mode then return introChoices[g.mode] end
+      if g.mode=="name" and g.naming and g.naming.rows then return g.naming end
+      if g.mode=="evolution" and canStopEvolution(self,g.evolution) then return g.evolution end
+      if g.fishing and (g.mode=="fishing" or g.mode=="dialogue") then return g.fishing end
+      if (g.mode=="confirm" or g.mode=="dialogue") and introScenes[g.background]
+          and (not g.saveWindow or g.saveWindow==true and g.background=="field")
+          and (not g.service or giftScreen(g,g.service)) and not g.global and g.printing
+          and type(g.page)=="table" and type(g.page[1])=="string" then return g.page end
+      if readyList(g,g.service) or shopMenu(g,g.service) or scriptList(g,g.service) then return g.service end
+      if g.mode=="services" and g.service and g.service.screen then
+        unovaService(g.service)
+        if g.service.screen.gearLower then return g.service end
+      elseif g.mode=="services" and g.service and g.service.rows and not g.service.box then
+        return g.service
+      elseif fieldBag(g) then return g.items
+      elseif g.mode=="party" and g.usingPotion then return g.player.party
+      elseif g.mode=="words" and g.words then return g.words end
+      return
+    end
+    if not self.splitAvailable or self.panel then return end
+    if self.generation==5 and self:replaying() then
+      local video=g.battle
+      if video.gearSplit and video.tap and not video.result then return video end
+      return
+    end
+    local b=self:battleNative()
+    if not b or not b.gearSplit or b.tape and b.tape.playing then return end
+    -- These messages wait indefinitely for A. Timed battle animations,
+    -- tutorials and link battles continue on their own.
+    if b.mode=="message" and b.duration==0 and b.effect and not b.duel and b.kind~="tutorial"
+        and (b.effect.kind=="stats" or b.effect.kind=="learn" or b.effect.kind=="caught") then
+      return b.effect
+    end
+    -- Offered switches already have a Gear party picker. Other battle
+    -- questions use the Gear prompt with the live choice labels.
+    if b.mode=="ask" and not b.offered and b.picks then return b end
+    if b.mode=="bag" or b.mode=="party" or b.mode=="learn" or b.mode=="restore" then return b end
+  end
+
   function DS:fieldMenu(drawing)
+    if not self.four then return self:unovaPanel() end
     local g=self.game
     if self.transportPanel and self.transportPanel.owner~=g.pc then self.transportPanel=nil end
     if not self.four or not g.canvas or g.saving then return end
@@ -743,6 +1458,45 @@ return function(DS,optional)
 
   function DS:drawFieldMenu(G,w,h)
     local g=self.game
+    if not self.four then
+      local scale=math.min(w/256,h/192)
+      G.push("all")
+      G.clear(.05,.08,.11,1)
+      G.translate((w-256*scale)/2,(h-192*scale)/2)
+      G.scale(scale,scale)
+      G.setColor(1,1,1,1)
+      if self.cgearPanel then
+        g.menu:idle(g.player,g.time)
+        G.setColor(.10,.24,.31,1)
+        G.rectangle("fill",0,192,256,19)
+        G.setColor(1,1,1,1)
+        g.font:draw(self.translate("BACK"),128,193,{align="center",color={1,1,1},shadow=false})
+      elseif g.mode=="options" then g.optionsPage:draw()
+      elseif g.mode=="menu" then g.menu:gearDraw(g.player,g.time)
+      elseif g.mode=="services" then
+        if g.service.screen and g.service.screen.gearDressing then
+          G.intersectScissor((w-256*scale)/2,(h-192*scale)/2,256*scale,192*scale)
+        end
+        if g.service.screen then g.service.screen.gearLower(g)
+        else require("src.core.game5.menu.Services").draw(g) end
+      elseif g.mode=="name" then g.naming:draw(g.time,true)
+      elseif g.mode=="musical" then
+        local view=require("src.core.game5.activities.MusicalView")
+        view.draw(g,2)
+        if view.shade(g.musical)==0 then
+          g.options.buttons:draw(g.text:get(25,3),88,168,80,false,true)
+        end
+      elseif g.mode=="global" then g.global:paint(2)
+      elseif g.mode=="words" then g.words:draw(2)
+      elseif g.mode=="party" then
+        g.battle:drawParty(g.player,g.cursor,g.time,g.partyPrompt or g.text:get(157,13))
+      elseif g.mode=="bag" then
+        if g.dualScreen then require("src.core.game5.Bag").draw(g,2)
+        else G.draw(g.canvas,0,0,0,256/g.canvas:getWidth(),192/g.canvas:getHeight()) end
+      else g.battle:draw(g.time,2) end
+      G.pop()
+      return
+    end
     local source=g.battle and (g.dualScreen and g.bottom or self.panelCanvas) or g.dualScreen and g.bottom or g.canvas
     if g.title and g.pc then source=g.canvas
     elseif splitMenu(self) and self.drawnMenu==fieldTarget(g) then source=self.panelCanvas end
@@ -2100,8 +2854,471 @@ return function(DS,optional)
     return true
   end
 
+  -- Game5 dual-screen answers occupy native rows 32..79 and 80..127.
+  -- Both ends of a gesture must stay on the same answer.
+  local function answerAt(x,y,model)
+    if model then return choiceHit(model,x,y) end
+    if x>=7.5 and x<232.5 and y>=48 and y<138 then return y<93 and 1 or 2 end
+  end
+
+  -- The mailbox types 30 glyphs per second. A press on unfinished
+  -- text may finish printing, but must never choose a new answer.
+  local function mailPrinting(g,s)
+    if not (s and s.screen and s.screen.gearMailbox and s.text) then return false end
+    local _,length=s.text:gsub("[^\128-\191]","")
+    return math.floor((g.time-s.since)*30+1e-6)<length
+  end
+
+  local function helpScroll(ds,menu,action,x,y)
+    local g,held=ds.game,ds.menuDown
+    local s=g.service
+    if held and held.helpScroll then
+      local active=g.mode=="services" and s==held.owner and g.script==held.script
+      if active and menu==s and s.rows==held.rows and y and (action=="move" or action=="up") then
+        s.screen.drag(g,244,(y-18)*192/180)
+        if action=="move" then return true end
+      end
+      if active then s.screen.lift(g) end
+      ds.menuDown=nil
+      return true
+    end
+    if action~="down" or not menu or menu~=s or not s.screen or not s.screen.gearHelp
+        or s.kind=="front" or s.kind=="topic" or s.flash or #s.rows<=6 or not x or not y then return end
+    local px,py=x*256/240,(y-18)*192/180
+    if px<240 or px>=248 or py<17 or py>150 then return end
+    ds.menuDown={helpScroll=true,owner=s,script=g.script,rows=s.rows}
+    s.screen.tap(g,px,py)
+    return true
+  end
+
+  -- Quick Move starts a native drag on press. The game commits the
+  -- transfer on lift, or puts the Pokémon back for an off-grid lift.
+  local function boxDrag(ds,menu,action,x,y)
+    local g,held=ds.game,ds.menuDown
+    local s=g.service
+    local valid=x and y and x>=0 and x<240 and y>=18 and y<198
+    local px,py=valid and x*256/240 or -1,valid and (y-18)*192/180 or -1
+    if held and held.boxDrag then
+      local active=g.mode=="services" and s==held.owner and g.script==held.script
+      if action=="move" and active and menu==s then
+        s.screen.drag(g,px,py)
+      else
+        ds.menuDown=nil
+        if active and s.dragging then
+          local drop=action=="up" and menu==s and s.current==held.box
+          s.screen.drag(g,drop and px or -1,drop and py or -1)
+          s.screen.lift(g)
+        end
+      end
+      return true
+    end
+    if not valid or (action~="down" and action~="tap") or not menu or menu~=s or not s.screen or not s.screen.gearBoxes
+        or not s.quick or s.held or s.busy or s.places_ or s.reading then return end
+    local cursor=optional("src.core.game5.menu.BoxCursor")
+    local slot=cursor and cursor.at(s.places(),px,py)
+    if not slot or not s.where(slot) or not s.at(slot) then return end
+    ds.menuDown={boxDrag=true,owner=s,box=s.current,script=g.script}
+    s.screen.tap(g,px,py)
+    if action=="tap" then
+      ds.menuDown=nil
+      if g.service==s and s.dragging then s.screen.lift(g) end
+    end
+    return true
+  end
+
+  -- Read the actual key rectangles so alternate layouts and character
+  -- pages use the same targets as the host. The monitor restores the base.
+  local function nameKey(n,x,y)
+    if not x or not y or n.change then return end
+    x,y=x*256/240,(y-18)*192/180
+    if x>=0 and x<56 and y>=4 and y<36 then return n end
+    for _,row in ipairs(n.rows) do
+      for _,k in ipairs(row) do
+        if x>=k.x and x<k.x+k.w and y>=k.y and y<k.y+24 then return k end
+      end
+    end
+  end
+
+  local function nameTouch(ds,menu,action,x,y)
+    local g,held=ds.game,ds.menuDown
+    local n=g.mode=="name" and menu and menu==g.naming and menu
+    if n and (action=="down" or action=="tap") then
+      held={naming=n,script=g.script,key=nameKey(n,x,y),rows=n.rows,text=table.concat(n.chars)}
+      ds.menuDown=held
+    elseif not held or not held.naming then return end
+    if n~=held.naming or g.script~=held.script or not held.key or n.rows~=held.rows
+        or nameKey(n,x,y)~=held.key or table.concat(n.chars)~=held.text then
+      held.cancelled=true
+    end
+    if action~="down" and action~="move" then
+      ds.menuDown=nil
+      if not held.cancelled and (action=="up" or action=="tap") then
+        g:acceptName(n:tap(x*256/240,(y-18)*192/180))
+      end
+    end
+    return true
+  end
+
+  -- Tapping the current destination can confirm Fly. Wait for release
+  -- before dispatching a tap, so a pan never chooses a destination.
+  local function regionTouch(ds,menu,action,x,y)
+    local g,held=ds.game,ds.menuDown
+    local s=g.service
+    local screen=s and s.screen
+    local px,py=x and x*256/240,y and (y-18)*192/180
+    if action=="down" or action=="tap" then
+      if not screen or not screen.gearRegion or menu~=s then return end
+      held={region=screen,owner=s,script=g.script,zoom=s.zoom,mode=s.mode,
+        place=s.place,reading=s.reading,x=px,y=py,cancelled=s.change}
+      ds.menuDown=held
+    end
+    if not held or not held.region then return end
+    if action~="down" and action~="move" then ds.menuDown=nil end
+    if held.cancelled or not px or not py or px<0 or px>=256 or py<0 or py>=192
+        or menu~=s or s~=held.owner or screen~=held.region or g.script~=held.script
+        or s.zoom~=held.zoom or s.mode~=held.mode or s.change or s.reading~=held.reading
+        or not held.drag and s.place~=held.place then
+      held.cancelled=true
+    elseif action=="move" or action=="up" or action=="tap" then
+      if held.drag or math.abs(px-held.x)>5 or math.abs(py-held.y)>5 then
+        if s.zoom~=2 or held.y>=168 or py>=168 or s.reading or not screen.drag then
+          held.cancelled=true
+        else
+          if not held.drag then s.touch,s.dragX,s.dragY=true,held.x,held.y end
+          held.drag=true
+          screen.drag(g,px,py)
+        end
+      elseif action~="move" then
+        screen.tap(g,held.x,held.y)
+        if g.service==s and screen.gearUpper then s.reading=nil end
+      end
+    end
+    return true
+  end
+
+  -- Forward only gestures with a native drag target on press. Buttons
+  -- remain release-driven, including the controls below the signature.
+  local function serviceStroke(ds,menu,action,x,y)
+    local g,held=ds.game,ds.menuDown
+    local s=g.service
+    local screen=s and s.screen
+    local px,py=x and x*256/240,y and (y-18)*192/180
+    -- Dress Up uses the entire touchscreen, including OK at the bottom.
+    local dressing=screen and screen.gearDressing
+    local inside=px and py and px>=0 and px<256 and py>=0 and py<(dressing and 192 or 168)
+    if dressing and menu==s and action=="tap" then
+      if inside then screen.tap(g,px,py);screen.lift(g) end
+      return true
+    end
+    if held and held.sling then
+      ds.menuDown=nil
+      if held.owner~=s or held.sling~=s.play then return true end
+      if menu~=s or held.script~=g.script or not px or not py or px<0 or px>=256 or py<0 or py>=192
+          or action~="move" and action~="up" then
+        s.play.grip,s.pointer=nil,nil
+      else
+        screen.drag(g,px,py)
+        if action=="move" then ds.menuDown=held else screen.lift(g) end
+      end
+      return true
+    end
+    if held and held.stroke then
+      ds.menuDown=nil
+      if s==held.owner and g.mode=="services" and screen==held.stroke and g.script==held.script then
+        local valid=menu==s and inside and s.page==held.page and (g.dex and g.dex.page)==held.search
+        if valid and (action=="move" or action=="up") then
+          screen.drag(g,px,py)
+          if action=="move" then ds.menuDown=held return true end
+        end
+        screen.lift(g)
+      end
+      return true
+    end
+    if action~="down" or not inside or not screen or menu~=s or not screen.drag or not screen.lift then return end
+    if screen.gearTransfer and not s.pointer and s.play:pull(px,py,false) then
+      s.pointer=true
+      ds.menuDown={sling=s.play,owner=s,script=g.script}
+      return true
+    end
+    if dressing or screen.gearBadges or screen.gearCard and s.page=="back" or screen.gearDetail and s.page==4
+          and s.comparing and px>=144 and px<232 and py>=40 and py<64
+        or screen.gearDex and px>=248 and (not g.dex or not g.dex.page or g.dex.page=="list") then
+      ds.menuDown={stroke=screen,owner=s,script=g.script,page=s.page,search=g.dex and g.dex.page}
+      screen.tap(g,px,py)
+      return true
+    end
+  end
+
+  local function pauseTouch(ds,menu,action,x,y)
+    local g,held=ds.game,ds.menuDown
+    local current=menu and g.mode=="menu" and menu==g.menu and menu
+    if current and (action=="down" or action=="tap") then
+      held={pause=current,layout=current.layout,opened=current.openAt,choice=current.choice,
+        player=g.player,ready=g.player.ready,x=x,y=y}
+      ds.menuDown=held
+    elseif not held or not held.pause then return end
+    if current~=held.pause or held.layout~=current.layout or held.opened~=current.openAt
+        or held.choice~=current.choice or held.player~=g.player or held.ready~=g.player.ready
+        or current:scroll(g.time)~=0 or not x or not y or x<0 or x>=240 or y<18 or y>=198
+        or math.abs(x-held.x)>8 or math.abs(y-held.y)>8 then held.cancelled=true end
+    if action~="down" and action~="move" then
+      ds.menuDown=nil
+      if not held.cancelled and (action=="up" or action=="tap") then
+        g:menuAction(current:tap(held.x*256/240,(held.y-18)*192/180))
+      end
+    end
+    return true
+  end
+
+  -- The Pal Pad and terminal use their own pointer instead of View.tap.
+  -- A held finger must not confirm a new page or a newly opened question.
+  local function globalTouch(ds,menu,action,x,y)
+    local app=menu and menu==ds.game.global and menu
+    local held=ds.menuDown
+    if action=="down" or action=="tap" then
+      if not app then return end
+      held={app=app,scene=app.scene,words=app.words,question=app.question,choice=app.menu,
+        selector=app.selector,waiting=app.words and app.words.waits,x=x,y=y}
+      ds.menuDown=held
+    end
+    if not held or not held.app then return not not app end
+    if held.cancelled or app~=held.app or not x or not y or x<0 or x>=240 or y<18 or y>=198
+        or app.dark~=0 or app.scene~=held.scene or app.words~=held.words or app.question~=held.question
+        or app.menu~=held.choice or app.selector~=held.selector or (app.words and app.words.waits)~=held.waiting
+        or math.abs(x-held.x)>8 or math.abs(y-held.y)>8 then held.cancelled=true end
+    if action~="down" and action~="move" then
+      ds.menuDown=nil
+      if not held.cancelled and (action=="tap" or action=="up") then
+        -- A single-screen tap on view 1 would only switch LCDs.
+        if not ds.game.dualScreen then app.view=2 end
+        app:pointer(held.x*256/240,(held.y-18)*192/180,false)
+      end
+    end
+    return true
+  end
+
   function DS:menuTouch(action,x,y)
     local g,menu=self.game,self:fieldMenu()
+    if not self.four then
+      if menu and menu==self.cgearPanel or self.menuDown and self.menuDown.cgear then
+        local held=self.menuDown
+        local px,py=x and x*256/240,y and (y-18)*192/180
+        local target
+        if menu and menu==self.cgearPanel and px and py and px>=0 and px<256 then
+          if py>=192 and py<212 then target="back"
+          elseif px>=96 and px<160 and py>=14 and py<30 then target="logo"
+          elseif px>=214 and px<230 and py>=162 and py<178 then target="power" end
+        end
+        if action=="down" or action=="tap" then held={cgear=menu,target=target} end
+        self.menuDown=nil
+        if held and held.cgear then
+          if held.cgear~=menu or target~=held.target then held.target=nil end
+          if action=="down" or action=="move" then self.menuDown=held
+          elseif held.target and (action=="up" or action=="tap") then
+            if target~="logo" then self.cgearPanel=nil end
+            if target~="back" then optional("src.core.game5.menu.Gear").tap(g,px,py) end
+          end
+        end
+        return true
+      end
+      -- A timed appeal starts on contact. Back waits for a release on
+      -- the same stage, so a drag from a hand can never end the show.
+      local stage=menu and menu==g.musical and g.mode=="musical" and menu
+      if stage or self.menuDown and self.menuDown.show then
+        local held=self.menuDown
+        local px,py=x and x*256/240,y and (y-18)*192/180
+        local back=stage and px and py and px>=88 and px<168 and py>=168 and py<192
+          and optional("src.core.game5.activities.MusicalView").shade(stage)==0
+        if action=="down" or action=="tap" then
+          held={show=stage,back=back,x=x,y=y}
+          if stage and px and py and not back then
+            local view=optional("src.core.game5.activities.MusicalView")
+            if view.hit(px,py) then g.musicalTap={x=px,y=py} end
+          end
+        end
+        self.menuDown=nil
+        if held and held.show then
+          if not back or stage~=held.show or not held.back or math.abs(x-held.x)>8 or math.abs(y-held.y)>8 then
+            held.back=false
+          end
+          if action=="down" or action=="move" then self.menuDown=held
+          elseif held.back and (action=="up" or action=="tap") then self.mod.input:tap(g,"b") end
+        end
+        return true
+      end
+      if globalTouch(self,menu,action,x,y) then return true end
+      if pauseTouch(self,menu,action,x,y) then return true end
+      if nameTouch(self,menu,action,x,y) then return true end
+      if regionTouch(self,menu,action,x,y) then return true end
+      if serviceStroke(self,menu,action,x,y) then return true end
+      if helpScroll(self,menu,action,x,y) or boxDrag(self,menu,action,x,y) then return true end
+      -- The native bite lasts only 31 ticks. Forward the press immediately,
+      -- then swallow the release even if the script already changed modes.
+      if self.rodDown and action~="down" and action~="tap" then
+        if action~="move" then self.rodDown=nil end
+        return true
+      end
+      self.rodDown=nil
+      if menu and menu==g.fishing then
+        if action=="down" or action=="tap" then
+          self.rodDown=action=="down" or nil
+          if x and y and x>=0 and x<240 and y>=0 and y<216 then g:press("a") end
+        end
+        return true
+      end
+      -- A press that started on text must never select a newly visible
+      -- Yes button, even if the last character appeared while held.
+      local ready=readyList(g,menu)
+      local shop=shopMenu(g,menu)
+      local list=shop or scriptList(g,menu)
+      local rows=list and (menu.rows or menu.buttons)
+      local evolving=menu and menu==g.evolution
+      local result=menu and g.mode=="battle" and g.battle and menu==g.battle.effect
+      local intro=menu and (menu==introChoice(g) or menu==self.unovaTitleMenu)
+      if (self.menuDown and self.menuDown.answer) or ready or intro or evolving or result or list or (menu and menu==g.page) then
+        local model=self.promptModel
+        local held=self.menuDown
+        local row=model and menu and (ready or intro or evolving or result or menu==g.page or list and model.rows==rows and model.index==menu.index)
+          and model.page==menu and model.script==g.script
+          and model.mode==g.mode and choiceHit(model,x,y)
+        if ready and (not model or model.ready~=readyState(menu,ready)) then row=nil end
+        if shop and not sameShop(model,menu) then row=nil end
+        if action=="down" or action=="tap" then
+          held={ready=ready and model and model.ready,shop=shop and model,saveWindow=g.saveWindow,answer=true,page=menu,script=g.script,mode=g.mode,row=row,x=x,y=y,
+            index=list and menu.index,rows=rows,label=rows and rows[row]}
+          self.menuDown=held
+        end
+        if not held or not row or row~=held.row or held.page~=menu or held.script~=g.script
+            or ready and held.ready~=model.ready
+            or held.saveWindow~=g.saveWindow or shop and not sameShop(held.shop,menu)
+            or list and (held.rows~=rows or held.index~=menu.index or held.label~=(rows and rows[row]))
+            or held.mode~=g.mode or math.abs(x-held.x)>8 or math.abs(y-held.y)>8 then
+          if held then held.cancelled=true end
+        end
+        if action~="down" and action~="move" then self.menuDown=nil end
+        if held and not held.cancelled and (action=="up" or action=="tap") then
+          if ready then readyAnswer(g,menu,row,model)
+          elseif intro then
+            -- Let the native controls update gender, choice and animation
+            -- timing. The game still asks for confirmation after selection.
+            if menu==self.unovaTitleMenu then
+              if g.mode=="titlesave" then g.cursor=row end
+              g:press("a")
+            elseif picture(g) then g:press("a")
+            elseif g.mode=="gender" then
+              if g.cursor~=row then g:press("right") end
+              if g.mode=="gender" and g.cursor==row then g:press("a") end
+            else
+              if not g.choice then g:press("a") end
+              if g.mode=="starter" and g.choice and g.choice~=row then
+                g:press((row-g.choice)%3==1 and "right" or "left")
+              end
+              if g.mode=="starter" and g.choice==row then g:press("a") end
+            end
+          elseif evolving then g:press("b")
+          elseif result then
+            g.battle:press("a")
+            g:checkBattle()
+          elseif shop then shopAnswer(g,menu,row)
+          elseif list then serviceAnswer(g,menu,row,model)
+          elseif row==0 then
+            if g.mode=="dialogue" or g:printing() then g:press("a") end
+          elseif not g:printing() then
+            g:press(row==1 and "up" or "down")
+            if g.page==menu and g.mode=="confirm" and g.cursor==row then g:press("a") end
+          end
+        end
+        return true
+      end
+      if g.mode~="battle" and (menu or self.menuDown and self.menuDown.field) then
+        local held=self.menuDown
+        local valid=menu and x and y and x>=0 and x<240 and y>=18 and y<198
+        local s=g.service
+        -- The word editor reuses the same object for the keyboard, categories and results.
+        local words=g.mode=="words" and g.words or nil
+        if action=="down" or action=="tap" then
+          local options=optionsPage(g)
+          held={field=true,owner=menu,wordStage=words and words.stage,wordTop=words and words.top,
+            wordList=words and words.list,wordPrefix=words and words.prefix,wordId=words and words.id,
+            wordKind=words and words.kind,optionIndex=options and options.index,capture=options and options.capture,
+            digits=s and s.screen and s.screen.gearPad and s.digits,
+            listAt=s and s.screen and (s.screen.gearReminder or s.screen.gearPad) and s.at,
+            printing=mailPrinting(g,s),letter=s and s.letter,
+            kind=s and s.kind,top=s and s.top,page=s and s.page,box=s and s.current,cursor=s and s.cursor,
+            menu=s and s.menu,message=s and s.message,quick=s and s.quick,quantity=s and s.sell and s.n,
+            asking=s and s.asking,picked=s and s.learn and s.select and s.select.picked,
+            step=s and s.step,script=g.script,rows=s and s.rows,line=s and s.line,
+            bagCursor=g.cursor,dual=g.dualScreen,pick=g.bagPick,
+            detail=g.bagDetail,index=s and s.index or g.cursor,x=x,y=y,cancelled=not valid}
+          self.menuDown=held
+        end
+        if action~="move" and action~="down" then self.menuDown=nil end
+        if not held or not held.field or held.cancelled then return true end
+        if (action=="move" or action=="up") and bagDrag(self,g,held,x,y) then return true end
+        if held.scrolled or g.mode=="bag" and (held.pick~=g.bagPick or held.dual~=g.dualScreen
+            or held.bagCursor~=g.cursor) then held.cancelled=true;return true end
+        local options=optionsPage(g)
+        if not valid or held.owner~=menu or held.script~=g.script or held.rows~=(s and s.rows)
+            or held.wordStage~=(words and words.stage) or held.wordTop~=(words and words.top)
+            or held.wordList~=(words and words.list) or held.wordPrefix~=(words and words.prefix)
+            or held.wordId~=(words and words.id) or held.wordKind~=(words and words.kind)
+            or held.optionIndex~=(options and options.index) or held.capture~=(options and options.capture)
+            or held.digits~=(s and s.screen and s.screen.gearPad and s.digits)
+            or held.listAt~=(s and s.screen and (s.screen.gearReminder or s.screen.gearPad) and s.at)
+            or held.printing~=mailPrinting(g,s) or held.letter~=(s and s.letter)
+            or held.kind~=(s and s.kind) or held.top~=(s and s.top) or held.page~=(s and s.page)
+            or held.box~=(s and s.current) or held.cursor~=(s and s.cursor) or held.menu~=(s and s.menu)
+            or held.message~=(s and s.message) or held.quick~=(s and s.quick)
+            or held.quantity~=(s and s.sell and s.n)
+            or held.asking~=(s and s.asking) or held.picked~=(s and s.learn and s.select and s.select.picked)
+            or held.step~=(s and s.step) or held.line~=(s and s.line) or held.detail~=g.bagDetail or held.index~=(s and s.index or g.cursor)
+            or math.abs(x-held.x)>8 or math.abs(y-held.y)>8 then held.cancelled=true end
+        if not held.cancelled and (action=="up" or action=="tap") then
+          require("src.core.game5.View").tap(g,held.x*256/240,(held.y-18)*192/180)
+          if s and s==g.service and s.screen and (s.screen.gearSummary or s.screen.gearHelp) and s.screen.lift then
+            s.screen.lift(g)
+          end
+        end
+        return true
+      end
+      local held=self.menuDown
+      if action=="down" or action=="tap" then
+        self.menuDown=nil
+        if not menu then return end
+        local press=optional("src.core.game5.battle.Press")
+        local prompt=menu.mode=="ask" and self.promptModel
+        if menu.mode=="ask" and menu.question and not prompt then return true end
+        if prompt and (prompt.page~=menu or prompt.answers~=menu.picks) then return true end
+        if not x or not y or y<18 or y>=(prompt and 216 or 198) or press and press.busy(menu) then return true end
+        local page=menu.mode=="bag" and menu.sack or menu.roster
+        held={owner=menu,mode=menu.mode,tape=menu.tape,page=page,view=page and page.page,x=x,y=y,
+          picks=menu.picks,candidate=menu.candidate,move=page and page.move,line=page and page.line}
+        if menu.mode=="ask" then
+          held.prompt=prompt
+          held.choice=answerAt(x,y,prompt)
+          held.cancelled=not held.choice
+        end
+        if action=="down" then self.menuDown=held;return true end
+      end
+      if not held then return menu~=nil end
+      if action~="move" then self.menuDown=nil end
+      if not x or not y or math.abs(x-held.x)>8 or math.abs(y-held.y)>8
+          or held.choice and answerAt(x,y,held.prompt)~=held.choice then held.cancelled=true end
+      if (action=="up" or action=="tap") and not held.cancelled and menu==held.owner and menu.tape==held.tape
+          and menu.picks==held.picks and menu.candidate==held.candidate
+          and menu.mode==held.mode and (menu.mode=="bag" and menu.sack or menu.roster)==held.page
+          and (not held.page or held.page.page==held.view and held.page.move==held.move and held.page.line==held.line) then
+        if held.prompt then
+          -- Forward the chosen row to the host so its press animation,
+          -- callbacks and subsequent learning screen remain in sync.
+          menu:tap(128,held.choice==1 and 56 or 104,true)
+        else
+          menu:tap(held.x*256/240,(held.y-18)*192/180,true)
+        end
+        g:checkBattle()
+      end
+      return true
+    end
     -- Arcade timing is measured at contact. Never turn a held press on
     -- the inactive knob into a stop, or forward its release to the next room.
     if action=="down" or action=="tap" then
@@ -2272,6 +3489,14 @@ return function(DS,optional)
   end
 
   function DS:registeredSlot(id)
+    if self.generation==5 and self.game.player then
+      local ready=optional("src.core.game5.menu.Ready")
+      local key=ready and ready.items[self:number("item",id)]
+      for slot,value in ipairs(self.game.player.ready or {}) do
+        if key==value then return slot end
+      end
+      return
+    end
     if not self.four or not self.game.player then return end
     local registered=optional("src.core.game4.field.Registered")
     local n=registered and self:number("item",id)
@@ -2285,6 +3510,24 @@ return function(DS,optional)
       out[#out+1]={id=name,label=name:upper(),slot=slot,enabled=true}
     end
     if self.usable and self.usable[id] then add("use",1) end
+    if self.generation==5 then
+      local n=self:number("item",id)
+      local info=n and self.inventory.info(self.game.cart,n)
+      if not info then return out end
+      local ready=optional("src.core.game5.menu.Ready")
+      local key=ready and ready.items[n]
+      if key then add(ready.has(self.game.player,key) and "unregister" or "register",2) end
+      local mail=optional("src.core.game5.Mail")
+      if mail and mail.is(n) then
+        out={}
+        add("check",1)
+        out[1].label=self.game.text:get(3,16)
+      end
+      if info.pocket~=4 and not info.machine then add("give",3) end
+      local trash=optional("src.core.game5.menu.Trash")
+      if trash and trash.allowed(self.game,n) then add("toss",4) end
+      return out
+    end
     if not self.four then return out end
     local n,cart=self:number("item",id),self.game.cart
     local inv=self.inventory
@@ -2349,7 +3592,49 @@ return function(DS,optional)
     end
   end
 
+  local function unovaIdle(self)
+    local g=self.game
+    return g.mode=="field" and not g.script and g.event and g:quickSaveAllowed()
+      and not self.mod.world:isBusy()
+  end
+
   function DS:bagAction(id,action,onOrder)
+    if self.generation==5 then
+      if not unovaIdle(self) then return false end
+      local g,n=self.game,self:number("item",id)
+      if not n or self.inventory.count(g.player,n)<1 then return false end
+      for _,row in ipairs(self:itemActions(id)) do
+        if row.id==action then
+          if action=="give" and #g.player.party>0 then
+            local mail=require("src.core.game5.Mail").is(n)
+            local picker=require(mail and "src.core.game5.menu.Mail" or "src.core.game5.menu.Member")
+            g:event(picker.hand,n)
+            if not mail and g.service then unovaService(g.service) end
+            return true
+          elseif action=="check" then
+            g:event(require("src.core.game5.menu.Mail").check,n)
+            return true
+          elseif action=="toss" then
+            local trash=require("src.core.game5.menu.Trash")
+            -- Draw a detached Bag under the native amount and Yes/No
+            -- prompts without changing the player's cursor or pocket.
+            local bag=require("src.core.game5.Bag")
+            local view=setmetatable({items=self.inventory.list(g.cart,g.player),bagTops={}},{__index=g})
+            for index,item in ipairs(view.items) do
+              if item==n then view.cursor=index;break end
+            end
+            if not rawget(view,"cursor") then return false end
+            g:event(trash.run,n,function(index) bag.draw(view,index) end)
+            return true
+          elseif action=="register" or action=="unregister" then
+            local ready=require("src.core.game5.menu.Ready")
+            ready.toggle(g.player,ready.items[n])
+            return true
+          end
+        end
+      end
+      return false
+    end
     if not ready(self) then return false end
     local g,n=self.game,self:number("item",id)
     local Bag=optional("src.core.game4.Bag")
@@ -2398,6 +3683,32 @@ return function(DS,optional)
   end
 
   function DS:heldMenu(slot,mon)
+    if self.generation==5 then
+      local g=self.game
+      if not unovaIdle(self) or not mon or mon.isEgg or not mon.native
+          or mon.native.egg or g.player.party[slot]~=mon.native then return false end
+      local member=require("src.core.game5.menu.Member")
+      local function switchPage(game)
+        local scenes=require("src.core.game5.Scenes")
+        require("src.core.game5.menu.Services").fade(game,function() scenes.cover(game,game.mode,6) end)
+        scenes.reveal(game,6)
+      end
+      g:event(member.open,switchPage)
+      local s=g.service
+      if s and s.screen==member and not s.menu then
+        s.index=slot
+        member.press(g,"a")
+        for i,row in ipairs(s.rows or {}) do
+          local key=type(row)=="table" and (row.native or row).action
+          if (key=="ITEM" or key=="MAIL") and not row.onSelect then
+            s.menu=i
+            member.press(g,"a")
+            break
+          end
+        end
+      end
+      return true
+    end
     if not ready(self) or not mon or mon.isEgg or self.game.player.party[slot]~=mon.native then return false end
     local g=self.game
     local Party=optional("src.core.game4.Party")

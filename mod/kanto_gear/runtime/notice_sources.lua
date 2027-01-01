@@ -35,11 +35,11 @@ return function(THEME, compat, displayRuntime, mod, session)
       icon = "daycare" })
   end
 
-  -- HeartGold emits egg_created on receipt (including gifts), not when
-  -- the Day-Care Man has an Egg. Only the pending personality signals that.
+  -- Both DS engines emit egg_created on receipt, including gifts.
+  -- Poll the pending egg separately so the notice arrives before pickup.
   mod.events:on("breeding.egg_created", function()
     if not session.active then return end
-    if displayRuntime.ds and displayRuntime.ds.four then return end
+    if displayRuntime.ds then return end
     eggReady()
   end)
 
@@ -177,12 +177,14 @@ return function(THEME, compat, displayRuntime, mod, session)
     if not session.active or not game or not game.save then return end
     -- The DS facade keeps its save table when the native player changes.
     local ds = displayRuntime.ds
-    local player = ds and ds.four and ds:player()
+    local player = ds and ds:player()
     local owner = player or game.save
     if state.save ~= owner then reset(owner) end
     if session.battle then return end
-    if ds and ds.four then
-      local pending = player and player.daycare and player.daycare.egg
+    if ds and player then
+      local pending
+      if ds.four then pending = player.daycare and player.daycare.egg
+      else pending = player.services and player.services.eggWaiting end
       if pending ~= state.waitingEgg then
         state.waitingEgg = pending
         if pending then eggReady() end

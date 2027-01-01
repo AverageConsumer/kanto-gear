@@ -38,7 +38,10 @@ return function(
     if stepGame == displayRuntime.sourceGame then displayRuntime.syncCompanionDetails() end
     if stepGame == displayRuntime.sourceGame and displayRuntime.levelUp:scan(session.game.save,
         session.game.stack and session.game.stack:top()) then session.dirty = true end
-    if stepGame == displayRuntime.sourceGame then displayRuntime.bindBattleInput(stepGame) end
+    if stepGame == displayRuntime.sourceGame then
+      if displayRuntime.ds and displayRuntime.ds.generation==5 then displayRuntime.ds:observeUnovaMove() end
+      displayRuntime.bindBattleInput(stepGame)
+    end
     if not displayRuntime.battleInput then
       if not displayRuntime.filterBattleDetailsInput(stepGame) then
         displayRuntime.remapBattleSummaryInput(stepGame)
@@ -77,8 +80,11 @@ return function(
       displayRuntime.walk.lift=stepGame.route.gearLift
       stepGame.route.gearLift=nil
     end
-    local goal=displayRuntime.ds and displayRuntime.ds.four and stepGame.route and stepGame.route.goal
-    if displayRuntime.walk.patrol or goal and (goal.gearPatrol or goal.gearBlocks)
+    if stepGame==displayRuntime.sourceGame and displayRuntime.ds and displayRuntime.ds.generation==5
+        and displayRuntime.finishUnovaPickup then displayRuntime.finishUnovaPickup(stepGame) end
+    local goal=displayRuntime.ds and stepGame and stepGame.route and stepGame.route.goal
+    if displayRuntime.walk.patrol or displayRuntime.walk.nativeRun or displayRuntime.walk.unovaLanding
+        or goal and (goal.gearPatrol or goal.gearBlocks or goal.gearOwner or goal.gearDoor)
         or displayRuntime.walk.lift or displayRuntime.walk.node or displayRuntime.walk.stick or displayRuntime.walk.paused
         or displayRuntime.walk.preview and displayRuntime.walk.preview.job then displayRuntime.stepWalk(stepGame) end
     if session.battle then displayRuntime.stepEncounter(stepGame) end
@@ -357,7 +363,8 @@ return function(
     if not (session.active and hasDisplay()
         and (inline or bottomOnHandheld())) then return false end
     local layout = THEME.nativeWindowLayout
-    local dragging=displayRuntime.ds and displayRuntime.ds.stylus and action~="down"
+    local ds=displayRuntime.ds
+    local dragging=ds and (ds.stylus or ds.menuDown and (ds.menuDown.boxDrag or ds.menuDown.helpScroll or ds.menuDown.sling or ds.menuDown.region)) and action~="down"
     if inline and not dragging and layout and layout.gameOnTop
         and not (displayRuntime.notesShown() and displayRuntime.notes.down) then
       local gameRect = layout.game
@@ -437,6 +444,11 @@ return function(
     if event.phase == "moved" and session.active and hasDisplay()
         and ((inlineDisplay() and session.touchDown) or (not inlineDisplay()
           and bottomOnHandheld())) then return true end
+    local ds=displayRuntime.ds
+    -- The informational upper page must not activate the picker behind it.
+    if ds and ds.generation==5 and ds.game==pointerGame and session.active
+        and (ds:unovaItemTop() or pointerGame.mode=="menu" and not pointerGame.dualScreen
+          and ds:unovaPanel()) then return true end
     return next(pointerGame, event)
   end, 1000)
 
@@ -504,7 +516,7 @@ return function(
     -- Companion already draws DS commands. In single-screen mode the
     -- native lower screen would otherwise replace the battlefield.
     local ds = displayRuntime.ds
-    local companion = ds and ds.four and ds.splitAvailable
+    local companion = ds and ds.splitAvailable
     local owned = bottomOwnsBattleUI(
       customBattleLayout() or companion, session.active,
       hasDisplay(), session.displayReady, raw, session.battle)
@@ -516,9 +528,18 @@ return function(
         return not (owned and ds.splitAvailable and raw and raw.native==state
           and ds:battleNative()==state and ds:battlePrompt())
       end
+      -- Game5's upper LCD asks the active battler for a command even
+      -- while the companion is editing a different party member's moves.
+      if owned and ds.splitAvailable and raw and raw.native==state and state
+          and ds:battleNative()==state then
+        if state.mode=="party" and ds.panel and ds.panel.kind=="party" and ds.panel.native then return false end
+        if (state.mode=="learn" or state.mode=="restore") and ds:unovaPanel()==state then return false end
+      end
       local prompt = session.battle and session.battle.prompt
-      return not (owned and raw and raw.native == state and not ds.panel
-        and (prompt == "menu" or prompt == "moves") and ds:battlePrompt()==prompt)
+      return not (owned and ds.splitAvailable and raw and raw.native == state
+        and (prompt == "menu" or prompt == "moves"
+          or prompt == "target" and session.battle.targets and #session.battle.targets>0)
+        and ds:battlePrompt()==prompt)
     end
     return not (owned
       and (state == raw or (state == top and top.isTextBox)))
@@ -536,10 +557,13 @@ return function(
     return not displayRuntime.gen3 and companionMoveGrid(state)
   end)
 
-  if mod.generation == 4 then
+  if mod.generation == 4 or mod.generation == 5 then
     mod.hooks:wrap("ui.naming.grid", function(next, grid, context)
       grid = next(grid, context)
       local ds = displayRuntime.ds
+      if ds and ds.generation==5 and ds.fieldAvailable and context and context.game==ds.game then
+        return displayRuntime.NamingPage.unovaGrid(grid, context.page, mod.options:get("keyboard_layout"))
+      end
       local panel = ds and ds.namingPanel
       if panel and panel.gearKeyboard and context and context.game == ds.game then
         return displayRuntime.NamingPage.heartGoldGrid(grid, context.page, panel.gearKeyboard)
@@ -641,8 +665,8 @@ return function(
   -- Upstream owns the display seam; this mod only supplies its companion frame.
   mod.hooks:wrap("render.compose", function(next, renderer, context)
     if moduleShown() then
-      if displayRuntime.ds and displayRuntime.ds.four then
-        displayRuntime.ds:splitField(false)
+      if displayRuntime.ds then
+        if displayRuntime.ds.four then displayRuntime.ds:splitField(false) end
         displayRuntime.ds:splitBattle(false)
       end
       return next(renderer, context)
@@ -671,19 +695,40 @@ return function(
         displayRuntime.dsPollAt = now + 0.05
       end
       displayRuntime.ds.syncScreens()
-      if displayRuntime.ds.four then
+      do
         local view = mod.options:get("battle_view") or "standard"
         -- Swapping the two combined views keeps both visible. Only give
-        -- commands back to Game4 when Gear is actually hidden or info-only.
+        -- commands back to the DS host when Gear is actually hidden or info-only.
         local connected = session.active and session.displayReady and hasDisplay()
           and (not displayRuntime.overlayHidden or displayRuntime.gearPrimary())
         local custom = view == "gear" or view == "full"
-        displayRuntime.ds:splitField(connected and not displayRuntime.displaySetupModal)
+        if displayRuntime.ds.four then displayRuntime.ds:splitField(connected and not displayRuntime.displaySetupModal)
+        else displayRuntime.ds.fieldAvailable=connected and not displayRuntime.displaySetupModal end
         displayRuntime.ds:splitBattle(connected and (view == "standard" or custom), displayRuntime.dsPanelKey, custom)
       end
       local menu=displayRuntime.ds:fieldMenu()
       if menu or displayRuntime.lastDsMenu then session.dirty=true end
+      -- The native item effect runs after the target picker fades
+      -- out. Refresh when the result appears, not during the fade.
+      local ds=displayRuntime.ds
+      if ds.generation==5 and ds.lastItemMode~=ds.game.mode then
+        ds.lastItemMode=ds.game.mode
+        if (session.page=="BAG" or session.page=="PARTY")
+            and (ds.game.mode=="field" or ds.game.mode=="dialogue") then
+          local player=ds:player()
+          if player then
+            ds:refreshBag(player)
+            ds:refreshParty(player)
+            session.dirty=true
+          end
+        end
+      end
       displayRuntime.lastDsMenu=menu
+      local view=session.localMap
+      if view and view.layoutChanged and view.layoutChanged() then
+        invalidateLocalMap(false,true)
+        session.dirty=true
+      end
       local mapId = session.game and session.game.save.player.map
       if mapId and mapId ~= session.mapId then
         session.mapId, session.localMap, session.dirty = mapId, nil, true
@@ -764,7 +809,7 @@ return function(
       elseif dex.view=="cry" then
         local playing=dex.research:playing()
         if playing~=dex.research.active then dex.research.active,session.dirty=playing,true end
-      elseif dex.view=="size" and dex.research:update(now,THEME.hgss.motionEnabled~=false) then session.dirty=true end
+      elseif dex.view=="size" and dex.research.update and dex.research:update(now,THEME.hgss.motionEnabled~=false) then session.dirty=true end
     end
     local album=displayRuntime.achievements
     if album.locationRenderer and album.locationRenderer.land
@@ -789,7 +834,7 @@ return function(
     -- Drain active Explorer gestures alongside native stylus panels.
     -- The regular 50 ms poll batches several frames of map motion on Thor.
     -- Keep theme, tools and battle snapshots on their normal schedule.
-    local dsTouch=displayRuntime.ds and displayRuntime.ds.four and
+    local dsTouch=displayRuntime.ds and
       (displayRuntime.lastDsMenu or displayRuntime.ds.menuDown or displayRuntime.ds.stylus
         or session.page=="LOCAL" and session.touchDown and session.touchDown.localMap)
     if notesActive or phoneMode or shadeActive or dsTouch then
@@ -821,7 +866,7 @@ return function(
     if now >= session.nextPoll then
       local pollStarted = displayRuntime.perf:start()
       session.nextPoll = now + 0.05
-      if displayRuntime.observeJohtoMoments then displayRuntime.observeJohtoMoments() end
+      if displayRuntime.observeDSMoments then displayRuntime.observeDSMoments() end
       refreshTheme()
       displayRuntime.perf:call("battle_snapshot", refreshBattle)
       displayRuntime.syncTouchGuard()
@@ -949,6 +994,18 @@ return function(
       -- The Safari layout shares one map id, and the encounter period
       -- can change while the player stands still on the same tile.
       local ds = displayRuntime.ds
+      if ds and (session.page=="LOCAL" or session.page=="HOME") then
+        screenKey=screenKey..":"..(ds.fieldRevision or 0)
+      end
+      if ds and (session.page=="POKEDEX" or session.page=="HOME") then
+        local player=ds:player()
+        screenKey=screenKey..":"..(ds.dexRevision or 0)..":"..tostring(player and player.nationalDex==true)
+          ..":"..tostring(player and player.dexUpgrade==true)
+      end
+      if ds and ds.generation==5 and (session.page=="LOCAL" or session.page=="SHINY" or session.page=="POKEDEX") then
+        screenKey=screenKey..":"..(ds:season() or "")..":"..(ds.forestKey or "")
+        if session.page~="POKEDEX" then screenKey=screenKey..":"..ds:visitorMask() end
+      end
       if ds and ds.four and (session.page=="LOCAL" or session.page=="SHINY"
           or session.page=="ACHIEVEMENTS" or session.page=="HOME" or session.page=="POKEDEX"
           or session.page=="CALENDAR") then
@@ -959,9 +1016,6 @@ return function(
         end
         if session.page=="POKEDEX" or session.page=="ACHIEVEMENTS" or session.page=="HOME" then
           screenKey=screenKey .. ":" .. tostring(ds:contestDay() or "")
-        end
-        if session.page=="POKEDEX" then
-          screenKey=screenKey .. ":" .. (ds.dexRevision or 0)
         end
         if session.page=="LOCAL" or session.page=="POKEDEX" then
           screenKey=screenKey .. ":" .. tostring(ds:regionalSound() or "")

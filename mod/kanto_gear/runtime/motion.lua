@@ -10,6 +10,15 @@ return function(
     end
     local mode, top = screenState()
     local home, explorer = displayRuntime.home, displayRuntime.explorer
+    -- DS panels open synchronously. Waiting for the next snapshot's
+    -- cursor would start a second slide with a half-painted source.
+    local itemIndex = session.battle and session.battle.itemIndex
+    local partyIndex = session.battle and session.battle.partyIndex
+    if displayRuntime.ds and session.battle then
+      local panel = displayRuntime.ds.panel
+      itemIndex = panel and panel.kind == "bag" and panel.index or nil
+      partyIndex = panel and panel.kind == "party" and panel.index or nil
+    end
     local topId = top and (top.screenId or top.kind or top.phase) or ""
     local summary = compat.isScreen(top, "summary") and top or nil
     local learn = displayRuntime.moveLearnScreen()
@@ -30,8 +39,8 @@ return function(
       summary and tostring(summary.moveIndex) or "",
       summary and tostring(summary.moveDetail) or "",
       session.battle and ("battle-" .. tostring(session.battle.prompt)) or "",
-      session.battle and session.battle.itemIndex ~= nil and ("bag-" .. tostring(session.battle.itemIndex)) or "",
-      session.battle and session.battle.partyIndex ~= nil and ("battle-party-" .. tostring(session.battle.partyIndex)) or "",
+      itemIndex ~= nil and ("bag-" .. tostring(itemIndex)) or "",
+      partyIndex ~= nil and ("battle-party-" .. tostring(partyIndex)) or "",
       session.battle and tostring(session.battle.moveIndex) or "",
       top and top.submenu and "submenu" or "",
       top and tostring(top.pocketIndex
@@ -174,7 +183,8 @@ return function(
     if not session.battle then return nil end
     local _, top = screenState()
     if session.moveInfo and session.battle.prompt == "moves" then return "detail" end
-    local panel = displayRuntime.gen3Ui and displayRuntime.gen3Ui:panel()
+    local panel = displayRuntime.ds and displayRuntime.ds.panel and displayRuntime.ds.panel.kind
+      or displayRuntime.gen3Ui and displayRuntime.gen3Ui:panel()
     if panel == "party" or compat.isScreen(top, "party") then return "party" end
     if panel == "bag" or compat.isScreen(top, "bag") then return "bag" end
     if session.battle.prompt == "menu" then return "root" end

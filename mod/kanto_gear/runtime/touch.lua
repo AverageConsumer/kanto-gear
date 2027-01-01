@@ -327,14 +327,17 @@ return function(
       displayRuntime.tapPokedex(x, y)
       return
     end
+    -- Explorer paints the first terrain row at y=24 in Gear pixels.
+    -- Keep both the back button and page navigation above that row.
+    local headerTap=y < HEADER and not (session.page=="LOCAL" and THEME.style=="hgss" and y*THEME.hgssScale>=24)
     if THEME.style == "hgss" and displayRuntime.home.activeApp and not session.partyMoveFrom
-        and y < HEADER and x < 22
+        and headerTap and x < 22
         and not (session.page == "LOCAL" and (displayRuntime.explorer.locationPreview or not displayRuntime.explorer.mapFull)) then
       if session.page == "LOCAL" then displayRuntime.stopWalk() end
       session.page, displayRuntime.home.activeApp, session.dirty = "HOME", nil, true
       return
     end
-    if y < HEADER and not session.partyMoveFrom then
+    if headerTap and not session.partyMoveFrom then
       if THEME.style == "hgss" and session.page == "TOOLS" then
         local view = displayRuntime.toolsView()
         local action = THEME.hgss:toolsHit(x * THEME.hgssScale, y * THEME.hgssScale, view)
@@ -402,7 +405,7 @@ return function(
         displayRuntime.explorer.selected, displayRuntime.explorer.page,
           displayRuntime.explorer.detailPage = nil, 1, 1
       elseif action == "pickup" and model.canPickUp then
-        if model.selected.remote then
+        if model.selected.remote or displayRuntime.ds.generation==5 then
           return displayRuntime.travelTargets.startPickup(model.selected)
         end
         local selected = model.selected
@@ -579,6 +582,9 @@ return function(
         elseif action == "rod" then
           local rod = model.rods[rodIndex]
           if rod then displayRuntime.activateTool(model.action, rod.id) end
+        elseif action == "action" and model.id == "cgear" then
+          displayRuntime.ds:openCGear()
+          session.dirty = true
         elseif action == "action" and model.radar then
           session.radarOpen, session.radarFrame, session.radarStarted = true, 0, love.timer.getTime()
           session.dirty = true

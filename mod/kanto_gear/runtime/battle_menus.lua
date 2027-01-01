@@ -6,6 +6,7 @@ return function(
   function compat.battlePartyTitle(menu, cancel)
     if cancel then return "CANCEL" end
     if menu and menu.notice then return menu.notice end
+    if menu and menu.keepLabel then return menu.keepLabel end
     if menu and (menu.itemUse == true
         or menu.prompt == "Use on which <PK><MN>?") then
       return "USE ITEM ON"
@@ -63,7 +64,7 @@ return function(
       and not cancel and menu.index or nil
     local title = compat.battlePartyTitle(menu, cancel)
     local targets
-    if displayRuntime.ds and displayRuntime.ds.four and menu.itemUse and menu.item then
+    if displayRuntime.ds and menu.itemUse and menu.item then
       if not menu.notice and not cancel then title=menu.item.name or title end
       targets=session.battle.itemTargets
     end

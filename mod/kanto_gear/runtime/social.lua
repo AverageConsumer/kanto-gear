@@ -32,7 +32,9 @@ return function(
     identity = function()
       if displayRuntime.ds then
         local own = displayRuntime.ds.save.player or {}
+        local player = (displayRuntime.sourceGame or {}).player or own
         return { name = own.name or "TRAINER", version = require("src.core.GameVersion").get(),
+          gender = displayRuntime.Pss.trainerGender(player, displayRuntime.ds.generation),
           generation = displayRuntime.ds.generation }
       end
       local raw = displayRuntime.sourceGame or session.game
@@ -89,7 +91,7 @@ return function(
   local avatarsOk, avatars = pcall(require, "src.online.union.Avatars")
   local importedTrainers = {}
   local function drawImported(row, x, y, maxH, facing)
-    local gender = (row.gender == 1 or row.gender == "female" or row.gender == "F") and 1 or 0
+    local gender = displayRuntime.Pss.trainerGender(row)
     local peer = { game = tostring(row.version or ""):lower(), gender = gender }
     local key = avatars.key(peer)
     local spr = importedTrainers[key]
@@ -122,8 +124,7 @@ return function(
     local family = row and PSS_FAMILY[tostring(row.version or ""):lower()]
     if row and not family then return false end
     if not row and displayRuntime.ds then
-      local player = (displayRuntime.sourceGame or {}).player or {}
-      row = { version = require("src.core.GameVersion").get(), gender = player.gender }
+      row = displayRuntime.pss.ctx.identity()
     end
     if row and avatarsOk then return drawImported(row, x, y, maxH, facing) end
     if displayRuntime.gen3 then

@@ -11,6 +11,10 @@ local function check(value, message)
   assert(value, message); passed = passed + 1
 end
 -- Keep account/name storage in memory, never touch the user's account.
+check(Pss.trainerGender({gender="girl"},5)==1 and Pss.trainerGender({gender="boy"},5)==0)
+check(Pss.trainerGender({sprite=97},4)==1 and Pss.trainerGender({sprite=0},4)==0)
+check(Pss.trainerGender({gender=1})==1 and Pss.trainerGender({gender="F"})==1)
+check(Pss.trainerGender({gender="female"})==1 and Pss.trainerGender({})==0)
 local stored = {}
 package.loaded["src.sync.SyncState"] = {
   load = function() return stored end,
@@ -28,6 +32,7 @@ for _, identity in ipairs({
   {name="LEAF", version="leafgreen", generation=3},
   {name="MAY", version="emerald", generation=3},
   {name="LYRA", version="heartgold", generation=4},
+  {name="HILDA", version="white", generation=5},
 }) do
   Client.reset(); Connect.reset()
   local relay = Relay.new()
@@ -40,6 +45,10 @@ for _, identity in ipairs({
     identity=function() return identity end })
   model:open()
   check(model.state=="offline" and connections==0, "opening never connects automatically")
+  model.session={blocked=function()return true end,tick=function()end}
+  model:action("connect")
+  check(model.inUse and connections==0,"a native session opening between touch down and release owns the connection")
+  model.session=nil
   model:action("connect")
   model:action("connect")
   check(connections==1, "double tap creates one connection")

@@ -136,7 +136,85 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
     v.refreshPeople(love.timer.getTime())
   end
 
+  local function buildUnova(v,ds)
+    local map=ds.lifecycle.mapNumber(ds.game,v.id)
+    if not map then return end
+    local view,markers,x0,y0=ds:readMap(v.id,true)
+    if not view then return end
+    v.overview,v.markers,v.cells=view,{},{}
+    v.ds,v.x0,v.y0=v.id,x0,y0
+    v.size=math.max(6,math.ceil(228/view.width),math.ceil(147/view.height))
+    ds:unovaWater(view,x0,y0,map)
+    if v.id==session.mapId then
+      local at=mod.world:current()
+      if at and at.mapId==v.id then
+        v.player={x=at.x-x0,y=at.y-y0,facing=ds.game.player.dir}
+        v.focus=v.focus or v.player
+        v.drawPlayer=function(player,x,y,size)
+          compat.drawMapMarker(x,y,size/16,true,player.facing)
+        end
+      end
+    end
+    local field=ds.game.field
+    local zone=field:zone(map)
+    local probe=ds:unovaProbe(map)
+    ds:unovaDoors(v,probe,zone)
+    ds:addSigns(view,x0,y0,markers,map)
+    local items=assist("items")
+    for _,m in ipairs(markers) do
+      local key=m.y*view.width+m.x
+      if m.kind=="sign" and not v.cells[key] then
+        v.cells[key]=m
+      elseif items and m.kind=="item" and not m.taken and m.id and m.item then
+        m.itemId,m.mapId=m.item,v.id
+        if T.pickup(m) then v.cells[key]=m end
+      end
+      if v.cells[key]==m and not m.hitOnly then v.markers[#v.markers+1]=m end
+    end
+    for _,obj in ipairs(field:actors(probe)) do
+      local x,y,sprite,rock=display.walkField.targets.unovaActor(ds,probe,zone,obj)
+      if x and not rock and obj.id then
+        x,y=x-x0,y-y0
+        local key=y*view.width+x
+        if x>=0 and y>=0 and x<view.width and y<view.height and not v.cells[key] then
+          local m={kind="person",mapId=v.id,x=x,y=y,objectId=obj.id,script=obj.script,
+            sprite=sprite,facing=obj.dir,trainer=obj.trainer}
+          v.cells[key]=m
+          v.markers[#v.markers+1]=m
+        end
+      end
+    end
+    v.drawTrainer=function(m,x,y,size) ds:drawPerson(THEME.hgss,x,y,size,false,m) end
+    if view.roomBounds then
+      v.room=true
+      v.size=math.floor(math.min(224/view.width,143/view.height,16))
+    elseif zone.indoor and view.width==32 and view.height==32 then
+      local right,bottom=0,0
+      for y,row in ipairs(view.rows) do
+        local last=row:match(".*()[.+~]")
+        if last then right,bottom=math.max(right,last),y end
+      end
+      -- Include actors and signs against walls when fitting the room.
+      -- Tall interiors can scroll vertically while staying centered.
+      for _,m in ipairs(v.markers) do
+        right,bottom=math.max(right,m.x+1),math.max(bottom,m.y+1)
+      end
+      if right>0 and right<=26 and bottom<=30 then
+        view.roomBounds={width=right+1,height=bottom+1}
+        v.room=true
+        v.focus=v.focus or {x=right/2,y=bottom/2}
+        v.size=math.max(8,math.floor(math.min(224/(right+1),143/(bottom+1),16)))
+      end
+    end
+    v.focus=v.focus or {x=math.floor(view.width/2),y=math.floor(view.height/2)}
+    local path="adapters/ds/unova_terrain.lua"
+    ds.attachTerrain=ds.attachTerrain or assert(load(mod:read(path),"@kanto_gear/"..path))()
+    ds.attachTerrain(ds,view,{map=map,x=x0,y=y0,focus=v.focus})
+    return true
+  end
+
   local function build(v)
+    if display.ds and display.ds.generation==5 then return buildUnova(v,display.ds) end
     if display.ds and display.ds.four then
       local view,markers,x0,y0=display.ds:readMap(v.id,true)
       if not view then return end
@@ -353,7 +431,7 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
     -- A region marker can be a valid travel target without permission
     -- to inspect its terrain. Only detail selections require that access.
     if v.departure then return not v.previous or valid(v.previous) end
-    return (display.ds and display.ds.four or display.travelAtlas()) and T.allowed(v.id)
+    return (display.ds and (display.ds.four or display.ds.generation==5) or display.travelAtlas()) and T.allowed(v.id)
   end
   function display.prepareTravelPreview()
     local v=display.travelPreview
@@ -372,7 +450,7 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
     if v.ds then
       local row=v.overview.rows[y+1]
       local tile=x>=0 and row and row:sub(x+1,x+1)
-      if tile=="~" and display.sourceGame.player.travel~="surf" then
+      if tile=="~" and display.ds.four and display.sourceGame.player.travel~="surf" then
         local reason=display.ds:surfRequirement()
         return not reason,reason
       end
@@ -482,7 +560,7 @@ return function(display,compat,session,THEME,mod,render,areaName,assist)
     end
     if down.hit=="field" then return select(v,down.startX,down.startY) end
     if not v.point then return end
-    if v.ds and v.id~=session.mapId and v.point.kind~="cell" then
+    if v.ds and (v.id~=session.mapId or display.ds.generation==5) and v.point.kind~="cell" then
       local target=T.interaction(v.point)
       if not target then v.point,v.hint=nil,"PATH BLOCKED";return end
       local item=target.itemId and session.game.data.items[target.itemId]

@@ -17,7 +17,7 @@ love.graphics.setColor = function(r, ...)
   if type(r) == "table" then return setColor(unpack(r)) end
   return setColor(r, ...)
 end
-local ui = { graphics = love.graphics, color = love.graphics.setColor, glyphs = function(value)
+local ui = { box = function() end, graphics = love.graphics, color = love.graphics.setColor, glyphs = function(value)
   local glyphs = {}
   for glyph in tostring(value):gmatch("[%z\1-\127\194-\244][\128-\191]*") do
     glyphs[#glyphs + 1] = glyph
@@ -38,6 +38,18 @@ for _, skin in ipairs({ "pokegear", "cgear" }) do
   for _, dark in ipairs({ false, true }) do
     theme:setVariant(dark)
     local function hit(x, y) return theme:explorerHit(x / 1.5, y / 1.5, model) end
+    local room={width=12,height=11,rows={},indoorLand=true,roomBounds={width=12,height=11},drawLand=function() end}
+    for i=1,11 do room.rows[i]=string.rep(".",12) end
+    local lab={route="P2 Laboratory",mapFull=true,walk={options={mode="walk"}},
+      markers={{kind="sign",x=3,y=1}},overview=room,player={x=6,y=8},drawPlayer=function()end}
+    theme:explorerMap(lab)
+    T.eq(lab.placeY,146,"leave the P2 Laboratory sign visible")
+    T.eq(theme:explorerHit(87.5/1.5,45.5/1.5,lab),nil,"the sign stays on the map")
+    T.eq(theme:explorerHit(30/1.5,153/1.5,lab),"label","moved label is interactive")
+    lab.markers[2]={kind="warp",x=3,y=9}
+    theme:explorerMap(lab)
+    T.check(lab.placeX>5,"leave both left corners clear")
+    T.eq(theme:explorerHit((lab.placeX+10)/1.5,(lab.placeY+8)/1.5,lab),"label","right label is interactive")
     model.mapFull = true
     T.eq(hit(40,190), "wild", "map opens wild encounters")
     T.eq(hit(120,190), "trainers", "map opens trainer progress")

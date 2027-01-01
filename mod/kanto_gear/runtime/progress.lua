@@ -480,7 +480,7 @@ return function(
       earned = earned, entries = shown, mode = mode,
       category = state.category, canHabitat = assist("habitats"), canLocate = assist("area_map"), canExplore = area and area.current and assist("guide"),
       canEncounterDetails = assist("encounter_details"),
-      canPickup = state.view=="location" and state.category==2 and displayRuntime.ds and displayRuntime.ds.four
+      canPickup = state.view=="location" and (state.category==2 or state.category==4) and displayRuntime.ds
         and displayRuntime.homeCatalog.packages.explorer.installed
         and displayRuntime.travelTargets.pickup(state.location)~=nil,
       location = state.location,
@@ -558,7 +558,7 @@ return function(
         displayRuntime.gameGeneration(), session.mapId) or nil
       state.locationPoint = state.locationEntrance or value
       displayRuntime.loadAchievementLocation(state.locationPoint)
-    elseif action=="pickup" and state.view=="location" and state.category==2
+    elseif action=="pickup" and state.view=="location" and (state.category==2 or state.category==4)
         and value==state.location and displayRuntime.achievementModel().canPickup then
       displayRuntime.travelTargets.startPickup(value)
     elseif action == "location_scope" and state.view == "location" and state.locationEntrance

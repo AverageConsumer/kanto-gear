@@ -81,7 +81,7 @@ return function(H, ui, K)
     if key == "CAUGHT" or key == "FOUND" or key == "BEATEN" or key == "RECORDED"
         or key == "HERE NOW" or key == "READY TO PICK" then return colors.hp end
     if key == "REMATCH" or key == "OPEN" then return cg(self) and self.tok.acc.M or hex("3878d0") end
-    if key == "NEEDS TOOL" or key == "NEED SPACE" or key == "PARTY FULL" or key == "MISSED" then return hex("d05040") end
+    if key == "PATH BLOCKED" or key == "NEEDS TOOL" or key == "NEED SPACE" or key == "PARTY FULL" or key == "MISSED" then return hex("d05040") end
     return colors.silverDark
   end
 
@@ -104,6 +104,11 @@ return function(H, ui, K)
     if not selected.isEgg then self:typeBadges(selected, 52, 132, false) end
     if selected.gift then
       self:v4Window(7, 149, 226, 61)
+      if model.canPickUp then
+        self:partyType(translate(selected.method),123,165,colors.green,104)
+        self:partyType(self:levelText(selected.level),123,184,colors.ink,104)
+        return
+      end
       self:v4MethodGlyph(selected.trade and "TRADE" or "GIFT", 16, 156)
       self:partyInfo(self:fitPartyType(translate(selected.method), 190), 27, 154, colors.green)
       local requirement = selected.needsSpeciesName and string.format(translate("BRING %s"), selected.needsSpeciesName)
@@ -374,6 +379,44 @@ return function(H, ui, K)
       "...#.#...#.#...","...#..#.#..#...",".###...#...###.","#..##.##..##..#",
       "#.#.###...#.#.#","#...#.....#...#",".###.......###."},
   }
+  -- Prefer the usual corner. If a target is under the label, try
+  -- the other corners without covering the player or recenter button.
+  local function labelPosition(model,px,py,width)
+    local l=model.walkLayout
+    if not model.mapFull or not l or model.overview.disabled then return 5,29 end
+    local north=model.overview.extendLand and l.top>l.innerY
+    local west=model.overview.extendLand and l.left>l.innerX
+    local low=MAP_BOTTOM-24
+    local active=model.walk and model.walk.focus
+    local function score(x,y)
+      if px and px>=x-10 and px<x+width+10 and py>=y-10 and py<y+31 then return 10000 end
+      if x==5 and y==29 and px and px>=0 and py>=20 and (north or west and py<60) then return 10000 end
+      if model.overview.cave then return 0 end
+      local cost=0
+      for _,m in ipairs(model.markers or {}) do
+        if m.x and m.y and m.kind~="filled" and (not m.neighbor or m.neighbor.painted) then
+          local mx,my=markerPoint(l,m)
+          if mx>=x-8 and mx<x+width+8 and my>=y-8 and my<y+30 then
+            cost=cost+1
+          end
+        end
+      end
+      return cost
+    end
+    local left,top=5,29
+    local best=score(left,top)
+    if best==0 then return left,top end
+    local function consider(x,y)
+      if best==0 then return end
+      local cost=score(x,y)
+      if cost<best then left,top,best=x,y,cost end
+    end
+    consider(5,low)
+    consider((active and 209 or 235)-width,29)
+    consider(235-width,low)
+    return left,top
+  end
+
   local function place(self,model,px,py)
     local c,paper = self.colors,self.tok.paper
     local walk=model.walk
@@ -384,33 +427,26 @@ return function(H, ui, K)
     local label = self:fitPartyInfo(destination or model.route or translate("UNKNOWN AREA"),146)
     local opts=model.mapFull and walk and not walk.trip and not model.overview.disabled and walk.options
     local w = (opts and K.infoInkWidth(self,label) or self:partyInfoWidth(label))+29
-    -- At a clamped north edge the location button can cover the
-    -- player. Keep both its drawing and its touch area off the sprite.
     local period=model.period and not destination
-    model.placeRight=w+(period and 26 or 5)
-    local layout=model.walkLayout
-    local west=model.overview.extendLand and layout and layout.left>layout.innerX
-    local north=model.overview.extendLand and layout and layout.top>layout.innerY
-    local covered=model.mapFull and px and px>=0 and py>=20 and
-      (north or (west or px<model.placeRight+10) and py<60)
-    local y=covered and MAP_BOTTOM-24 or 29
-    model.placeY=y
-    model.optionsRight=opts and w+5 or nil
-    local pressed=opts and self:beginPress(5,y,w,18,true)
-    RR(5,y,w,18,4,c.outline); RR(6,y+1,w-2,15,3,opts and opts.open and mix(paper,c.ink,.12) or paper)
+    local width=w+(period and 21 or 0)
+    local x,y=labelPosition(model,px,py,width)
+    model.placeX,model.placeY,model.placeRight=x,y,x+width
+    model.optionsRight=opts and x+w or nil
+    local pressed=opts and self:beginPress(x,y,w,18,true)
+    RR(x,y,w,18,4,c.outline); RR(x+1,y+1,w-2,15,3,opts and opts.open and mix(paper,c.ink,.12) or paper)
     local tone = hex("de514b")
     if opts then
-      ART(paceArt[opts.mode],10,y+3,{["#"]=c.ink,r=tone,w=paper})
-      self:withoutShadow(self.partyInfoCentered,self,label,29,y,w-29,17,c.ink,0)
+      ART(paceArt[opts.mode],x+5,y+3,{["#"]=c.ink,r=tone,w=paper})
+      self:withoutShadow(self.partyInfoCentered,self,label,x+24,y,w-29,17,c.ink,0)
       self:endPress(pressed)
     else
-      for j=0,3 do R(12+j,y+10+j,7-2*j,1,tone) end
-      CIRC(11,y+3,9,tone); CIRC(14,y+6,3,paper)
-      self:withoutShadow(self.partyInfoCentered,self,label,23,y,w-24,17,c.ink,0)
+      for j=0,3 do R(x+7+j,y+10+j,7-2*j,1,tone) end
+      CIRC(x+6,y+3,9,tone); CIRC(x+9,y+6,3,paper)
+      self:withoutShadow(self.partyInfoCentered,self,label,x+18,y,w-24,17,c.ink,0)
     end
     if period then
-      RR(w+8,y,18,18,4,c.outline); RR(w+9,y+1,16,15,3,paper)
-      self:v4PeriodIcon(model.period,w+13,y+5)
+      RR(x+w+3,y,18,18,4,c.outline); RR(x+w+4,y+1,16,15,3,paper)
+      self:v4PeriodIcon(model.period,x+w+8,y+5)
     end
     local active=walk and walk.focus~=nil
     if active or not model.mapFull then
@@ -521,9 +557,17 @@ return function(H, ui, K)
     local colors,G = self.colors,ui.graphics
     local x,y,w,h = mapFrame(model)
     local focus = focusOf(model)
-    -- Keep the player locator from covering a partner one tile north.
-    local partner = model.partner
-    local behind = partner and model.player and partner.x == model.player.x and partner.y == model.player.y - 1
+    -- Keep the locator and scan hint clear of the person immediately
+    -- above the player, including a pedestrian who just stopped to talk.
+    local behind,nearby
+    if model.player then
+      for _,m in ipairs(model.markers or {}) do
+        if m.kind=="person" and math.abs(m.x-model.player.x)<=1 then
+          if m.x==model.player.x and m.y==model.player.y-1 then behind=m end
+          if math.abs(m.y-model.player.y)==1 then nearby=true end
+        end
+      end
+    end
     local layout = self:mapOverview(model.overview,x,y,w,h,{
       walk=model.walk, cellSize=cellSize(model), borderless=true, mapInk=mapInk(self,model),
       retainFrame=retained,snapshot=model.mapSnapshot,cacheKey=model.mapCacheKey,
@@ -531,7 +575,7 @@ return function(H, ui, K)
       selected=model.selectedMarker,
       drawTrainer=model.drawTrainer and function(marker,cx,feet,size)
         local side=max(marker.kind=="person" and 14 or 12,size)
-        local lift = behind and marker == partner and max(0,12-size) or 0
+        local lift = marker == behind and max(0,12-size) or 0
         model.drawTrainer(marker,cx,floor(feet+(side-size)/2+.5)-lift,side)
       end,
       drawPlayer=model.drawPlayer and function(player,cx,feet,size)
@@ -562,19 +606,37 @@ return function(H, ui, K)
       end
       self:mapEntrances(layout,model,px,py)
     end
-    if px and model.canScan and focus==model.player then
+    model.rideButton,model.scanButton=nil,nil
+    if px and model.coasterReady and focus==model.player and model.coasterReady() then
+      local label=translate("RIDE")
+      local w=max(28,self:partyInfoWidth(label)+8)
+      local left,top=floor(px-w/2),py-26
+      self:v4Pill(label,left,top,colors.green,{w=w,raw=true})
+      model.rideButton={x=left,y=top,w=w}
+    elseif px and model.canScan and focus==model.player then
       if model.scanProgress and model.scanProgress<1 then
         K.setc(colors.greenLight)
         local sx,sy=px,py
         if model.scanOrigin then sx,sy=markerPoint(layout,model.scanOrigin) end
-        local range=model.scanReach and model.scanReach*math.sqrt(2) or math.sqrt(41)
+        local range=model.scanRadius or math.sqrt(41)
         G.circle("line",sx,sy,max(13,layout.tileSize*range*model.scanProgress))
-      elseif model.scanHint and not (model.walk and model.walk.node) then
+      elseif model.scanHint and not nearby and not (model.walk and model.walk.node) then
         local label=translate("SCAN")
         local lw=max(24,self:partyInfoWidth(label)+8)
         local left=max(2,min(238-lw,floor(px-lw/2)))
         local top=py<72 and py+14 or py-26
-        self:v4Pill(label,left,top,cg(self) and self.tok.acc.M or colors.green,{w=lw,raw=true})
+        -- At normal zoom the hint covers the next two or three cells.
+        -- Keep visible markers clear of the label, including pickups.
+        for _,marker in ipairs(model.markers or {}) do
+          if marker.x and marker.y and marker.kind~="filled" and not marker.hitOnly then
+            local sx,sy=markerPoint(layout,marker)
+            if sx>=left-4 and sx<left+lw+4 and sy>=top-4 and sy<top+15 then nearby=true;break end
+          end
+        end
+        if not nearby then
+          self:v4Pill(label,left,top,cg(self) and self.tok.acc.M or colors.green,{w=lw,raw=true})
+          model.scanButton={x=left,y=top,w=lw}
+        end
       end
     end
     if model.walk and model.walk.focus and model.walk.focus.kind and not model.overview.cave then
@@ -597,7 +659,11 @@ return function(H, ui, K)
   local baseMotion = H.explorerMotionKey
   function H:explorerMotionKey(model, player)
     if not OWN then return baseMotion(self, model, player) end
-    return stockMotionKey(layoutOf(model, player), player)
+    local key=stockMotionKey(layoutOf(model, player), player)
+    -- The last movement frame can already have the landing coordinates
+    -- while boarding is still locked until the native step finishes.
+    if key and model.coasterReady and model.coasterReady() then return key..":ride" end
+    return key
   end
 
   ---------------------------------------------------------------------------
@@ -605,7 +671,7 @@ return function(H, ui, K)
   ---------------------------------------------------------------------------
   local HIDDEN_G = { "..#..", ".#.#.", "#.#.#", ".#.#.", "..#.." }
   -- Compass chip: which way and how many steps from the player.
-  local function compass(self, x, y, player, target, accent)
+  local function compass(self, x, y, player, target, accent, approach)
     if not (player and target and player.x and player.y and target.x and target.y) then return end
     local colors = self.colors
     local dx, dy = target.x - player.x, target.y - player.y
@@ -630,10 +696,14 @@ return function(H, ui, K)
       R(cx - 1, cy - 1, 3, 3, colors.outline)
     end
     local text = steps <= 1 and translate("HERE") or (steps .. " " .. translate("STEPS"))
+    if approach~=nil then
+      text=type(approach)=="string" and translate(approach) or not approach and "--" or approach==0 and translate("HERE")
+        or approach==1 and translate("1 STEP") or string.format(translate("%d STEPS"),approach)
+    end
     self:partyInfo(self:fitPartyInfo(text, 50), x - 10, y + d + 1, colors.mutedInk, d + 20, "center")
   end
 
-  local function infoCard(self, accent, seatDraw, name, status, statusTint, kind, where, kindGlyph, player, target, destination)
+  local function infoCard(self, accent, seatDraw, name, status, statusTint, kind, where, kindGlyph, player, target, destination, approach)
     local colors = self.colors
     self.v4SummaryWindow(self, MAP_X, 97, MAP_W, 113, accent)
     CIRC(13, 103, 46, colors.outline)
@@ -646,7 +716,7 @@ return function(H, ui, K)
     self:partyName(a, 66, 102, colors.ink, nameW)
     if b and #b > 0 then self:partyName(b, 66, 115, colors.ink, nameW) end
     self:v4Pill(status, 66, b and 131 or 120, statusTint, { maxW = 150 })
-    compass(self, 186, 108, player, target, accent)
+    compass(self, 186, 108, player, target, accent, approach)
     -- "marked on the map" note under the name, tied to the map above
     local my = b and 145 or 135
     ART({ ".ooo.", "o###o", "o#w#o", "o###o", ".o#o.", "..o.." }, 66, my + 2,
@@ -909,7 +979,7 @@ return function(H, ui, K)
 
   local function rowRect(model,i)
     local wild = model.view=="wild"
-    local w = wild and 60 or 80
+    local w = wild and 60 or model.view=="items" and #model.rows==1 and 152 or 80
     local count = min(#model.rows,wild and 4 or 3)
     local top = (wild or model.pages>1 or model.itemProgress and model.view=="items"
       and (model.itemProgress.optional or 0)>0) and 157 or 144
@@ -947,7 +1017,7 @@ return function(H, ui, K)
         if model.drawActor then model.drawActor(row,cx,y+15,1.5,false,24) end
       else
         self:v4ItemInSeat({icon=row.kind=="hidden" and "item" or row.icon or "item",
-          label=row.displayLabel or row.label},cx,y+15,24,c.amberLight)
+          itemSprite=row.itemSprite,label=row.displayLabel or row.label},cx,y+15,24,c.amberLight)
       end
       local name = row.kind=="hidden" and not row.done and translate("HIDDEN") or row.displayLabel or row.label or ""
       label(self,name,x+3,y+30,w-6,13,c.ink)
@@ -968,7 +1038,7 @@ return function(H, ui, K)
       if model.canPickUp then
         local pressed = self:beginPress(13,158,104,46,true)
         self:v4Key(13,158,104,46)
-        self:partyInfoCentered(self:fitPartyInfo(translate(model.selected.dsGift and "GO TALK" or "GO PICK UP"), 92), 19,159,92,44,self.colors.green)
+        self:partyInfoCentered(self:fitPartyInfo(translate(model.selected.stepGift and "WALK" or model.selected.dsGift and "GO TALK" or "GO PICK UP"), 92), 19,159,92,44,self.colors.green)
         self:endPress(pressed)
       end
       if model.selectedMarker and not model.selected.remote and not model.overview.disabled
@@ -1016,7 +1086,7 @@ return function(H, ui, K)
         selected.apricorn and translate("REGROWS DAILY") or nil)
       return true
     elseif view == "items" then
-      local status = statusOf(selected, "items")
+      local status = model.pickupSteps==false and (model.pickupReason or "PATH BLOCKED") or statusOf(selected, "items")
       local kind = selected.needsItemName and "NPC TRADE" or selected.gift and "NPC GIFT" or selected.kind == "hidden" and "HIDDEN" or "VISIBLE"
       infoCard(self, hex("e8a030"), function(cx, cy)
         if selected.wonderGift and not selected.itemId and model.drawActor then
@@ -1024,7 +1094,7 @@ return function(H, ui, K)
           return
         end
         self:v4ItemInSeat({ icon = selected.kind == "hidden" and "item" or selected.icon or "item",
-          label = selected.displayLabel or selected.label }, cx, cy, 42, colors.amberLight)
+          itemSprite = selected.itemSprite, label = selected.displayLabel or selected.label }, cx, cy, 42, colors.amberLight)
       end, selected.displayLabel or selected.label or "", status, statusColor(self, status), kind,
         (selected.location and selected.location ~= "MARKED ON MAP") and selected.location or "ON THIS MAP",
         selected.kind == "hidden" and function(x, y)
@@ -1032,8 +1102,8 @@ return function(H, ui, K)
         end or function(x, y)
           ART({ ".ooo.", "o.#.o", "o###o", "o.#.o", ".ooo." }, x, y, { o = colors.outline, ["#"] = hex("4888e0") })
         end, model.player, selected.remote and model.selectedMarker or not selected.remote and selected,
-        selected.giver or selected.remote and selected.location or not selected.done and selected.needsItemName
-          and string.format(translate("BRING %s"),selected.needsItemName))
+        selected.stepGift and translate("STORY EVENT") or selected.giver or selected.remote and selected.location or not selected.done and selected.needsItemName
+          and string.format(translate("BRING %s"),selected.needsItemName), model.pickupSteps)
       if selected.remote and not model.overview.disabled and not selected.outsideMap and selected.x ~= nil and selected.y ~= nil then
         local pressed = self:beginPress(123, 158, 104, 46, true)
         self:v4Key(123, 158, 104, 46)
@@ -1050,7 +1120,7 @@ return function(H, ui, K)
         if model.drawActor then model.drawActor(selected, cx, cy, 2, false, 40) end
       end, selected.label or "", status, statusColor(self, status), "TRAINER", where, function(x, y)
         ART({ ".ooo.", "o###o", ".ooo.", "o###o", "o###o" }, x, y - 1, { o = colors.outline, ["#"] = hex("e05848") })
-      end, model.player, selected)
+      end, model.player, not selected.offDeck and selected, selected.offDeck and translate("OTHER FLOOR"))
       return true
     end
 
@@ -1076,7 +1146,7 @@ return function(H, ui, K)
         return "recenter"
       end
       local top=model.placeY or 29
-      if y>=top and y<top+18 and x>=5 and x<(model.placeRight or 0) then return "label" end
+      if y>=top and y<top+18 and x>=(model.placeX or 5) and x<(model.placeRight or 0) then return "label" end
       if model.overview.disabled then return nil end
       local focus=focusOf(model)
       local layout=model.walkLayout or layoutOf(model)
@@ -1090,11 +1160,24 @@ return function(H, ui, K)
           if read and (read.x~=m.x or read.y~=m.y) then return nil end
           return "person",marker
         end
-        if m.kind=="warp" or m.kind=="sign" then return nil end
+        if m.kind=="warp" or m.kind=="cannon" or m.kind=="sign" or m.source and m.source.storyTrainer then return nil end
+        -- At eight pixels per tile, the scan radius covers neighboring
+        -- items. Keep the player tile for scanning and honor exact pickups.
+        if layout and model.player and (m.kind=="item" or m.kind=="hidden" and m.scanned)
+            and not m.found and (m.x~=model.player.x or m.y~=model.player.y)
+            and floor((x-layout.left)/layout.tileSize)==m.x
+            and floor((y-layout.top)/layout.tileSize)==m.y then return "marker",marker end
       end
       if layout and model.player and model.canScan and focus==model.player then
+        local scan=model.scanButton
+        if scan and x>=scan.x and x<scan.x+scan.w and y>=scan.y and y<scan.y+11 then
+          return "player_scan"
+        end
         local px,py=markerPoint(layout,model.player)
-        if (x-px)^2+(y-py)^2<=12^2 and not (model.readTile and model.readTile(model,x,y)) then
+        -- Use the avatar drag target on compact DS grids. The wider
+        -- scanner circle would consume a one-step walk to a switch.
+        local radius=model.mapFull and model.scanRadius and math.min(12,math.max(6,layout.tileSize/2)) or 12
+        if (x-px)^2+(y-py)^2<=radius^2 and not (model.readTile and model.readTile(model,x,y)) then
           return "player_scan"
         end
       end

@@ -55,12 +55,22 @@ return function(H, ui, draw, icons)
     end
     self:partyInfo(translate("VS"), VS_LEFT, 9, colors.ink, VS_WIDTH, "center")
     if enemyTeam and enemyTeam.wild then
-      self:partyInfo(translate("WILD"), WILD_LEFT, 3, colors.green,
-        WILD_WIDTH, "center")
-      local detail = tostring(enemyTeam.name or translate("POKEMON"))
-      if enemyTeam.level then detail = detail .. " " .. self:levelText(enemyTeam.level) end
-      self:partyInfo(self:fitPartyInfo(detail, WILD_WIDTH),
-        WILD_LEFT, 15, colors.ink, WILD_WIDTH, "center")
+      local function wildRow(mon, y)
+        local detail = tostring(mon.name or mon.species or translate("POKEMON"))
+        if mon.level then detail = detail .. " " .. self:levelText(mon.level) end
+        local width = WILD_WIDTH - (mon.shiny and 10 or 0)
+        detail = self:fitPartyInfo(detail, width)
+        local left = WILD_LEFT + WILD_WIDTH - width
+        if mon.shiny then self:shinySparkle(left + math.floor((width - self:partyInfoWidth(detail)) / 2) - 6, y + 6, true) end
+        self:partyInfo(detail, left, y, colors.ink, width, "center")
+      end
+      if enemyTeam.partner then
+        wildRow(enemyTeam, 3)
+        wildRow(enemyTeam.partner, 15)
+      else
+        self:partyInfo(translate("WILD"), WILD_LEFT, 3, colors.green, WILD_WIDTH, "center")
+        wildRow(enemyTeam, 15)
+      end
     else
       for slot = 1, 6 do
         self:battleTeamBall(FOE_LEFT + 4 + (slot - 1) * 11, 20,
@@ -205,7 +215,9 @@ return function(H, ui, draw, icons)
   function H:battleFullStatuses(player, enemy, drawPortrait,
       playerTeam, enemyTeam, lines, battlers)
     self:battleTeamStrip(playerTeam, enemyTeam)
-    if battlers then
+    if battlers and battlers.formation then
+      self:formationStatuses(battlers,drawPortrait)
+    elseif battlers then
       for _, mon in ipairs(battlers) do
         self:battleCompactStatus(mon, 6 + mon.id % 2 * 116,
           33 + math.floor(mon.id / 2) * 41, drawPortrait)

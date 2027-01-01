@@ -11,6 +11,7 @@ M.FORMAT = 1
 M.FULL_ODDS = 8192
 M.BOOSTED_ODDS = 64
 M.INTERNATIONAL_ROLLS = 5
+M.UNOVA_ROLLS = 6
 M.ANY = "*"
 M.LOG_LIMIT = 60
 M.HUNT_LIMIT = 24
@@ -54,9 +55,9 @@ function M.count(hunt)
 end
 local function fullRolls(hunt)
   -- International hatches are a subset of hatches. One egg is one
-  -- encounter, with up to four additional rolls in Game4.
+  -- encounter, with four extra rolls in Johto and five in Unova.
   local base = max(0, M.count(hunt) - (hunt.boosted or 0))
-  return base + min(base, hunt.international or 0) * (M.INTERNATIONAL_ROLLS - 1)
+  return base + min(base, hunt.international or 0) * ((hunt.internationalRolls or M.INTERNATIONAL_ROLLS) - 1)
 end
 
 -- Probability that at least one roll so far was shiny.
@@ -143,6 +144,7 @@ local function cleanHunt(raw)
   for _, field in ipairs({ "battles", "hatches", "boosted", "others", "phases", "time" }) do
     hunt[field] = max(0, hunt[field])
   end
+  if raw.internationalRolls == M.UNOVA_ROLLS then hunt.internationalRolls = M.UNOVA_ROLLS end
   hunt.international = min(hunt.hatches,max(0,int(raw.international,0)))
   settleCorrection(hunt)
   hunt.lastAt = int(raw.lastAt, nil)
@@ -289,7 +291,10 @@ function M.observe(state, event, now)
         if event.boosted then hunt.boosted = hunt.boosted + 1
         else
           hunt.hatches = hunt.hatches + 1
-          if event.international then hunt.international=(hunt.international or 0)+1 end
+          if event.international then
+            hunt.international = (hunt.international or 0) + 1
+            if event.generation == 5 then hunt.internationalRolls = M.UNOVA_ROLLS end
+          end
         end
       else
         hunt.battles = hunt.battles + 1

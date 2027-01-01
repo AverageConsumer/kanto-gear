@@ -199,11 +199,15 @@ return function(
       local window=ds:fieldLevelWindow(menu)
       if window then levelStats,levelGain=ds:levelResult(window) end
     end
-    if ds and ds.four then
-      ds.titleModel=ds:titleChoices(menu)
+    if ds and (ds.four or ds.generation==5) then
+      ds.titleModel=ds.four and ds:titleChoices(menu) or nil
       ds.promptModel=ds:fieldPrompt(menu)
-      ds.listModel=THEME.style=="hgss" and ds:fieldList(menu,THEME.hgss) or nil
+      ds.listModel=ds.four and THEME.style=="hgss" and ds:fieldList(menu,THEME.hgss) or nil
       local model=ds.titleModel or ds.promptModel or ds.listModel
+      if model and model.stats then
+        levelStats,levelGain=model.stats,model.gain
+        model=nil
+      end
       if model then
         render.G.push()
         if THEME.style=="hgss" then
@@ -211,7 +215,7 @@ return function(
           THEME.hgss.v4Page=nil
           THEME.hgss:setTouch(nil,nil,false)
           THEME.hgss:v4Backdrop(1)
-          THEME.hgss:headerBar(THEME:translate("CHOOSE"))
+          THEME.hgss:headerBar(THEME:translate(model.header or model.mode and #model.entries==1 and "CONTINUE" or "CHOOSE"))
           local focus=THEME.hgss.nativeFocus
           THEME.hgss.nativeFocus=true
           THEME.hgss:choiceScreen(model)
@@ -234,7 +238,20 @@ return function(
       local destination=ds:blackoutDestination(menu)
       local slab=ds:inscription(menu)
       local entry=ds:dexRegistration(menu)
-      if (ride or destination or slab or entry) and THEME.style=="hgss" then
+      if ds.generation==5 and menu==ds.game.fishing then
+        local bite=menu.bite~=nil
+        local message=ds.game.mode=="dialogue"
+        if THEME.style=="hgss" then
+          render.G.push()
+          render.G.scale(session.canvas:getWidth()/240,session.canvas:getHeight()/216)
+          THEME.hgss:fishingPrompt(bite,message)
+          render.G.pop()
+        else
+          header(THEME:translate("FISH"))
+          centered(bite and "!" or "...",54,render.INK)
+          button(4,82,152,34,THEME:translate((message or bite) and "TAP ANYWHERE / A" or "WAIT"),bite,true)
+        end
+      elseif (ride or destination or slab or entry) and THEME.style=="hgss" then
         render.G.push()
         render.G.scale(session.canvas:getWidth()/240,session.canvas:getHeight()/216)
         if entry then THEME.hgss:dexRegistration(entry,render.G)
@@ -276,7 +293,9 @@ return function(
       render.G.push(); render.G.scale(THEME.hgssScale, THEME.hgssScale)
     end
     local mode, top, fade = screenState()
-    THEME.nativeFocus = not session.battle or customBattleLayout()
+    local ds = displayRuntime.ds
+    local pickerFocus = ds and ds.splitAvailable and ds.panel ~= nil
+    THEME.nativeFocus = not session.battle or customBattleLayout() or pickerFocus == true
     local summary = displayRuntime.summaryContext(compat.isScreen(top, "summary") and top or nil)
     local hgssSummary = THEME.style == "hgss" and summary
       and compat.summary.supports(summary, session.game)
@@ -301,7 +320,7 @@ return function(
     local pressTouch
     if THEME.style == "hgss" then
       THEME.hgss.nativeFocus = session.battle ~= nil
-        and (customBattleLayout() or displayRuntime.ds and displayRuntime.ds.four and displayRuntime.ds.splitAvailable)
+        and (customBattleLayout() or pickerFocus or ds and ds.four and ds.splitAvailable)
         and not session.battle.nativeUnsupported
       local owned = learn or naming or levelStats or session.battle or fieldPp
         or fieldParty or hgssSummary or pcKind or startMenu
@@ -311,7 +330,7 @@ return function(
         and not choice and not battlePanel
         and session.battle.prompt ~= "menu" and session.battle.prompt ~= "moves"
         and session.battle.prompt ~= "safari" and session.battle.prompt ~= "mimic"
-        and session.battle.prompt ~= "forget"
+        and session.battle.prompt ~= "forget" and session.battle.prompt ~= "target"
       local blocked = displayRuntime.noticeShadeActive() or unsupportedSpecial or battleLocked or session.battle and (session.battle.nativeUnsupported or session.battle.nativeInputLocked)
         or session.battle and top and top.isTextBox and not choice
         or session.battle and top and top ~= battleState() and not top.isTextBox

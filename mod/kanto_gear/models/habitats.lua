@@ -47,7 +47,9 @@ end
 
 function Habitats.plan(appearances, currentMap, period, visited, methods, swarm, contestDay, safariArea)
   local rows, matching, signature = {}, {}, {}
-  local effort = { WALK = 1, CONTEST = 1, SURF = 2, OLD = 3, GOOD = 3,
+  local effort = { WALK = 1, ["DARK GRASS"] = 1, PHENOMENON = 4,
+    ["SURF RIPPLE"] = 4, FISH = 3, ["FISH RIPPLE"] = 4,
+    CONTEST = 1, SURF = 2, OLD = 3, GOOD = 3,
     SUPER = 3, HEADBUTT = 4, ["RARE TREE"] = 5, ["SECRET TREE"] = 5, ["ROCK SMASH"] = 5, ROAMING = 6 }
   -- Don't show a second, unavailable percentage for a species that
   -- already has this method and time in today's version of the bank.

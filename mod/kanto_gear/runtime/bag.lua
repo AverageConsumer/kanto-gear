@@ -18,7 +18,7 @@ return function(
         or (kind == "heal" or kind == "full_restore" or kind == "revive" or kind == "pp") and "medicine"
         or "item"
     end
-    if displayRuntime.ds and displayRuntime.ds.four and def then
+    if displayRuntime.ds and def then
       if def.pocket == "BERRY" then return "berry" end
       if def.pocket == "KEY_ITEM" then return "key" end
       if def.pocket == "MEDICINE" then
@@ -96,7 +96,7 @@ return function(
     local label = name or def.name or tostring(id):gsub("_", " ")
     -- Translate only the numbered machine label. Keep the host item key
     -- and the move name from the cartridge for teaching and inventory.
-    if displayRuntime.ds and displayRuntime.ds.four and def.pocket == "TM_HM" then
+    if displayRuntime.ds and def.pocket == "TM_HM" then
       local prefix, number = label:match("^([TH]M)(%d+)$")
       if number then label = THEME:format(prefix .. "%s", number) end
     end
@@ -229,13 +229,9 @@ return function(
     return out
   end
 
-  -- Game path [Gen 1/2/3]: use the active native action catalogue; only Gen 2/3 support held-item and registration workflows.
+  -- Each adapter supplies the actions supported by its game.
   function displayRuntime.bagActions(itemId)
-    if displayRuntime.ds and displayRuntime.ds.four then return displayRuntime.ds:itemActions(itemId) end
-    if displayRuntime.ds then
-      return displayRuntime.ds.usable and displayRuntime.ds.usable[itemId]
-        and { { id = "use", label = THEME:translate("USE"), enabled = true } } or {}
-    end
+    if displayRuntime.ds then return displayRuntime.ds:itemActions(itemId) end
     local def = session.game.data and session.game.data.items and session.game.data.items[itemId] or {}
     local source
     if displayRuntime.gen3 then source = displayRuntime.gen3Ui:bagActions(itemId)
@@ -281,7 +277,7 @@ return function(
     if action == "use" then return displayRuntime.useBagItem(itemId) end
     -- Giving/discarding must never become the last successfully used item.
     displayRuntime.recentItem.pending, displayRuntime.bag.pending = nil, nil
-    if displayRuntime.ds and displayRuntime.ds.four then
+    if displayRuntime.ds then
       local ok=displayRuntime.ds:bagAction(itemId,action,function(index)
         -- Follow the item even when Gear and the native picker have
         -- different page sizes because of the Last Used shortcut.
@@ -449,7 +445,7 @@ return function(
     render.G.push()
     render.G.scale(1 / THEME.hgssScale, 1 / THEME.hgssScale)
     THEME.hgss:bag(model)
-    if displayRuntime.ds and displayRuntime.ds.four then displayRuntime.drawnBag=model end
+    if displayRuntime.ds then displayRuntime.drawnBag=model end
     render.G.pop()
   end
 

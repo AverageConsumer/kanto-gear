@@ -12,7 +12,7 @@ return function(H, G, translate, format)
     SERVICE = { .36, .42, .53, 1 }, TUTOR = { .36, .42, .53, 1 }, TIDE = { .16, .55, .72, 1 },
   }
   H.calendarTagTint = TAG_TINT
-  local PERIOD = { MORN = "MORNING", DAY = "DAY", NITE = "NIGHT" }
+  local PERIOD = { MORN = "MORNING", DAY = "DAY", EVENING = "EVENING", NITE = "NIGHT" }
 
   -- White on a dark key, ink on a light one (C-Gear's dark accents are pale).
   local function onKey(self, tint)

@@ -58,7 +58,7 @@ return function(
   local function areaName(id)
     local entry = locationEntry(id)
     local name = (entry and (entry.name or entry.label))
-      or displayRuntime.ds and displayRuntime.ds.four and displayRuntime.ds:mapName(id)
+      or displayRuntime.ds and displayRuntime.ds:mapName(id)
       or id or "KANTO"
     name = tostring(name):gsub("<LF>", " "):gsub("\n", " ")
     return fit(name, 23)

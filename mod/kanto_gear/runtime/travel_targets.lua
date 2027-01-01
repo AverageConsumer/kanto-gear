@@ -10,7 +10,7 @@ return function(display,compat,session,assist)
     if id==session.mapId then return not display.caveMask() end
     -- Match Cave.active. Individual checklist permissions never lift darkness.
     if session.discoveryPolicy.mode~="spoiler" then
-      if display.ds and display.ds.four then
+      if display.ds and (display.ds.four or display.ds.generation==5) then
         if display.ds:darkCave(id) then return false end
       elseif display.gen3 then
         local def=display.travelAtlas().maps[id]
@@ -29,11 +29,30 @@ return function(display,compat,session,assist)
   -- actor is never the object the host will actually talk to.
   function T.pickup(row)
     local ds=display.ds
-    if not ds or not ds.four or not row or row.kind~="item" or not row.id or not row.itemId
+    if ds and ds.generation==5 and ds.unovaRoute and row and row.kind=="hidden" then
+      local e=display.explorer
+      local scanned=e and e.scanMapId==row.mapId and e.scanRevealed and e.scanRevealed[row.key]
+      if row.remote or row.mapId~=session.mapId or row.done or row.available==false or row.outsideMap
+          or not row.itemId or not row.x or not row.y or type(row.id)~="string"
+          or row.id:match("^(ZONE_%d+)_hidden_%d+$")~=row.mapId or not T.allowed(row.mapId)
+          or not assist("items") or not (assist("hidden_items") or scanned and assist("item_radar") and ds:hasItemfinder()) then return end
+      return {mapId=row.mapId,id=row.id,kind=row.kind,itemId=row.itemId,x=row.x,y=row.y,key=row.key}
+    end
+    local pokemon=ds and ds.generation==5 and row and row.kind=="pokemon" and row.dsGift and row.species
+    if not ds or not (ds.four or ds.generation==5 and ds.unovaRoute) or not row or not row.id
+        or not pokemon and (row.kind~="item" or not row.itemId or not assist("items"))
         or row.done or row.available==false or row.outsideMap or not row.mapId
-        or not assist("items") or not T.allowed(row.mapId) then return end
+        or not T.allowed(row.mapId) then return end
+    if ds.generation==5 and row.stepGift then
+      if not row.dsGift or row.remote or not assist("gifts") or not ds:unovaGiftTrigger(row) then return end
+      return {mapId=row.mapId,id=row.id,kind="item",itemId=row.itemId,script=row.script,stepGift=true,dsGift=true}
+    elseif ds.generation==5 and row.dsGift then
+      if row.remote or not ds.unovaGiftActor or not ds:unovaGiftActor(row) then return end
+    elseif ds.generation==5 and (row.remote or not row.x or not row.y
+        or type(row.id)~="string" or not row.id:match("^ZONE_%d+_obj_%d+$")
+        or row.id:match("^(ZONE_%d+)_")~=row.mapId) then return end
     if row.dsGift and (not assist("gifts") or not row.actorId or not row.script) then return end
-    return {mapId=row.mapId,id=row.id,kind="item",itemId=row.itemId,dsGift=row.dsGift,
+    return {mapId=row.mapId,id=row.id,kind=row.kind,species=row.species,itemId=row.itemId,dsGift=row.dsGift,
       script=row.script,actorId=row.actorId,x=row.x,y=row.y}
   end
 
@@ -45,6 +64,8 @@ return function(display,compat,session,assist)
     elseif row.kind=="warp" and row.border and row.toMap and row.anchor then
       return {kind="warp",mapId=row.mapId,border=row.border,toMap=row.toMap,anchor=row.anchor,
         worldX=row.worldX,worldZ=row.worldZ}
+    elseif row.kind=="sign" and display.ds and display.ds.generation==5 then
+      if row.id and row.script then return {kind="sign",mapId=row.mapId,id=row.id,script=row.script} end
     elseif row.kind=="sign" or row.kind=="inspect" then
       local event=row.event or row
       return {kind=row.kind,mapId=row.mapId,x=event.x,z=event.z,id=event.id}
@@ -58,7 +79,7 @@ return function(display,compat,session,assist)
     if session.page~="LOCAL" and not display.openHomeApp("explorer") then return end
     if display.explorer.locationPreview then display.clearExplorerSnapshot() end
     display.explorer.selected=nil
-    display.beginJourney({id=target.mapId,ds=ds.ids.mapNumber(target.mapId),
+    display.beginJourney({id=target.mapId,ds=ds.generation==5 and target.mapId or ds.ids.mapNumber(target.mapId),
       name=row.label,interaction=target},false,display.explorerControls())
   end
 
@@ -71,12 +92,39 @@ return function(display,compat,session,assist)
     local z0=math.floor((l.innerY-l.top)/l.tileSize)
     local x1=math.ceil((l.innerX+l.innerW-l.left)/l.tileSize)-1
     local z1=math.ceil((l.innerY+l.innerH-l.top)/l.tileSize)-1
-    if x0>=0 and z0>=0 and x1<v.width and z1<v.height then return end
+    if ds.generation~=5 and x0>=0 and z0>=0 and x1<v.width and z1<v.height then return end
     local seen={}
     local function collect(x,z)
       local map=v.connectedLand(x,z)
       if not map or seen[map] then return end
       seen[map]=true
+      if ds.generation==5 then
+        if not T.allowed(map) then return end
+        local name=ds.lifecycle.mapNumber(ds.game,map)
+        local field=ds.game.field
+        local zone=name and field:zone(name)
+        if not zone then return end
+        local probe=ds:unovaProbe(name)
+        local function add(kind,px,py,obj,sprite)
+          local u,w=px-ds.origin.x,py-ds.origin.y
+          if u<x0 or u>x1 or w<z0 or w>z1 or v.connectedLand(u,w)~=map then return end
+          people[#people+1]={kind=kind,border=map,mapId=map,x=u,y=w,script=obj.script,
+            id=kind=="sign" and obj.id or nil,objectId=obj.id,trainer=obj.trainer,
+            source=sprite and {sprite=sprite,facing=obj.dir}}
+          keys[#keys+1]=table.concat({map,kind,obj.id,obj.script,u,w,tostring(sprite),tostring(obj.dir)},":")
+        end
+        for _,sign in ipairs(zone.signs or {}) do
+          local px,py=ds:unovaSign(probe,sign)
+          if px then add("sign",px,py,sign) end
+        end
+        for _,obj in ipairs(field:actors(probe)) do
+          local px,py,sprite,rock=Targets.unovaActor(ds,probe,zone,obj)
+          if px and not rock and obj.id and (not obj.trainer or assist("trainers")) then
+            add("person",px,py,obj,sprite)
+          end
+        end
+        return
+      end
       local id=ds.ids.map(map)
       if not id or not T.allowed(id) then return end
       local world=ds.game.world

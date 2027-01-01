@@ -1,5 +1,34 @@
 # HeartGold and SoulSilver integration checks
 
+## Phone recovery from the field menu on desktop Recomp 0.4.35
+
+- Simulated phone startup failure in both Johto editions. The pairing card covered the right side of the native field menu. Verified the card now clears on opening the field menu, remains hidden in Options and leaves the Kanto Gear recovery row accessible. Selected the row with controller actions and verified Combined with Auto layout and cleared phone state.
+
+## Silph Connect portraits on desktop Recomp 0.4.35
+
+- Checked the local trainer plate and center portrait in HeartGold with sprite 97 and SoulSilver with sprite 0 on isolated profiles. The host stores the trainer sprite instead of a gender field. Both portraits and the offline Room.buildAvatar result now match Host4. The host rejected link play with the installed mod. No live connection was made.
+
+## Item crosshair after the Unova change on Recomp 0.4.35
+
+- Tested the Route 34 Nugget in HeartGold and SoulSilver US. Recentered from the item card and separately from the expanded 27-step guide during the touch guard. The guide cleared, both players stayed at (367,417), no Surf action was issued and the Nugget count remained zero.
+
+## Johto regression after the Unova C-Gear change
+
+Recomp 0.4.35 desktop, development source 07998e0. Used separate disposable profiles and simulated companion touches in HeartGold US and SoulSilver US.
+
+- Started on Route 34 with Repel, a level 60 lead, the park visited and trainer flags set. Opened the Pokégear travel map, selected National Park and started a running trip. Both editions traversed maps 38, 76, 101, 39, 102 and 96 and reported Arrived at (40,86). Entry captures showed detailed terrain without a manual pan. No fallback warnings appeared. Tapped north to (40,82), south to (40,85) and the gate to reach map 102 at (25,3).
+- In independent runs on map 331, tapped the Day-Care Lady (9501) at tile center and again near the head, 0.17 tiles above the top edge of her cell. All four attempts opened her dialogue from (3,7).
+- Started a staged trainer fight against Gastly. Checked Moves, Team, Bag and Potion target selection. The host lower panel was hidden during each selection, the battlefield stayed visible, and backing out and sliding left nine Potions and 18 HP at turn zero. In separate battles Psychic spent one PP (10 to 9) and defeated Gastly at turn one. Zero mod errors.
+- These checks exercise the desktop companion. They do not measure handheld frame timing or prove every frame of every map transition.
+
+## Battle panel motion on Recomp 0.4.35
+
+- Opened the Bag by simulated touch against a staged shiny Gyarados in both desktop editions. Both used one slide from commands to Bag. Compared six frames per edition against the two unmodified menu images, with a stationary header and a moving seam. No mismatched pixels. Repeated the frame check for the party panel in HeartGold. These checks cover the companion canvas before scaling on the handheld.
+
+## Shiny Hunt after the wild pair changes
+
+- On Recomp 0.4.35 desktop, staged a level 30 shiny Gyarados with the host's scripted shiny option on disposable HeartGold and SoulSilver US profiles. Each recorded exactly one encounter and one find, showed the star beside Gyarados in the command strip and awarded First Shiny and Shiny First Try. No mod errors. This check starts the battle directly and does not play through the Lake of Rage event.
+
 ## SoulSilver US on Recomp 0.4.35
 
 Desktop companion with packaged Gear 1f19129, US IPGE ROM verified against Recomp's US revision. Used an isolated copy of the two-badge Tester fixture with the version set to soulsilver. Recomp loaded the profile as SoulSilver and selected encounter archive a/1/3/6. No personal saves used.

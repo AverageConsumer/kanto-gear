@@ -19,6 +19,8 @@ return function(
   end
 
   function displayRuntime.toolUnlocked(def)
+    if def.gen == 5 and not (displayRuntime.ds and displayRuntime.ds.generation == 5) then return false end
+    if def.gen == "ds" and not displayRuntime.ds then return false end
     if def.gen == 4 and not (displayRuntime.ds and displayRuntime.ds.four) then return false end
     local native = displayRuntime.gen3 or displayRuntime.ds
     if native then return native:toolUnlocked(def) end
@@ -103,6 +105,10 @@ return function(
         label = THEME:translate("ITEM RADAR"),
       }
     end
+    local ds = displayRuntime.ds
+    if ds and ds.hasCGear and ds:hasCGear() then
+      result[#result + 1] = { id = "cgear", icon = "pss", ready = true, label = "C-GEAR" }
+    end
     -- Keep the familiar order within each group, and use the same model for
     -- drawing and touch resolution as availability changes with the context.
     local ordered = {}
@@ -175,8 +181,16 @@ return function(
       if session.toolArmed then session.toolArmed, session.dirty = nil, true end
       return
     end
-    -- Game4 exposes Fly separately from availableFieldActions.
-    if displayRuntime.ds and displayRuntime.ds.four and THEME.style=="hgss"
+    local ds = displayRuntime.ds
+    if not unavailable and ds and ds.generation == 5 and ds.unovaFieldMove then
+      for _, id in ipairs({"dive", "flash"}) do
+        if not displayRuntime.availableTool(nextTools,id) and ds:unovaFieldMove(id) then
+          nextTools[#nextTools+1]={id=id,label=id:upper(),partyMove=true}
+        end
+      end
+    end
+    -- Both DS engines expose Fly separately from availableFieldActions.
+    if ds and THEME.style=="hgss"
         and world.canFly and world:canFly() and not displayRuntime.availableTool(nextTools,"fly") then
       nextTools[#nextTools+1]={id="fly",label="FLY"}
     end
@@ -188,7 +202,7 @@ return function(
         and (action.id == "bicycle" and session.game.data.items or session.game.data.moves)
       local def = defs and defs[key]
       if action.label == key and def and def.name then action.label = def.name end
-      local context = {}
+      local context = action.partyMove and { "party" } or {}
       for _, rod in ipairs(action.rods or {}) do context[#context + 1] = rod.id end
       for _, source in ipairs(action.sources or {}) do
         context[#context + 1] = "s" .. source.slot

@@ -2,6 +2,89 @@ local DS = assert(loadfile("mod/kanto_gear/adapters/ds/init.lua"))()
 for _, name in ipairs({ "battle", "stamps", "gear", "calendar" }) do
   assert(loadfile("mod/kanto_gear/adapters/ds/" .. name .. ".lua"))()(DS)
 end
+-- Unova's visited zones can be absent from the current town map after reload.
+do
+  local encounters=assert(loadfile("mod/kanto_gear/runtime/encounters.lua"))()
+  local ds={generation=5,mapName=function(_,id)
+    if id=="ZONE_155" then return "Pinwheel Forest" end
+  end}
+  local locations={}
+  local session={game={data={field={townMap={locations=locations}}}}}
+  local _,name=encounters(nil,nil,{isGen2=function() return false end},{ds=ds},
+    function(text) return text end,session)
+  assert(name("ZONE_155")=="Pinwheel Forest")
+  assert(name("ZONE_999")=="ZONE_999")
+  locations.ZONE_155={name="Custom Forest"}
+  assert(name("ZONE_155")=="Custom Forest")
+end
+-- Route 10 scenery keeps its own seasonal bank and skips only missing houses.
+do
+  local function prop(id)
+    if id==5 then error("Unknown Black building") end
+    return id
+  end
+  local scene={banks={[57]=prop},season=4,blocks={}}
+  function scene:block(i,z,p)
+    if self.blocks[i] then return self.blocks[i] end
+    local lookup=self.banks[57]
+    self.blocks[i]={lookup(69),lookup(p.id),lookup(6)}
+    return self.blocks[i]
+  end
+  local field={view=function() return scene end}
+  local ds=setmetatable({game={field=field}},{__index=DS})
+  ds:guardRouteTen()
+  local z={id=355,area=54}
+  local s=field:view()
+  local wrapped=s.block
+  ds:guardRouteTen()
+  assert(field:view().block==wrapped)
+  assert(not pcall(s.block,s,253,z,{id=5}))
+  assert(not pcall(s.block,s,254,{id=356,area=54},{id=5}))
+  local row=s:block(254,z,{id=5})
+  assert(row[1]==69 and row[2]==nil and row[3]==6 and row==scene.blocks[254])
+  assert(scene.banks[57]==prop and not pcall(prop,5))
+  scene.blocks={}
+  scene.banks[57]=function() error("other error") end
+  local ok,err=pcall(s.block,s,254,z,{id=5})
+  assert(not ok and tostring(err):find("other error",1,true))
+end
+-- Unova uses the Badge Case cells, including the polish level, without
+-- opening the native menu or modifying the player's card.
+do
+  local art,card="src.core.game5.menu.DexDetail","src.core.game5.CardData"
+  local oldArt,oldCard=package.loaded[art],package.loaded[card]
+  local player,cart={},{}
+  local ds=setmetatable({generation=5,game={player=player,cart=cart}},{__index=DS})
+  local loads,draws,depth,alpha=0,0,0
+  package.loaded[card]={fade=function(p) assert(p==player) return {240} end}
+  local palette
+  package.loaded[art]={art=function(g)
+    assert(g.cart==cart and g~=ds.game)
+    loads=loads+1
+    return {cell=function(path,tiles,cells,id,pal,x,y)
+      assert(path=="a/0/4/0" and tiles==27 and cells==45)
+      assert(x==0 and y==0 and depth==1)
+      palette=pal
+      draws=draws+1
+      if id==7 then error("missing cell") end
+    end}
+  end}
+  local function noop() end
+  local G={push=function() depth=depth+1 end,pop=function() depth=depth-1 end,
+    scale=noop,translate=noop,setColor=function(_,_,_,a) alpha=a end}
+  local function paint(owned,shine) assert(ds:drawBadge(G,0,20,20,owned,shine)) end
+  paint(false)
+  assert(alpha<1 and loads==1)
+  paint(true,ds:badgeShine()[1])
+  assert(alpha==1 and loads==1 and palette==2)
+  paint(true,96)
+  assert(loads==2 and palette==3)
+  paint(true,0)
+  assert(loads==3 and palette==4)
+  assert(not ds:drawBadge(G,7,0,0,true) and not ds:drawBadge(G,7,0,0,true))
+  assert(loads==3 and draws==5 and depth==0 and not next(player))
+  package.loaded[art],package.loaded[card]=oldArt,oldCard
+end
 local function word(label) return label end
 local Home = assert(loadfile("mod/kanto_gear/core/home_layout.lua"))()
 
@@ -147,6 +230,75 @@ local function adapter(four, native, count)
 end
 
 do
+  local host,gear={},{}
+  local b={mode="commands",draw=function()end,press=function(_,key)host[#host+1]=key end}
+  local ds=adapter(false,b)
+  local function send(key)gear[#gear+1]=key end
+  ds:splitBattle(true,send)
+  assert(ds:openPanel("party",{prompt="menu"}) and b.showCursor)
+  ds.panel={kind="party",back={kind="bag"}}
+  b:press("down");b:press("a");b:press("b");b:press("start")
+  assert(table.concat(gear,",")=="down,z,x" and #host==0)
+  ds.submitting=true;b:press("a");ds.submitting=nil
+  ds.panel.back.native=true;b:press("right");ds.panel.back.native=nil
+  b.mode="message";b:press("a");b.mode="commands"
+  ds:splitBattle(false);b:press("b")
+  ds:splitBattle(true,send);ds.panel=nil;b:press("up")
+  assert(table.concat(host,",")=="a,right,a,b,up" and #gear==3)
+end
+
+do
+  local ds=adapter(false)
+  local rows={
+    {key="left",choiceGroup="trainer:157",done=true,x=31},
+    {key="solo",choiceGroup="trainer:180"},
+    {key="right",choiceGroup="trainer:157",done=true,x=32},
+    {key="other"}
+  }
+  local entries=ds:trainerEntries(rows)
+  assert(#entries==3 and entries[1]==rows[1] and entries[2]==rows[2] and entries[3]==rows[4])
+  assert(#rows==4 and rows[3].key==entries[1].key and rows[3].x==32 and rows[1].x==31)
+end
+
+-- A trainer's victory flag is set after the battle, before the final
+-- dialogue closes. Refresh once when control returns, even if stationary.
+for _,four in ipairs({true,false}) do
+  local ds=adapter(four)
+  local phase,refreshes="battle",0
+  ds.world={}
+  function ds:player() return self.game.player end
+  function ds:battleNative() if phase=="battle" then return {} end end
+  ds.mod.world={}
+  function ds.mod.world:isBusy() return phase~="idle",phase end
+  function ds:refresh(all) assert(all); refreshes=refreshes+1 end
+  ds:gameView()
+  phase="dialog"
+  ds.syncScreens()
+  assert(not ds.fieldRevision and refreshes==0)
+  phase="idle"
+  ds.syncScreens()
+  assert(ds.stale and ds.fieldRevision==1 and refreshes==1)
+  ds.stale=nil
+  phase="moving"
+  ds.syncScreens()
+  phase="idle"
+  ds.syncScreens()
+  assert(not ds.stale and ds.fieldRevision==1 and refreshes==1)
+end
+
+-- Only a free switch can be declined by tapping the answer title.
+do
+  local battle={mode="ask",offered=true,picks={{label="SWITCH"},{label="KEEP BATTLING"}}}
+  local ds=adapter(false,battle)
+  local snap={prompt="party",canSwitch=true,party={{},{}}}
+  ds:syncPanel(snap)
+  assert(ds.panel.keepLabel=="KEEP BATTLING")
+  battle.mode,battle.offered="party",nil
+  ds:syncPanel(snap)
+  assert(not ds.panel.keepLabel)
+end
+
+do
   local picker = { forced = true, order = {2,1}, cursor = 2, page = "party", theirs = {} }
   local battle = { panel = picker }
   local ds, inputs = adapter(true, battle)
@@ -244,6 +396,191 @@ assert(black:battlePrompt() == "moves")
 assert(adapter(false, { mode = "moves", picks = {} }):battlePrompt() == nil)
 assert(adapter(false, { mode = "bag" }):battlePrompt() == nil)
 
+-- The next battle snapshot must not restart a slide which has already
+-- captured the live bag or party, or its return to the command menu.
+do
+  local function noop() end
+  local ds=adapter(false)
+  local runtime={ds=ds,home={},explorer={},moveLearnScreen=noop}
+  local session={battle={prompt="menu"}}
+  dofile("mod/kanto_gear/runtime/motion.lua")({style="hgss"},nil,{isScreen=noop},noop,
+    noop,runtime,nil,noop,noop,noop,nil,function() return "locked",ds.panel end,session)
+  local root=runtime.motionKey()
+  for kind,field in pairs({bag="itemIndex",party="partyIndex"}) do
+    ds.panel={kind=kind,index=1}
+    assert(runtime.battlePanel()==kind)
+    local opened=runtime.motionKey()
+    assert(opened~=root)
+    session.battle[field]=1
+    assert(runtime.motionKey()==opened)
+    ds.panel.index=2
+    assert(runtime.motionKey()~=opened)
+    ds.panel=nil
+    assert(runtime.motionKey()==root)
+    session.battle[field]=nil
+  end
+end
+
+-- Shiny Hunt observes both wild opponents once, including a late
+-- snapshot and two identical species. A shiny ally is never a find.
+for _,four in ipairs({true,false}) do
+  local events,writes={},0
+  local oldLove=love
+  love={timer={getTime=function()return 1 end}}
+  local ds=adapter(four)
+  local hunt=dofile("mod/kanto_gear/features/shiny_hunt.lua")
+  local runtime={ds=ds,ShinyHunt=hunt}
+  local session={game={data={pokemon={}}}}
+  local mod={events={on=function(_,name,fn) events[name]=fn end},
+    log={info=function()end},save={set=function() writes=writes+1;return true end}}
+  dofile("mod/kanto_gear/runtime/shiny_hunt.lua")(nil,nil,nil,function()end,
+    {partyEgg=function()return false end},runtime,nil,nil,nil,mod,nil,session)
+  local data=runtime.shinyHunt.data
+  local target=hunt.setTarget(data,"WATCHOG","Watchog",1)
+  local first={id=1,side="enemy",species="WATCHOG",shiny=false}
+  local second={id=3,side="enemy",species="WATCHOG",shiny=true}
+  local snap={kind="wild",double=true,enemy=first,battlers={
+    {id=0,side="player",species="SNIVY",shiny=true},second,first},targets={3,1}}
+  ds.battle=function() if four then return snap end end
+  events["battle.started"]({kind="wild",double=true})
+  runtime.shinyObserveSnapshot(snap)
+  events["battle.started"]({kind="wild",double=true})
+  runtime.shinyObserveSnapshot(snap)
+  assert(data.encounters==2 and target.battles==2 and data.met==1 and writes==1)
+  assert(target.found and target.found.count==2 and data.log[1].kind=="target")
+  if not four then
+    local rows=ds:targetRows(snap)
+    assert(rows[1].shiny and not rows[2].shiny)
+  end
+  events["battle.ended"]({})
+  events["battle.started"]({kind="trainer",double=true})
+  runtime.shinyObserveSnapshot(snap)
+  assert(data.encounters==2 and writes==1)
+  love=oldLove
+end
+
+-- A mixed formation has no single move multiplier. Use the actual
+-- picks (field order, including allies), never the party roster.
+do
+  local a,b,c={},{},{}
+  local native={mode="moves",format=2,hero={},cursor=2,enemies={a,b},lanes={[a]=1,[b]=3}}
+  local ds=adapter(false,native)
+  ds.game.mode="battle"
+  ds.game.input={wasPressed=function(_,key) return key=="a" end}
+  ds.data.pokemon={A={types={"DARK"}},B={types={"FLYING"}},C={types={"FIRE"}}}
+  ds.data.type_chart={matchups={{attacker="ICE",defender="FLYING",multiplier=20},
+    {attacker="ICE",defender="FIRE",multiplier=5}}}
+  ds.data.moves.ICE_BEAM={index=58}
+  local v={format="triple",prompt="moves",battlers={{id=1,side="enemy",species="A"},
+    {id=5,side="enemy",species="B"},{id=0,side="player",species="C"}},
+    moves={{type="NORMAL",power=60},{id="ICE_BEAM",type="ICE",power=95}}}
+  local function rows(hints,details)
+    ds:prepareBattle(v,{type_hints=hints,enemy_details=details})
+    return ds:targetRows(v,hints)
+  end
+  rows(true)
+  assert(v.moves[1].effectiveness==10 and v.moves[2].effectiveness==nil)
+  ds:observeUnovaMove()
+  native.mode,native.picks,native.cursor="target",{b,a,c},1
+  v.prompt,v.targets="target",{5,1,0}
+  ds:observeUnovaMove()
+  local picked=rows(true)
+  assert(picked[1].effectiveness==20 and picked[2].effectiveness==10 and picked[3].effectiveness==5)
+  assert(not ds:targetRows(v,false)[1].effectiveness)
+  assert(not rows(false)[1].effectiveness)
+  native.picks={b,a,c}
+  assert(not rows(true)[1].effectiveness)
+  native.move=function(_,id) return id end
+  ds.unovaRules={multiplier=function(_,move,target) if move==58 and target==b then return 0 end end}
+  assert(ds:submitBattle({kind="move",slot=2}))
+  assert(rows(true,true)[1].effectiveness==0 and rows(true,false)[1].effectiveness==20)
+  native.hero={}
+  assert(not rows(true)[1].effectiveness)
+end
+
+-- The fourth command edits the previous order for later allies only.
+do
+  local native={mode="commands",canBack=true}
+  local ds=adapter(false,native)
+  local menu={prompt="menu",format="triple",active=4}
+  assert(ds:prepareBattle(menu).backToFirst)
+  native.canBack=false
+  assert(not ds:prepareBattle(menu).backToFirst)
+  native.canBack=true
+  native.mode="moves"
+  assert(not ds:prepareBattle(menu).backToFirst)
+end
+
+-- Rotation offers only the return direction after a turn. Never
+-- reinterpret a stale rotation as Shift (both use native key 5).
+do
+  local a,b,c={},{},{}
+  local native={mode="moves",script=true,hero=a,allies={a,b,c},
+    lanes={[a]=1,[b]=2,[c]=3},canTurn={[2]=3,[3]=2}}
+  local ds=adapter(false,native)
+  local pressed,checked
+  function native:tap(x,y,dual) assert(dual and y==172);pressed=x end
+  ds.game.mode,ds.game.battle="battle",native
+  function ds.game:checkBattle() checked=true end
+  local v={prompt="moves",battlers={{id=0,name="A"},{id=2,name="B"},{id=4,name="C"}}}
+  v.formation=ds:formation(v)
+  assert(v.formation[2].label=="C" and v.formation[3].label=="B")
+  assert(ds:pressFormation(v,2) and pressed==40 and checked)
+  native.canTurn={[3]=2}
+  assert(not ds:pressFormation(v,3))
+  v.formation=ds:formation(v)
+  assert(not v.formation[2] and not ds:pressFormation(v,2))
+  assert(ds:pressFormation(v,3) and pressed==120)
+  native.canTurn,native.canShift=nil,true
+  assert(not ds:pressFormation(v,2))
+  v.formation=ds:formation(v)
+  assert(v.formation.shift and not ds:pressFormation(v,3))
+  native.hero=b
+  assert(not ds:pressFormation(v,2))
+  native.hero=a
+  ds.game.cover=true
+  assert(not ds:pressFormation(v,2))
+  ds.game.cover=nil
+  assert(ds:pressFormation(v,2) and pressed==40)
+  native.canShift=false
+  assert(not ds:formation(v) and not ds:pressFormation(v,2))
+  native.canShift,native.tape=true,{playing=true}
+  assert(not ds:formation(v))
+end
+
+-- Game5 returns the available targets in cursor order, with enemy
+-- lanes mirrored. Two identical names must still resolve to distinct IDs.
+do
+  local b={mode="target",cursor=2,picks={{},{},{}}}
+  local ds=adapter(false,b)
+  local runtime={ds=ds}
+  local battle={prompt="target",format="double",active=0,targets={3,1,2},battlers={}}
+  for id=0,5 do
+    battle.battlers[id+1]={id=id,name="Same",side=id%2==0 and "player" or "enemy"}
+  end
+  local function inside(x,y,a,c,w,h) return x>=a and y>=c and x<a+w and y<c+h end
+  dofile("mod/kanto_gear/runtime/battle_touch.lua")(20,{style="hgss",hgssScale=1},
+    nil,nil,nil,nil,nil,nil,nil,nil,function() return "gear" end,runtime,nil,inside,
+    nil,nil,nil,{battle=battle})
+  local rows=ds:targetRows(battle)
+  assert(#rows==3 and rows[2].selected and not rows[1].selected)
+  local first,picks,actor=runtime.dsCommandAt(40,70)
+  assert(first==3 and picks==b.picks and actor==0)
+  assert(runtime.dsCommandAt(160,70)==1 and runtime.dsCommandAt(160,150)==2)
+  assert(not runtime.dsCommandAt(40,150) and runtime.dsCommandAt(10,10)=="back")
+  b.picks={{},{},{}}
+  assert(select(2,runtime.dsCommandAt(40,70))~=picks)
+  b.whole=true
+  local spread,title=ds:targetRows(battle)
+  assert(title=="CONFIRM" and spread[1].selected and spread[2].selected and spread[3].selected)
+  battle.format,battle.targets,b.whole="triple",{5,1,0,4},false
+  assert(runtime.dsCommandAt(30,70)==5 and runtime.dsCommandAt(180,70)==1)
+  assert(not runtime.dsCommandAt(120,70) and runtime.dsCommandAt(180,160)==4)
+  assert(runtime.dsCommandAt(30,160)==0)
+  b.mode="ask"
+  assert(not runtime.dsCommandAt(30,70))
+end
+
 local gold = adapter(true, { phase = "choose", menu = "field" })
 assert(gold:battlePrompt() == "menu")
 assert(adapter(true, { phase = "choose", menu = "command" }):battlePrompt() == "menu")
@@ -259,11 +596,12 @@ do
   local theme={}
   assert(loadfile("mod/kanto_gear/core/field_tools.lua"))()(theme)
   local icons=assert(loadfile("mod/kanto_gear/ui/skins/icon_art.lua"))()
-  local moves={milk_drink="MILK_DRINK",rock_climb="ROCK_CLIMB",chatter="CHATTER"}
+  local moves={dive="DIVE",milk_drink="MILK_DRINK",rock_climb="ROCK_CLIMB",chatter="CHATTER"}
   local test=adapter(true)
   for _,def in ipairs(theme.fieldTools.widgets) do
     if moves[def.action] then
-      assert(def.gen==4 and def.move==moves[def.action] and icons[def.icon])
+      local gen=({dive=5,milk_drink="ds"})[def.action] or 4
+      assert(def.gen==gen and def.move==moves[def.action] and icons[def.icon])
       local mon={moves={{id=def.move}}}
       test.save.party={mon}
       assert(test:toolUnlocked(def))
@@ -273,6 +611,34 @@ do
     end
   end
   assert(not next(moves))
+end
+do
+  local ds=adapter(false)
+  local g, mon, zone, calls=ds.game, {}, 241, 0
+  g.mode,g.background,g.quickSaveAllowed="field","field",function() return true end
+  g.player.services={dive={x=801,y=276}}
+  g.field={zone=function() return {id=zone} end}
+  ds.unovaServices={user=function(_,id) if id==291 or id==148 then return mon end end}
+  ds.unovaMoves={use=function() end}
+  ds.unovaDive={valid=function(s) return s.dive.x==801 end}
+  ds.unovaDark={lit=function(p) return p.services.flash end,uses=function() return zone==325 end}
+  function g:event(fn,id,user)
+    assert(fn==ds.unovaMoves.use and user==mon and id==(zone==325 and 148 or 291))
+    calls=calls+1
+  end
+  assert(ds:useUnovaFieldMove("dive"))
+  g.script=true
+  assert(not ds:useUnovaFieldMove("dive"))
+  g.script=nil
+  g.player.services.dive.x=0
+  assert(not ds:useUnovaFieldMove("dive"))
+  g.player.services.dive.x=801
+  zone=245
+  assert(not ds:useUnovaFieldMove("dive") and not ds:useUnovaFieldMove("flash"))
+  zone,g.player.services=325,{}
+  assert(ds:useUnovaFieldMove("flash"))
+  g.player.services.flash=true
+  assert(not ds:useUnovaFieldMove("flash") and calls==2)
 end
 assert(not gold:toolUnlocked({ item = "BICYCLE" }))
 gold.save.inventory.BICYCLE = 1
@@ -451,9 +817,21 @@ do
   player = { daycare = { egg = 77 } }
   display.pollNoticeSources(6)
   assert(count == 3, "a different slot owns its own notices")
+  display.ds.four = false
+  player = { services = {} }
+  handler() -- Unova gift
+  display.pollNoticeSources(7)
+  assert(count == 3)
+  player.services.eggWaiting = true
+  display.pollNoticeSources(8)
+  display.pollNoticeSources(9)
+  player.services.eggWaiting = nil
+  handler() -- collected
+  display.pollNoticeSources(10)
+  assert(count == 4)
   display.ds = nil
   handler()
-  assert(count == 4)
+  assert(count == 5)
 end
 
 facade:refreshBag({ badgeSet = { ["0"] = true } })
@@ -778,6 +1156,95 @@ facade.region = function() return "kanto" end
 model = facade:regionModel("Route 30")
 assert(model.width == 192 and model.playerX == -68 and model.pick(132, 50).id == "PEWTER_CITY")
 
+-- Unova compares the selected form against party members, excluding eggs.
+do
+  local ds=adapter(false)
+  local p={caught={}}
+  ds.player=function() return p end
+  ds.formData=function(_,name,form)
+    assert(name~="EGG")
+    return {name=name,dexEntry={heightText=form==1 and "22'08\"" or "1'08\"",
+      weightText=form==1 and "1433.0 lbs." or "13.0 lbs."}}
+  end
+  local look={species="GIRATINA",form=1}
+  local first={species="OSHAWOTT"}
+  ds.save.party={{isEgg=true,species="EGG"}}
+  assert(not ds:canCompareSize(look))
+  ds.save.party[2]=first
+  assert(ds:canCompareSize(look) and not ds:dexSize(487,look))
+  p.caught["487"]=true
+  local size=assert(ds:dexSize(487,look))
+  assert(size:current(look) and size.subject.height==272 and size.subject.weight==1433)
+  assert(#size.team==1 and size.team[1].height==20 and size.team[1].weight==13)
+  first.isEgg=true
+  assert(not size:current(look))
+  local page=assert(loadfile("mod/kanto_gear/ui/pages/pokedex.lua"))()
+  local model={view="size",reference={},teamCount=2}
+  assert(page.hit(model,30,166)=="team_prev" and page.hit(model,210,166)=="team_next")
+  model.teamCount=1
+  assert(not page.hit(model,210,166))
+end
+
+-- Only mark visible Unova habitats for the selected season. The source
+-- table also serves other seasons and must remain unmodified.
+do
+  local path="src.core.game5.menu.TownMap"
+  local old=package.loaded[path]
+  local places={{zone=1},{zone=2},{zone=3,secret=true}}
+  package.loaded[path]={places=function() return places end,
+    hidden=function(_,place) return place.secret end,
+    name=function(_,place) return "Route "..place.zone end}
+  local ds=adapter(false)
+  ds.game.field={mapName=function(_,id) return id end}
+  ds.lifecycle={mapId=function(_,id) return "ZONE_"..id end}
+  local a={{known=true,places={2,4,8}},{known=false,places={1,1,1}}}
+  local rows,mask=ds:unovaAreaRows(a,1,function(id) return id~="ZONE_2" end)
+  assert(#rows==1 and rows[1].name=="Route 1" and mask.known)
+  assert(mask.places[1]==2 and mask.places[2]==0 and mask.places[3]==0)
+  assert(a[1].places[2]==4 and a[1].places[3]==8)
+  rows,mask=ds:unovaAreaRows(a,2,function() return true end)
+  assert(#rows==0 and not mask.known and mask.places[1]==0)
+  package.loaded[path]=old
+  local page=assert(loadfile("mod/kanto_gear/ui/pages/pokedex.lua"))()
+  local model={view="area",dsArea={},areaWidth=200,seasonal=true}
+  assert(page.hit(model,30,33)=="l" and page.hit(model,135,33)=="r")
+  local action,point=page.hit(model,120,105.125)
+  assert(action=="place" and point.x==128 and point.y==100)
+  assert(not page.hit(model,120,160))
+  model.seasonal=false
+  assert(page.hit(model,30,33)=="place")
+end
+
+-- Unova uses separate shiny masks and a preferred look per species.
+do
+  local forms,info="src.core.game5.menu.DexForms","src.core.game5.menu.DexInfo"
+  local oldForms,oldInfo=package.loaded[forms],package.loaded[info]
+  local ds=adapter(false)
+  local p={seen={},seenForms={["585"]=3},seenShinyForms={},seenLooks={["585"]=1}}
+  ds.player=function() return p end
+  ds.number=function() return 585 end
+  ds.text=function() return nil end
+  package.loaded[info]={metric=function() return 585 end}
+  package.loaded[forms]={entries=function()
+    local rows={{kind="form",form=0,gender=0},{kind="form",form=1,gender=0}}
+    if p.seenShinyForms["585"] then rows[3]={kind="form",form=1,gender=1,shiny=true} end
+    return rows,p.dexShown and 3 or 1
+  end}
+  assert(not ds:dexForms("DEERLING"))
+  p.seen["585"]=true
+  local first=ds:dexForms("DEERLING")
+  assert(#first==2 and first[1].label=="SPRING" and ds:dexForms("DEERLING")==first)
+  p.seenShinyForms["585"]=2
+  local second=ds:dexForms("DEERLING")
+  assert(#second==3 and second[3].gender=="F" and second[3].shiny)
+  p.dexShown={["585"]={form=1,look=8}}
+  local third=ds:dexForms("DEERLING")
+  assert(third[1].label=="* SUMMER" and third[2].form==0)
+  p={seen={["585"]=true},seenForms={["585"]=3},seenShinyForms={},seenLooks={["585"]=1}}
+  assert(ds:dexForms("DEERLING")~=first and #ds:dexForms("DEERLING")==2)
+  package.loaded[forms],package.loaded[info]=oldForms,oldInfo
+end
+
 -- Spiky-eared Pichu has the same personal data as regular Pichu.
 do
   local path="src.core.game4.Forms"
@@ -951,6 +1418,21 @@ do
   ds.game.audio=audio
   local old=package.loaded["src.mods.DSAudio"]
   package.loaded["src.mods.DSAudio"]={cry=function() return string.rep(string.char(128),64) end}
+  assert(ds:canPlayCry(493) and not ds:canPlayCry(494))
+  local bw=adapter(false)
+  bw.game.audio={archive={},maxSpecies=649,cryPlaying=audio.cryPlaying}
+  assert(not bw:canPlayCry(585))
+  bw.game.audio.cry=function(self,id)
+    assert(id==649)
+    self.lastCry=source
+    return true
+  end
+  assert(bw:canPlayCry(649) and not bw:canPlayCry(650))
+  local last=bw:dexCry(649)
+  last:play()
+  assert(last:playing() and last:wave()[0]<0)
+  bw.game.audio.archive=nil
+  assert(not bw:canPlayCry(585) and not bw:dexCry(585))
   local voice=ds:dexCry(155)
   package.loaded["src.mods.DSAudio"]=old
   voice:play()
@@ -1075,6 +1557,36 @@ do
   assert(not walk.walkTo(model,20,20,true,true).warp)
 end
 
+-- A Unova beach has an impassable strip on each bank. Both transitions
+-- need field actions, including when the destination itself is dry.
+do
+  local known, attr = false, 68
+  local ds = {generation=5, origin={mapId="ROUTE",x=20,y=30},
+    current=function() return {mapId="ROUTE",x=0,y=0} end,
+    unovaServices={user=function(_,id) return id == 57 and known end}}
+  local game = {player={map="route"},field={attribute=function(_,_,x,y)
+    assert(y==30 and (x==22 or x==25))
+    return attr
+  end}}
+  local hands = {available=function() return true end,cell=dofile("mod/kanto_gear/features/walk.lua").cell}
+  local mod = {world={isBusy=function() return false end,useFieldAction=function() error("planning only") end}}
+  local walk = dofile("mod/kanto_gear/adapters/ds/walk.lua")({ds=ds,sourceGame=game},{mapId="ROUTE"},mod,{},hands)
+  local model = {mapFull=true,overview={mapId="ROUTE",rows={".. ~~ .."},width=8,height=1},
+    walkLayout={left=0,top=0,innerX=0,innerY=0,innerW=64,innerH=8,tileSize=8}}
+  local function plan() return walk.walkTo(model,60,4,false,true) end
+  assert(plan().reason=="NEED SURF")
+  known=true
+  local path=plan()
+  assert(path.count==5 and path.node.next.next.surf and path.node.next.next.x==3)
+  local landing=path.node.next.next.next.next
+  assert(landing.surf and landing.x==6 and landing.next.x==7)
+  attr=0
+  assert(not plan().node)
+  attr=65
+  model.overview.markers={{kind="trainer",x=2,y=0}}
+  assert(not plan().node)
+end
+
 local walks = assert(loadfile("mod/kanto_gear/adapters/ds/walk.lua"))()({}, {}, {}, {}, {})
 local field = { "....#", ".  ..", "...+.", "~~..." }
 for index, row in ipairs(field) do field[index] = row:gsub("#", " ") end
@@ -1089,6 +1601,29 @@ first, count = walks.plan(field, 5, 4, 0, 2, 3, 2, {}, {})
 assert(count == 3 and first.next.dir == "right", "a door is a goal")
 assert(not walks.plan({ "..." }, 3, 1, 0, 0, 2, 0, { [1] = true }, {}), "someone stands in the way")
 assert(not walks.plan({ "..." }, 3, 1, 0, 0, 2, 0, {}, { ["0right"] = true }), "a blocked step is remembered")
+
+-- Map overview uses the same floor symbol for dry land and currents.
+-- Resolve the surface at absolute coordinates only for the live map.
+do
+  local ds = adapter(false)
+  local calls = 0
+  local attributes = {61,67,148,149,150,151,64,156,63,61,61}
+  ds.game.field = {surface=function(_,p,x,y)
+    assert(p==ds.game.player and y==748 and x>=695)
+    calls=calls+1
+    return attributes[x-694], x==704 and 1 or 2
+  end}
+  ds.mod.world={}
+  ds.mod.world.mapOverview=function()
+    return {mapId="ZONE_423",width=11,height=1,x0=695,y0=748,originX=695,originY=748,
+      rows={"  .... ...+"},detailRows={"  .... ...+"},markers={}}
+  end
+  assert(ds:overview(true).rows[1]=="  .... ...+" and calls==0)
+  local view=ds:overview()
+  assert(view.rows[1]=="~~~~~~ ...+" and view.detailRows[1]==view.rows[1] and calls==10)
+  ds.game.player.services={dive={}}
+  assert(ds:overview().rows[1]=="  .... ...+" and calls==10)
+end
 
 local shifted = setmetatable({ readings = {}, mod = { world = { mapOverview = function()
   return { mapId = "ZONE_214", width = 4, height = 3, originX = -2, originY = -1, x0 = -1, y0 = 0,
@@ -1138,6 +1673,1650 @@ do
   assert(not ds:dayCare(Daycare,true).egg)
 end
 
+-- Unova's first boarder can level up before the second slot opens.
+do
+  local ds = adapter(false)
+  local mon = {id=504,pid=123,level=7,moves={{id=33},{id=43},{id=44},{id=15}}}
+  local entry = {mon=mon,level=7}
+  local player = {party={},flags={},services={care={entry}}}
+  ds.player = function() return player end
+  ds.mapName = function() return "Route 3" end
+  ds.records = {name=function(_,_,id) return tostring(id) end}
+  ds.data.pokemon = {}
+  ds.save.party = {}
+  local function model() return Daycare.build(ds:dayCare(Daycare,false),{}) end
+  local saved
+  ds.mod.save={get=function() return saved end,set=function(_,key,value)
+    assert(key=="unova_care_moves")
+    saved=value
+  end}
+  ds:rememberCareMoves(player)
+  mon.level=8
+  table.remove(mon.moves,1)
+  mon.moves[4]={id=117}
+  local m = model()
+  assert(m.singleSlot and m.fees==200 and not entry.moves)
+  assert(m.parents[1].learned[1]=="117" and m.parents[1].forgotten[1]=="33")
+  assert(m.parents[1].after[4]=="117" and not m.parents[1].unknownMoves)
+  player.flags[153]=true
+  assert(not model().singleSlot)
+  player.flags[153]=nil
+  player.services.care[1]={mon=mon,level=7}
+  assert(model().parents[1].forgotten[1]=="33")
+  local other={id=504,pid=456,level=8,moves={{id=15}}}
+  player.services.care[2]=player.services.care[1]
+  player.services.care[1]={mon=other,level=7}
+  assert(model().parents[1].unknownMoves)
+  assert(not model().singleSlot and model().parents[2].learned[1]=="117")
+  player.services.care={{mon=mon,level=8}}
+  local returned=model().parents[1]
+  assert(not returned.unknownMoves and #returned.learned==0 and #returned.forgotten==0)
+end
+
+-- Stamp Book trips only carry a map-local object key. Recheck discovery
+-- after a warp, before handing off to the native item route.
+do
+  local ds=adapter(false)
+  local g=ds.game
+  g.field={}
+  g.player.map="ZONE_352"
+  ds.lifecycle={mapNumber=function(_,id) return id end}
+  ds.unovaDark={uses=function(_,p) return p.map=="ZONE_352" or p.map=="ZONE_353" end,
+    lit=function(p) return p.flash end}
+  assert(ds:darkCave() and not ds:darkCave("ZONE_321"))
+  g.player.flash=true
+  assert(not ds:darkCave() and ds:darkCave("ZONE_353"))
+  ds.unovaRoute={}
+  local session={mapId="ZONE_323",page="LOCAL",discoveryPolicy={mode="enhanced"}}
+  local allowed={items=true,area_map=true}
+  local started,ended,picked
+  local display={ds=ds,knownMap=function()return true end,caveMask=function()return false end,
+    explorer={},walkField={steering=function()return false end},noticeShadeActive=function()return false end,
+    beginJourney=function(dest) started=dest end,explorerControls=function()return {} end,
+    endJourney=function(reason) ended=reason or true end}
+  local targets=dofile("mod/kanto_gear/runtime/travel_targets.lua")(display,{},session,function(k)return allowed[k]end)
+  display.travelTargets=targets
+  local row={mapId="ZONE_321",id="ZONE_321_obj_25",itemId="MAX_ETHER",kind="item",x=9,y=38}
+  targets.startPickup(row)
+  assert(started.ds==row.mapId and started.interaction.id==row.id and started.interaction~=row)
+  row.mapId="ZONE_319"
+  assert(not targets.pickup(row))
+  row.mapId,row.id="ZONE_353","ZONE_353_obj_1"
+  assert(not targets.pickup(row))
+  local world={current=function()return {mapId="ZONE_321"}end,isBusy=function()return false end}
+  local step=dofile("mod/kanto_gear/adapters/ds/unova_journey.lua")(display,{world=world},session)
+  local trip={destination=started.ds,target=started}
+  step(trip,g)
+  assert(not ended and not picked)
+  session.mapId,ds.origin="ZONE_321",{mapId="ZONE_321"}
+  allowed.items=false
+  step(trip,g)
+  assert(ended=="TARGET UNAVAILABLE" and not picked)
+  allowed.items,ended=true,nil
+  g.player.map,g.player.flags="ZONE_321",{}
+  local goal={gearOwner=g.player,map=g.player.map,pickupFlag=1149}
+  local attempts=0
+  display.pickupUnova=function(target,previous)
+    assert(previous==(attempts>0 and goal or nil))
+    attempts=attempts+1
+    picked,g.route=target,{goal=goal}
+  end
+  world.current=function()return {mapId="ZONE_321",x=5,y=6}end
+  step(trip,g)
+  assert(not ended and picked.id=="ZONE_321_obj_25" and picked.x==9 and trip.pickupRoute==g.route)
+  step(trip,g)
+  assert(not ended and attempts==1)
+  g.route,g.script=nil,{}
+  step(trip,g)
+  assert(not ended and attempts==1)
+  g.script,trip.pickupBattle=nil,true
+  step(trip,g)
+  assert(not ended and attempts==2 and trip.pickupRoute==g.route and not trip.pickupBattle)
+  g.route=nil
+  step(trip,g)
+  assert(ended==true and attempts==2)
+  ended,trip.pickupBattle=nil,true
+  step(trip,g)
+  assert(ended=="PATH BLOCKED" and attempts==2)
+  ended,g.player.flags[1149]=nil,true
+  step(trip,g)
+  assert(ended==true and attempts==2)
+  ended,goal.pickupFlag,goal.giftVariable=nil,nil,16521
+  g.player.vars={[16521]=1}
+  step(trip,g)
+  assert(ended==true and attempts==2)
+  ended,g.player.vars[16521]=nil,0
+  step(trip,g)
+  assert(ended=="PATH BLOCKED" and attempts==2)
+  ended,goal.giftVariable,goal.giftStage=nil,16527,4
+  g.player.vars[16527]=4
+  step(trip,g)
+  assert(ended=="PATH BLOCKED" and attempts==2)
+  ended,g.player.vars[16527]=nil,5
+  step(trip,g)
+  assert(ended==true and attempts==2)
+end
+
+-- A closed Black City door is ordinary terrain, including on remote maps.
+do
+  local ds=adapter(false)
+  local p={map="zone:378",services={city={}}}
+  ds.game.player=p
+  local zone={id=0,warps={[0]={x=11,y=20,width=2,height=1},[1]={x=13,y=20,width=1,height=1}}}
+  ds.game.field={zone=function(_,map) assert(map=="zone:0") return zone end,
+    walkable=function(_,probe,x,y) assert(probe.map=="zone:0" and y==20) return x==11 end}
+  ds.unovaCity={shut=function(_,probe,id,i)
+    assert(probe.services.city==p.services.city and id==0)
+    return i==0
+  end}
+  local host={mapId="ZONE_0",x0=10,y0=20,originX=10,originY=20,width=4,height=1,
+    rows={".+++"},detailRows={"g+++"},markers={{kind="warp",x=11,y=20},{kind="warp",x=13,y=20}}}
+  ds.mod.world={mapOverview=function() return host end}
+  local v,all=ds:readMap("ZONE_0",true)
+  assert(v.rows[1]==".. +" and v.detailRows[1]=="g. +")
+  assert(#v.markers==1 and #all==1 and all[1].x==3 and p.map=="zone:378")
+  assert(host.rows[1]==".+++" and #host.markers==2)
+end
+
+-- Indoor Rotation and Triple Battle records are per-script flags.
+do
+  for _,case in ipairs({{"ZONE_5",10,14,16,615,333},{"ZONE_426",852,4,5,529,335}}) do
+    local id,member,actor,script,trainer,flag=unpack(case)
+    local ds=adapter(false)
+    local zone={script=member}
+    local npc={id=actor,script=script,x=9,y=4}
+    local p={map="zone:378",flags={},defeatedTrainers={[trainer]=true}}
+    ds.game.player=p
+    ds.game.field={zone=function() return zone end,actors=function() return {npc} end}
+    ds.text=function(_,bank,n) assert(bank==190 and n==trainer) return "Challenger" end
+    local host={mapId=id,width=1,height=1,rows={"."},markers={}}
+    ds.mod.world={mapOverview=function() return host end}
+    local row=ds:readMap().markers[1]
+    assert(row.trainerId==trainer and not row.defeated and row.id==id.."_obj_"..actor)
+    ds.unovaCity={shut=function(_,probe,number,index)
+      assert(probe.map=="zone:0" and number==0 and index==4)
+      return true
+    end}
+    assert((ds:readMap().markers[1].later==true)==(id=="ZONE_5"))
+    p.flags[flag]=true
+    assert(ds:readMap().markers[1].defeated and not ds:readMap().markers[1].later)
+    host.markers={row}
+    assert(#ds:readMap().markers==1)
+    host.markers={}
+    npc.hidden=true
+    assert(#ds:readMap().markers==0)
+    npc.hidden,zone.script=nil,member+1
+    assert(#ds:readMap().markers==0)
+  end
+end
+
+-- Black City wins reset daily. White Forest hides collected actors but
+-- keeps them in today's item total until a new set of finds is rolled.
+do
+  local ds=adapter(false)
+  local resident={id=10,flags=5}
+  local city={residents={resident}}
+  local p={map="zone:0",services={city=city},flags={},defeatedTrainers={[469]=true}}
+  ds.game.player=p
+  ds.game.field={}
+  ds.text=function(_,bank,n) assert(bank==190 and n==469) return "Marie" end
+  ds.unovaCity={
+    append=function(_,probe,zone,list)
+      assert(probe.flags~=p.flags and probe.services.city==city)
+      if zone==0 then list[1]={id=138,x=22,y=53,script=2}
+      elseif city.finds[10] then list[1]={id=169,x=22,y=39,script=7068,flag=2729} end
+    end,
+    find=function(c,id) assert(c==city and id==138) return resident end,
+    person=function(_,id) assert(id==10) return {trainer=469} end}
+  ds.world={map={id="ZONE_378"}}
+  ds.unovaWorld={world={map=function() return "zone:0" end,
+    overview=function() return {left=10,top=20},{} end}}
+  local remote=ds:reading("ZONE_0")
+  assert(#remote==1 and remote[1].x==12 and remote[1].y==33 and not remote[1].defeated)
+  local host={mapId="ZONE_0",width=1,height=1,rows={"."},markers={}}
+  ds.mod.world={mapOverview=function() return host end}
+  resident.flags=4
+  local view,rows=ds:readMap()
+  assert(#rows==1 and rows[1].defeated and rows[1].name=="Marie")
+  host.markers=rows
+  assert(#ds:readMap().markers==1)
+  host.markers={}
+  resident.flags=7
+  assert(not ds:readMap().markers[1].defeated)
+  city.forest,city.finds=true,{[10]=7068}
+  assert(#ds:readMap().markers==0)
+  host.mapId,p.map="ZONE_424","zone:424"
+  ds.unovaRewards={holds=function(_,n) assert(n==7068) return 87,1 end}
+  ds.records={name=function(_,kind,n) assert(kind=="item" and n==87) return "BIG_MUSHROOM" end}
+  assert(ds:readMap().markers[1].item=="BIG_MUSHROOM")
+  local ball,other={id=169,model=110},{id=168,model=110}
+  ds.game.field.animation={map=p.map,commit=true,list={ball,other}}
+  ds:hideForestFinds(p)
+  assert(not ball.hidden)
+  p.flags[2729]=true
+  ds.game.script=true
+  ds:hideForestFinds(p)
+  assert(not ball.hidden)
+  ds.game.script=nil
+  ds:hideForestFinds(p)
+  assert(ball.hidden and not other.hidden)
+  view,rows=ds:readMap()
+  assert(#view.markers==0 and #rows==1 and rows[1].taken)
+  city.finds={}
+  view,rows=ds:readMap()
+  assert(#rows==0)
+end
+
+-- Route 3 uses a shared story variable instead of the trainer win table.
+do
+  local ds=adapter(false)
+  local zone={triggers={{script=15,var=16510,value=0}}}
+  local pair={{id=1,script=19,x=740,y=562},{id=2,script=18,x=741,y=562}}
+  local p={map="zone:323",vars={},defeatedTrainers={[18]=true}}
+  ds.game.player=p
+  ds.game.field={zone=function(_,map) assert(map=="zone:321") return zone end,
+    actors=function(_,probe) assert(probe.map=="zone:321") return pair end}
+  ds.text=function(_,bank,id) assert(bank==190 and id==18) return "Twins" end
+  ds.world={map={id="ZONE_323"}}
+  ds.unovaWorld={world={map=function() return "zone:321" end,
+    overview=function() return {left=672,top=544},{} end}}
+  local id="ZONE_321"
+  local rows=ds:reading(id)
+  assert(#rows==2 and rows[1].x==68 and rows[2].x==69 and not rows[1].defeated)
+  assert(p.map=="zone:323")
+  local trainers=ds:areaRows({id})[1]
+  assert(#ds:trainerEntries(trainers)==1 and trainers[1].label=="Twins")
+  p.vars[16510]=1
+  local host={mapId=id,width=96,height=1,x0=672,y0=544,originX=672,originY=544,
+    rows={string.rep(".",96)},markers={}}
+  ds.mod.world={mapOverview=function() return host end}
+  local view,all=ds:readMap()
+  assert(#view.markers==2 and #all==2 and all[1].defeated and all[2].defeated)
+  host.markers={{kind="trainer",id="ZONE_321_obj_1",x=740,y=562,trainerId=18}}
+  assert(#ds:readMap().markers==2)
+  pair[2].script=42
+  assert(#ds:readMap().markers==1)
+  pair[2].script,zone.triggers[1].var=18,123
+  assert(#ds:readMap().markers==1)
+end
+
+-- Marvelous Bridge uses a variable for the final direction operand.
+do
+  local ds=adapter(false)
+  local commands={[0x6d]=function() return "native" end}
+  local stop={place=function(_,id,x,h,y,dir)
+    assert(id==0 and x==63 and h==0 and y==31)
+    return dir
+  end}
+  ds:guardBridgeFacing(commands,stop)
+  local place=commands[0x6d]
+  ds:guardBridgeFacing(commands,stop)
+  assert(commands[0x6d]==place)
+  local s={g=ds.game,zone={id=263},member=526,entry=1,at=0x1b5,
+    r={u16=function(pos) assert(pos==0x1bf) return 0x8009 end}}
+  local args={0,63,0,31,3}
+  function s:value() return table.remove(args,1) end
+  assert(place(s)==3 and #args==0)
+  s.entry=2
+  assert(place(s)=="native")
+  s.entry,s.g=1,{}
+  assert(place(s)=="native")
+end
+
+-- The first Route 18 egg question sets an intro flag before the choice.
+do
+  local ds=adapter(false)
+  local commands={[0x47]=function(s) return s.prompt,s.asker end}
+  ds:guardEggChoice(commands)
+  local choose=commands[0x47]
+  ds:guardEggChoice(commands)
+  assert(commands[0x47]==choose)
+  local g=ds.game
+  g.page,g.balloon,g.balloonTop={"Receive","the Egg?"},"#0",true
+  local s={zone={id=388},member=776,entry=1,at=0x6a,
+    r={u16=function(i)return i==0x66 and 0x23 or 314 end},g={page=g.page}}
+  assert(not choose(s))
+  s.g,s.at=g,0x68
+  assert(not choose(s))
+  s.at,s.prompt=0x6a,"Native"
+  assert(choose(s)=="Native" and not s.asker)
+  s.prompt=nil
+  local prompt,by=choose(s)
+  assert(prompt=="Receive the Egg?" and by.speaker=="#0" and by.top)
+end
+
+-- Dreamyard follows the story starter and the actual handoff.
+do
+  local ds=adapter(false)
+  local p={map="zone:152",vars={},flags={},party={1,2,3,4,5,6}}
+  local actor={id=0,script=1,flag=531,x=32,y=27,model=14}
+  ds.game.player=p
+  ds.game.field={zone=function()return {actors={[0]=actor}} end,actors=function()return {actor} end}
+  ds.world={map={id="ZONE_324"}}
+  ds.unovaWorld={world={map=function()return p.map end,overview=function()return {left=0,top=0},{} end}}
+  ds.records={name=function(_,_,n)return tostring(n)end}
+  ds.data.pokemon={["511"]={},["513"]={},["515"]={}}
+  local function gift()
+    ds.readings={}
+    return ds:areaRows({"ZONE_152"})[4][1]
+  end
+  assert(not gift())
+  for choice,n in pairs({[0]=515,[1]=511,[2]=513}) do
+    p.vars[0x4030]=choice
+    assert(gift().order==n and gift().noRoom and not gift().available)
+  end
+  assert(not ds:unovaGiftActor(gift()))
+  p.party[6],p.vars[0x4083]=nil,1
+  p.vars[0x4030]=0
+  local row=gift()
+  assert(row.available and not row.done and ds:unovaGiftActor(row)==actor)
+  p.vars[0x4030]=1
+  assert(not ds:unovaGiftActor(row))
+  p.vars[0x4030]=0
+  p.vars[0x4083]=2
+  assert(not ds:unovaGiftActor(row))
+  assert(gift().done and not gift().available)
+  p.map,actor.model,actor.flag="zone:388",36,0
+  ds.game.field.zone=function()return {script=776,actors={[0]=actor}} end
+  ds.data.pokemon["636"]={name="Larvesta"}
+  local function egg()
+    ds.readings={}
+    return ds:areaRows({"ZONE_388"})[4][1]
+  end
+  p.flags[314],p.party[6]=true,6
+  assert(egg().isEgg and egg().label=="EGG" and egg().noRoom and not egg().done)
+  assert(not ds:unovaGiftActor(egg()))
+  p.party[6]=nil
+  local offer=egg()
+  assert(offer.available and ds:unovaGiftActor(offer)==actor)
+  p.flags[315]=true
+  assert(egg().done and not egg().available and not ds:unovaGiftActor(offer))
+  actor.model=37
+  assert(not egg())
+end
+
+-- Nacrene's introductory gift is a step event. Later museum stages
+-- retain the receipt even when all three Chesto Berries are gone.
+do
+  local ds=adapter(false)
+  local p={map="zone:27",vars={},flags={}}
+  local t={script=10,var=16530,value=0,x=665,y=598,width=1,height=6}
+  ds.game.player=p
+  ds.game.field={zone=function(_,id)assert(id=="zone:16");return {triggers={t}} end}
+  ds.world={map={id="ZONE_27"}}
+  ds.unovaWorld={world={map=function()return "zone:16" end,
+    overview=function()return {left=608,top=576},{} end}}
+  ds.data.items.CHESTO_BERRY={name="Chesto Berry"}
+  local function event()
+    ds.readings={}
+    return ds:areaRows({"ZONE_16"})[2][1]
+  end
+  local row=event()
+  assert(row.stepGift and row.available and row.label=="Chesto Berry x3" and row.x==57 and row.y==23)
+  local x,y=ds:unovaGiftTrigger(row)
+  assert(x==665 and y==599 and p.map=="zone:27")
+  row.script=11
+  assert(not ds:unovaGiftTrigger(row))
+  row.script=10
+  for _,stage in ipairs({1,6}) do
+    p.vars[16530]=stage
+    assert(event().done and not event().available and not ds:unovaGiftTrigger(row))
+  end
+  t.var=16531
+  assert(not event())
+end
+
+-- Looker's automatic gift only counts once the rod is in the bag.
+do
+  local ds=adapter(false)
+  local p={map="bedroom",inventory={},postgame=true}
+  ds.game.player=p
+  ds.game.field={zone=function()return {} end}
+  ds.world={map={id="ZONE_391"}}
+  ds.unovaWorld={world={map=function()return "home" end,overview=function()return {left=0,top=0},{} end}}
+  ds.data.items.SUPER_ROD={name="Super Rod"}
+  local function rows()
+    ds.readings={}
+    return ds:areaRows({"ZONE_390"})[2]
+  end
+  assert(#rows()==0)
+  p.inventory[447]=1
+  local r=rows()
+  assert(#r==1 and r[1].itemId=="SUPER_ROD" and r[1].done and not r[1].available)
+  p.postgame=false
+  assert(#rows()==0)
+end
+
+-- Flag 578 is set before the theater owner gives item 578.
+do
+  local ds=adapter(false)
+  local p={map="zone:62",vars={[16521]=1},flags={[578]=true},inventory={}}
+  ds.game.player=p
+  ds.game.field={zone=function()return {} end}
+  ds.world={map={id="ZONE_62"}}
+  ds.unovaWorld={world={map=function()return "zone:77" end,overview=function()return {left=0,top=0},{} end}}
+  ds.data.items.PROP_CASE={name="Prop Case"}
+  local function rows()
+    ds.readings={}
+    return ds:areaRows({"ZONE_77"})[2]
+  end
+  assert(#rows()==0)
+  p.inventory[578]=1
+  local r=rows()
+  assert(#r==1 and r[1].itemId=="PROP_CASE" and r[1].done and not r[1].available)
+end
+
+-- Nimbasa's rescue has two cards but one trigger. A blackout
+-- leaves both open, later story stages retain both receipts.
+do
+  local ds=adapter(false)
+  local p={map="zone:41",vars={},flags={},inventory={}}
+  local t={script=1,var=16521,value=0,x=427,y=471,width=7,height=1}
+  ds.game.player=p
+  ds.game.field={zone=function(_,map)assert(map=="zone:62");return {triggers={t}} end}
+  ds.world={map={id="ZONE_41"}}
+  ds.unovaWorld={world={map=function()return "zone:62" end,
+    overview=function()return {left=384,top=416},{} end}}
+  ds.data.items.BICYCLE={name="Bicycle"}
+  function ds:text(bank,n)assert(bank==190 and n==279);return "Grunt" end
+  local function rescue()
+    ds.readings={}
+    local rows=ds:areaRows({"ZONE_62"})
+    assert(#rows[1]==1 and #rows[2]==1)
+    return rows[1][1],rows[2][1]
+  end
+  local grunt,bike=rescue()
+  assert(grunt.storyTrainer and grunt.sprite==98 and not grunt.done)
+  assert(bike.stepGift and bike.battleId==grunt.id and bike.available and not bike.done)
+  assert(grunt.x==46 and grunt.y==55 and bike.x==grunt.x and bike.y==grunt.y)
+  local x,y,variable=ds:unovaGiftTrigger(bike)
+  assert(x==430 and y==471 and variable==16521)
+  for _,stage in ipairs({1,2}) do
+    p.vars[16521]=stage
+    local win,receipt=rescue()
+    assert(win.done and receipt.done and not receipt.available and not ds:unovaGiftTrigger(bike))
+  end
+end
+
+-- These gifts share a trigger with a starter-dependent rival battle.
+-- The reward must remain open after a loss and close with the battle.
+for _,event in ipairs({
+  {map=96,item="HM02",first=491,left=160,top=384,script=16,var=16527,value=4,x=164,y=403,width=1,height=5},
+  {map=198,item="HM03",first=539,left=128,top=192,script=2,var=16564,value=1,x=144,y=206,width=1,height=3},
+  {map=345,item="FULL_RESTORE",first=494,left=192,top=160,script=8,var=16587,value=0,x=243,y=180,width=1,height=1},
+  {map=355,item="MAX_REVIVE",first=588,left=416,top=96,script=1,var=16568,value=3,x=477,y=117,width=1,height=3},
+}) do
+  local ds=adapter(false)
+  local p={map="zone:331",vars={},flags={},inventory={}}
+  local zone="zone:"..event.map
+  ds.game.player=p
+  ds.game.field={zone=function(_,map)assert(map==zone);return {triggers={event}} end}
+  ds.world={map={id="ZONE_331"}}
+  ds.unovaWorld={world={map=function()return zone end,
+    overview=function()return {left=event.left,top=event.top},{} end}}
+  ds.data.items[event.item]={name=event.item}
+  function ds:text(bank,n)assert(bank==190);return tostring(n) end
+  local function rows(stage)
+    ds.readings={}
+    p.vars[event.var]=stage
+    return ds:areaRows({"ZONE_"..event.map})
+  end
+  for starter=0,2 do
+    p.vars[16432]=starter
+    local before=rows(event.value-1)
+    assert(#before[1]==0 and #before[2]==0)
+    local open=rows(event.value)
+    local rival,gift=open[1][1],open[2][1]
+    if event.map==355 then assert(gift.label=="MAX_REVIVE x2") end
+    assert(rival.label==tostring(event.first+starter) and rival.storyTrainer and not rival.done)
+    local center=event.y+math.floor(event.height/2)
+    assert(gift.battleId==rival.id and gift.x==event.x-event.left and gift.y==center-event.top and gift.available)
+    local x,y,variable,stage=ds:unovaGiftTrigger(gift)
+    assert(x==event.x and y==center and variable==event.var and stage==event.value)
+    local won=rows(event.value+1)
+    assert(won[1][1].done and won[2][1].done and not ds:unovaGiftTrigger(gift))
+    local retry=rows(event.value)
+    assert(not retry[1][1].done and retry[2][1].available)
+  end
+end
+
+-- Lucky Egg becomes reachable after N, and is recorded even if held.
+do
+  local ds=adapter(false)
+  local p={map="zone:195",vars={},flags={}}
+  local t={script=1,var=16539,value=1,x=15,y=41,width=4,height=1}
+  ds.game.player=p
+  ds.game.field={zone=function()return {triggers={t}} end}
+  ds.world={map={id="ZONE_195"}}
+  ds.unovaWorld={world={map=function()return p.map end,overview=function()return {left=0,top=0},{} end}}
+  ds.data.items.LUCKY_EGG={name="Lucky Egg"}
+  local function card(n)
+    ds.readings={}
+    p.vars[16539]=n
+    return ds:areaRows({"ZONE_195"})[2][1]
+  end
+  assert(not card(0))
+  local gift=card(1)
+  local x,y=ds:unovaGiftTrigger(gift)
+  assert(x==16 and y==41 and gift.available and not gift.done)
+  assert(card(2).done and not ds:unovaGiftTrigger(gift))
+end
+
+-- Cedric's gift is tied to the six-wide entrance event. A Gateau
+-- already in the bag does not count, and using the gift cannot reset it.
+do
+  local ds=adapter(false)
+  local p={map="zone:205",vars={},flags={},inventory={[54]=1}}
+  local t={script=1,var=16551,value=1,x=177,y=146,width=6,height=1}
+  ds.game.player=p
+  ds.game.field={zone=function()return {triggers={t}} end}
+  ds.world={map={id="ZONE_205"}}
+  ds.unovaWorld={world={map=function()return p.map end,overview=function()return {left=160,top=128},{} end}}
+  ds.data.items.OLD_GATEAU={name="Old Gateau"}
+  local function card(n)
+    ds.readings={}
+    p.vars[16551]=n
+    return ds:areaRows({"ZONE_205"})[2][1]
+  end
+  assert(not card(0))
+  local gift=card(1)
+  local x,y=ds:unovaGiftTrigger(gift)
+  assert(gift.available and not gift.done and x==179 and y==146)
+  p.inventory={}
+  assert(card(2).done and not ds:unovaGiftTrigger(gift))
+  t.width=5
+  assert(not card(1))
+end
+
+-- Juniper gives ten Ultra Balls on the approach to Nimbasa. Spending
+-- them must not reopen the route to the gift.
+do
+  local ds=adapter(false)
+  local p={map="zone:326",vars={},flags={},inventory={}}
+  local t={script=4,var=16578,value=0,x=2,y=10,width=6,height=1}
+  ds.game.player=p
+  ds.game.field={zone=function(_,id)assert(id=="zone:90");return {triggers={t}} end}
+  ds.world={map={id="ZONE_326"}}
+  ds.unovaWorld={world={map=function()return "zone:90" end,
+    overview=function()return {left=0,top=0},{} end}}
+  ds.data.items.ULTRA_BALL={name="Ultra Ball"}
+  local function event()
+    ds.readings={}
+    return ds:areaRows({"ZONE_90"})[2][1]
+  end
+  local row=event()
+  assert(row.stepGift and row.available and row.label=="Ultra Ball x10")
+  local x,y=ds:unovaGiftTrigger(row)
+  assert(x==5 and y==10)
+  p.vars[16578]=1
+  assert(event().done and not event().available and not ds:unovaGiftTrigger(row))
+end
+
+-- Rival encounters belong to the trigger strip, including after the
+-- temporary actor disappears. Do not count a battle before it unlocks.
+for _,spec in ipairs({{51,4,16556,507,134},{326,6,16540,403,7}}) do
+  local ds=adapter(false)
+  local zone="zone:"..spec[1]
+  local id="ZONE_"..spec[1]
+  local t={script=spec[2],var=spec[3],value=1,x=101,y=209,width=7,height=1}
+  local vars={}
+  ds.game.player={map="zone:20",vars=vars,flags={}}
+  ds.game.field={zone=function(_,key)assert(key==zone);return {triggers={t,t}} end}
+  ds.world={map={id="ZONE_20"}}
+  ds.unovaWorld={world={map=function()return zone end,
+    overview=function()return {left=100,top=200},{} end}}
+  function ds:text(bank,n)assert(bank==190);return tostring(n) end
+  local function rows()
+    ds.readings={}
+    return ds:areaRows({id})[1]
+  end
+  for starter=0,2 do
+    vars[0x4030]=starter
+    vars[t.var]=0
+    assert(#rows()==0)
+    vars[t.var]=1
+    local rr=rows()
+    local r=rr[1]
+    assert(#rr==1 and r.storyTrainer and r.sprite==spec[5] and r.label==tostring(spec[4]+starter))
+    assert(r.x==4 and r.y==9 and not r.done)
+    vars[t.var]=2
+    assert(rows()[1].done)
+  end
+  t.width=2
+  assert(#rows()==0)
+end
+
+-- A rider is represented once, at the live coordinates. The other
+-- decks contribute to the total without putting pins on this floor.
+do
+  local ds=adapter(false)
+  local p={map="zone:97",liftHeight=640,vars={},flags={},badges={},defeatedTrainers={[203]=true,[24]=true}}
+  local zone={actors={[0]={script=1,model=89,x=15,y=5}}}
+  for id,n in pairs({[13]=202,[14]=95,[15]=168,[17]=203,[22]=201}) do
+    zone.actors[id]={script=3000+n,x=id,y=23,model=155}
+  end
+  ds.game.player=p
+  ds.game.field={zone=function(_,map)assert(map=="zone:97");return zone end}
+  ds.world={map={id="ZONE_97"}}
+  local active={{kind="trainer",id="ZONE_97_obj_22",trainerId=201,name="Felix",x=20,y=24}}
+  ds.unovaWorld={world={map=function()return "zone:97" end,
+    overview=function()return {left=0,top=0},active end}}
+  function ds:text(_,n)return tostring(n) end
+  local function roster()
+    ds.readings={}
+    local list=ds:areaRows({"ZONE_97"})[1]
+    assert(#list==6)
+    local byId={}
+    for _,r in ipairs(list) do byId[r.id]=r end
+    return byId.ZONE_97_obj_22,byId.ZONE_97_obj_17,byId.ZONE_97_obj_0
+  end
+  local felix,don,clay=roster()
+  assert(felix.y==24 and not felix.absent and don.done and don.offDeck)
+  assert(clay.absent and clay.location=="OTHER FLOOR" and not clay.done)
+  active={}
+  p.liftHeight=-944
+  felix,don,clay=roster()
+  assert(felix.offDeck and not clay.absent and not clay.done)
+  p.badges[5]=true
+  assert(select(3,roster()).done)
+end
+
+-- Route 5 has one walk target for Cheren and the two preschoolers.
+do
+  local ds=adapter(false)
+  local t={script=1,var=16531,value=1,x=372,y=437,width=1,height=5}
+  local vars={[16432]=0}
+  ds.game.player={map="zone:91",vars=vars,flags={}}
+  ds.game.field={zone=function(_,key)assert(key=="zone:329");return {triggers={t}} end}
+  ds.world={map={id="ZONE_91"}}
+  ds.unovaWorld={world={map=function()return "zone:329" end,
+    overview=function()return {left=320,top=416},{} end}}
+  function ds:text(bank,n)assert(bank==190);return tostring(n) end
+  local function rows(stage)
+    vars[16531]=stage
+    ds.readings={}
+    return ds:trainerEntries(ds:areaRows({"ZONE_329"})[1])
+  end
+  assert(#rows(0)==0)
+  for starter=0,2 do
+    vars[16432]=starter
+    local rr=rows(1)
+    assert(#rr==3 and rr[1].label==tostring(90+starter) and not rr[1].absent)
+    assert(rr[2].label=="401" and rr[2].sprite==154 and rr[2].absent)
+    assert(rr[3].label=="402" and rr[3].sprite==153 and rr[3].absent)
+    for _,r in ipairs(rr) do
+      assert(r.storyTrainer and r.available and not r.done and r.x==52 and r.y==23)
+    end
+    for _,stage in ipairs({2,3}) do
+      local complete=rows(stage)
+      assert(#complete==3 and complete[1].done and complete[2].done and complete[3].done)
+    end
+  end
+  t.script=5
+  assert(#rows(1)==0)
+end
+
+-- Losing the last fight does not reopen N's encounter.
+for _,edition in ipairs({"black","white"}) do
+  local ds=adapter(false)
+  local p={map="zone:278",vars={},flags={}}
+  local zone={script=556,actors={[4]={model=163,script=8,x=16,y=39}},triggers={}}
+  for _,stage in ipairs({0,1,3,5}) do
+    table.insert(zone.triggers,{var=16566,value=stage,x=14,y=stage==0 and 47 or 42,width=5,height=1})
+  end
+  ds.game.player,ds.game.version=p,edition
+  ds.game.field={zone=function()return zone end}
+  ds.world={map={id="ZONE_278"}}
+  ds.unovaWorld={world={map=function()return p.map end,overview=function()return {left=0,top=0},{} end}}
+  function ds:text(bank,n)
+    if n==232 then return "Ghetsis" end
+    assert(bank==190 and n==(edition=="white" and 586 or 587))
+    return "N"
+  end
+  local function rows(stage)
+    p.vars[16566],ds.readings=stage,{}
+    return ds:areaRows({"ZONE_278"})[1]
+  end
+  local r=rows(0)
+  assert(#r==2 and r[1].y==47 and r[2].triggerId==r[1].id and r[2].absent)
+  assert(rows(1)[1].y==42 and rows(2)[1].y==39 and rows(2)[1].absent and not rows(3)[1].done)
+  r=rows(5)
+  assert(r[1].done and not r[2].done and not r[2].absent and r[2].label=="Ghetsis")
+  p.postgame=true
+  assert(rows(5)[2].done)
+end
+
+-- N waits beyond a vertical trigger in the amusement park. The
+-- battle ends by the wheel, but travel must aim at the entrance.
+do
+  local ds=adapter(false)
+  local p={map="zone:41",vars={},flags={}}
+  local t={script=5,var=16526,value=0,x=22,y=12,width=1,height=5}
+  ds.game.player=p
+  ds.game.field={zone=function(_,key)assert(key=="zone:64");return {triggers={t}} end}
+  ds.world={map={id="ZONE_41"}}
+  ds.unovaWorld={world={map=function()return "zone:64" end,
+    overview=function()return {left=0,top=0},{} end}}
+  function ds:text(bank,n)assert(bank==190 and n==89);return "N" end
+  local function opponent()
+    ds.readings={}
+    return ds:areaRows({"ZONE_64"})[1][1]
+  end
+  local r=opponent()
+  assert(r.storyTrainer and r.label=="N" and r.sprite==103 and r.x==22 and r.y==14 and not r.done)
+  p.vars[16526]=1
+  assert(opponent().done)
+  t.height=1
+  assert(not opponent())
+end
+
+-- The cave shares one variable for Juniper, the bridge and N.
+do
+  local ds=adapter(false)
+  local p={map="zone:195",vars={},flags={}}
+  local t={script=4,var=16539,value=4,x=66,y=12,width=1,height=3}
+  ds.game.player=p
+  ds.game.field={zone=function()return {triggers={t}} end}
+  ds.world={map={id="ZONE_195"}}
+  ds.unovaWorld={world={map=function()return p.map end,overview=function()return {left=0,top=0},{} end}}
+  function ds:text(bank,n)assert(bank==190 and n==218);return "N" end
+  local function opponent(stage)
+    ds.readings={}
+    p.vars[16539]=stage
+    return ds:areaRows({"ZONE_195"})[1][1]
+  end
+  assert(not opponent(3))
+  local r=opponent(4)
+  assert(r.storyTrainer and r.label=="N" and r.sprite==103 and r.x==66 and r.y==13 and not r.done)
+  assert(opponent(5).done and not opponent(4).done)
+end
+
+-- Dragonspiral Tower's gauntlet starts by walking into the corridor.
+do
+  local ds=adapter(false)
+  local p={map="zone:212",vars={},flags={}}
+  local t={script=1,var=16551,value=7,x=13,y=10,width=1,height=5}
+  ds.game.player=p
+  ds.game.field={zone=function()return {triggers={t}} end}
+  ds.world={map={id="ZONE_212"}}
+  ds.unovaWorld={world={map=function()return p.map end,overview=function()return {left=0,top=0},{} end}}
+  function ds:text(bank,n)assert(bank==190);return "Grunt "..n end
+  local function wave(stage)
+    ds.readings={}
+    p.vars[16551]=stage
+    return ds:areaRows({"ZONE_212"})[1]
+  end
+  assert(#wave(6)==0)
+  for _,stage in ipairs({7,8,7}) do
+    local rows,seen=wave(stage),{}
+    assert(#rows==4)
+    for _,r in ipairs(rows) do
+      assert(r.storyTrainer and r.x==13 and r.y==12 and not seen[r.label])
+      if r.label=="Grunt 305" then
+        assert(not r.absent and not r.triggerId and r.id=="ZONE_212:story:1")
+      else
+        assert(r.absent and r.triggerId=="ZONE_212:story:1")
+      end
+      assert(r.done==(stage>7))
+      seen[r.label]=true
+    end
+    for _,n in ipairs({305,306,313,307}) do assert(seen["Grunt "..n]) end
+  end
+end
+
+-- N is a temporary museum encounter. Ordinary trainer flags do not
+-- distinguish a loss from a win, and a later story stage keeps credit.
+do
+  local ds=adapter(false)
+  local p={map="zone:20",vars={},flags={[562]=true}}
+  local t={script=11,var=16530,value=1,x=644,y=582,width=1,height=1}
+  ds.game.player=p
+  ds.game.field={zone=function()return {triggers={t}} end}
+  ds.world={map={id="ZONE_20"}}
+  ds.unovaWorld={world={map=function()return "zone:16" end,
+    overview=function()return {left=608,top=576},{} end}}
+  function ds:text(bank,n)assert(bank==190 and n==65);return "N" end
+  local function opponent()
+    ds.readings={}
+    return ds:areaRows({"ZONE_16"})[1][1]
+  end
+  assert(not opponent())
+  p.vars[16530]=1
+  local r=opponent()
+  assert(r.storyTrainer and r.label=="N" and r.x==36 and r.y==6 and r.sprite==103 and not r.done)
+  p.vars[16530]=2
+  assert(opponent().done)
+  ds.data.items.DOWSING_MCHN={name="Dowsing MCHN"}
+  local function radar()
+    ds.readings={}
+    return ds:areaRows({"ZONE_16"})[2][1]
+  end
+  p.vars[16530]=3
+  assert(not radar())
+  for _,stage in ipairs({4,6}) do
+    p.vars[16530]=stage
+    local gift=radar()
+    assert(gift.itemId=="DOWSING_MCHN" and gift.done and not gift.available)
+    assert(gift.x==36 and gift.y==11 and opponent().done)
+  end
+  t.script=12
+  assert(not opponent())
+end
+
+-- Lenora gives one version-specific stone when the player returns.
+do
+  local ds=adapter(false)
+  local p={map="zone:16",vars={},flags={}}
+  local t={script=12,var=16530,value=6,x=640,y=586,width=9,height=1}
+  ds.game.player=p
+  ds.game.field={zone=function()return {triggers={t}} end}
+  ds.world={map={id="ZONE_16"}}
+  ds.unovaWorld={world={map=function()return p.map end,overview=function()return {left=608,top=576},{} end}}
+  ds.data.items.LIGHT_STONE={name="Light Stone"}
+  ds.data.items.DARK_STONE={name="Dark Stone"}
+  local function card(stage)
+    ds.readings={}
+    p.vars[16530]=stage
+    return ds:areaRows({"ZONE_16"})[2][1]
+  end
+  for version,item in pairs({black="LIGHT_STONE",white="DARK_STONE"}) do
+    ds.game.version=version
+    assert(not card(5))
+    local row=card(6)
+    assert(row.itemId==item and row.available and row.x==36 and row.y==10)
+    local x,y,v,n=ds:unovaGiftTrigger(row)
+    assert(x==644 and y==586 and v==16530 and n==6)
+    row.itemId=item=="LIGHT_STONE" and "DARK_STONE" or "LIGHT_STONE"
+    assert(not ds:unovaGiftTrigger(row))
+    assert(card(7).done and not card(8).available)
+  end
+end
+
+-- Only four of the eight Cold Storage grunts fight the player. They
+-- may be challenged in any order and disappear after the last battle.
+do
+  local ds=adapter(false)
+  local p={map="zone:192",vars={[16523]=2},flags={}}
+  local actors={}
+  for _,id in ipairs({0,1,5,6,7,8,9,10}) do
+    actors[id]={id=id,script=id+1,x=id,y=10,model=98}
+  end
+  ds.game.player=p
+  ds.game.field={zone=function(_,map)assert(map=="zone:193");return {actors=actors} end,
+    actors=function()return p.flags[626] and {} or {actors[5],actors[7],actors[9],actors[10]} end}
+  ds.world={map={id="ZONE_192"}}
+  ds.unovaWorld={world={map=function()return "zone:193" end,
+    overview=function()return {left=0,top=0},{} end}}
+  function ds:text(_,n)return tostring(n) end
+  local function rows()
+    ds.readings={}
+    return ds:areaRows({"ZONE_193"})[1]
+  end
+  local r=rows()
+  assert(#r==4 and not r[1].available)
+  p.vars[16523]=3
+  for _,row in ipairs(rows()) do assert(row.available and not row.done) end
+  for i,flag in ipairs({285,282,284,283}) do
+    p.flags[flag]=true
+    p.vars[16523]=3+i
+    r=rows()
+    assert(#r==4)
+    for n,id in ipairs({81,278,276,610}) do
+      assert(r[n].label==tostring(id) and r[n].done==(p.flags[281+n]==true))
+    end
+  end
+  p.flags[626]=true
+  p.vars[16523]=8
+  r=rows()
+  assert(#r==4)
+  for _,row in ipairs(r) do assert(row.done and row.absent) end
+end
+
+-- Nacrene library wins are independent of reading the next book.
+do
+  local ds=adapter(false)
+  local p={map="zone:18",vars={[16522]=3},flags={},badges={}}
+  local a={id=0,script=6,x=6,y=3,model=74}
+  local b={id=2,script=5,x=13,y=11,model=16}
+  local leader={id=0,script=2,x=5,y=10,model=86}
+  local library={actors={[0]=a,[2]=b},triggers={{var=16522,script=3,value=0,x=8,y=29}}}
+  local gym={actors={[0]=leader}}
+  ds.game.player=p
+  ds.game.field={zone=function(_,id)return id=="zone:18" and library or gym end,
+    actors=function(_,probe)if probe.map=="zone:18" then return {a,b} end
+      return p.flags[564] and {} or {leader} end}
+  ds.world={map={id="ZONE_18"}}
+  ds.unovaWorld={world={map=function(_,id)return id=="ZONE_18" and "zone:18" or "zone:19" end,
+    overview=function()return {left=0,top=0},{} end}}
+  function ds:text(_,n)return ({[88]="Satomi",[87]="Lydia",[21]="Lenora"})[n] end
+  ds.data.items.FRESH_WATER={name="Fresh Water"}
+  ds.data.items.TM67={name="TM67"}
+  local function gymRows(id)
+    ds.readings={}
+    return ds:areaRows({id or "ZONE_18"})
+  end
+  p.vars[16522]=2
+  gymRows()
+  ds:noteMarkers("ZONE_18",ds.readings.ZONE_18.rows)
+  local key=ds.progressKey or 0
+  p.vars[16522]=3
+  local previous=ds.readings
+  local rows=gymRows()
+  local current=ds.readings.ZONE_18.rows
+  ds.readings=previous
+  ds:noteMarkers("ZONE_18",current)
+  assert(ds.progressKey==key+1)
+  ds:noteMarkers("ZONE_18",current)
+  assert(ds.progressKey==key+1)
+  assert(rows[1][1].available and rows[1][2].status=="LATER" and rows[2][1].done)
+  p.vars[16522],p.flags[128],a.x=6,true,7
+  rows=gymRows()
+  assert(rows[1][1].done and rows[1][1].x==7 and rows[1][2].available and not rows[1][2].done)
+  p.flags[129]=true
+  assert(gymRows()[1][2].done)
+  p.vars[16522]=7
+  assert(not gymRows("ZONE_19")[1][1].done)
+  p.flags[564],p.badges[2],p.vars[16524]=true,true,1
+  rows=gymRows("ZONE_19")
+  assert(rows[1][1].absent and rows[1][1].done and rows[2][1].itemId=="TM67")
+end
+
+-- Skyla is a scripted battle. Award the TM only after the handoff.
+do
+  local ds=adapter(false)
+  local p={map="zone:108",vars={[16537]=1},flags={},badges={}}
+  local leader={id=1,script=5,x=15,y=5,model=90}
+  ds.game.player=p
+  ds.game.field={zone=function()return {actors={[1]=leader}} end,
+    actors=function()return {leader} end}
+  ds.world={map={id="ZONE_108"}}
+  ds.unovaWorld={world={map=function()return p.map end,overview=function()return {left=0,top=0},{} end}}
+  function ds:text(_,n)if n==25 then return "Skyla" end end
+  ds.data.items.TM62={name="TM62"}
+  local function gym()
+    ds.readings={}
+    return ds:areaRows({"ZONE_108"})
+  end
+  local rows=gym()
+  assert(rows[1][1].label=="Skyla" and not rows[1][1].done and not rows[2][1])
+  p.badges[6]=true
+  rows=gym()
+  assert(rows[1][1].done and not rows[2][1])
+  p.vars[16537]=2
+  rows=gym()
+  assert(rows[2][1].itemId=="TM62" and rows[2][1].done)
+end
+
+-- Route 9's pitcher gives TM56 automatically on entry.
+do
+  local ds=adapter(false)
+  local p={map="zone:348",vars={},flags={},inventory={}}
+  local pitcher={id=8,script=5,x=337,y=171,model=57}
+  ds.game.player=p
+  ds.game.field={zone=function()return {actors={[8]=pitcher}} end,
+    actors=function()return {pitcher} end}
+  ds.world={map={id="ZONE_348"}}
+  ds.unovaWorld={world={map=function()return p.map end,overview=function()return {left=320,top=160},{} end}}
+  ds.data.items.TM56={name="TM56"}
+  assert(not ds:areaRows({"ZONE_348"})[2][1])
+  p.inventory[383],ds.readings=1,{}
+  local rows=ds:areaRows({"ZONE_348"})[2]
+  assert(#rows==1 and rows[1].itemId=="TM56" and rows[1].done and not rows[1].available)
+  assert(rows[1].actorId=="ZONE_348_obj_8" and rows[1].mapVisible==false)
+  assert(rows[1].x==17 and rows[1].y==11)
+end
+
+-- Hugo changes position on the dragon after the approach battle.
+do
+  local ds=adapter(false)
+  local p={map="zone:121",vars={},flags={},defeatedTrainers={}}
+  local hugo={id=9,script=12,x=1,y=0,rail=40,model=32}
+  ds.game.player=p
+  ds.game.field={zone=function()return {actors={[9]=hugo}} end,actors=function()return {hugo} end}
+  ds.world={map={id="ZONE_121"}}
+  ds.unovaWorld={world={map=function()return p.map end,overview=function()return {left=0,top=0},{} end}}
+  ds.unovaRails={spot=function(_,probe,x,y,rail)
+    assert(probe==p and y==0 and rail==40)
+    return 32,38-x
+  end}
+  function ds:text(_,n)assert(n==274) return "Hugo" end
+  local row=ds:areaRows({"ZONE_121"})[1][1]
+  assert(row.label=="Hugo" and row.x==32 and row.y==37 and not row.done)
+  hugo.x,p.defeatedTrainers[274],ds.readings=3,true,{}
+  row=ds:areaRows({"ZONE_121"})[1][1]
+  assert(row.y==35 and row.done)
+end
+
+-- League wins are per challenge, independently of any old trainer wins.
+for i,n in ipairs({228,230,229,231}) do
+  local ds=adapter(false)
+  local id="ZONE_"..(139+i)
+  local p={map="zone:"..(139+i),flags={},vars={},defeatedTrainers={[n]=true}}
+  local a={id=0,kind="actor",script=1,x=15,y=({8,8,10,6})[i],model=92+i}
+  ds.game.player=p
+  ds.game.field={zone=function()return {actors={[0]=a}} end,actors=function()return {a} end}
+  ds.world={map={id=id}}
+  ds.unovaWorld={world={map=function()return p.map end,overview=function()return {left=0,top=0},{} end}}
+  function ds:text(_,trainer) assert(trainer==n) return "Elite Four" end
+  local function check(done)
+    ds.readings={}
+    local rows=ds:areaRows({id})[1]
+    assert(#rows==1 and rows[1].x==15 and rows[1].y==a.y and rows[1].done==done)
+  end
+  check(false)
+  p.flags[0x968+i]=true
+  check(true)
+  p.flags[0x968+i]=nil
+  check(false)
+end
+
+-- The Opelucid leader is a textureless actor with a version-specific battle.
+for version,info in pairs({black={133,"Drayden",180},white={132,"Iris",92}}) do
+  local ds=adapter(false)
+  local p={map="zone:121",vars={},flags={},badges={},inventory={}}
+  local leader={id=4,kind="actor",script=1,x=27,y=2,model=162,texture=0}
+  ds.game.player,ds.game.version=p,version
+  ds.game.field={zone=function()return {actors={[4]=leader}} end,
+    actors=function()return {leader} end}
+  ds.world={map={id="ZONE_121"}}
+  ds.unovaWorld={world={map=function()return p.map end,overview=function()return {left=0,top=0},{} end}}
+  function ds:text(_,n)assert(n==info[1]) return info[2] end
+  ds.data.items.TM82={name="TM82"}
+  local rows=ds:areaRows({"ZONE_121"})
+  assert(rows[1][1].label==info[2] and not rows[1][1].done)
+  local targets=dofile("mod/kanto_gear/runtime/field_targets.lua")({},{},{})
+  local x,y,sprite=targets.unovaActor(ds,p,nil,leader)
+  assert(x==27 and y==2 and sprite==info[3])
+  leader.hidden=true
+  assert(not targets.unovaActor(ds,p,nil,leader))
+  leader.hidden,p.badges[8],ds.readings=nil,true,{}
+  rows=ds:areaRows({"ZONE_121"})
+  assert(rows[1][1].done and not rows[2][1])
+  p.inventory[409],ds.readings=1,{}
+  rows=ds:areaRows({"ZONE_121"})
+  assert(rows[2][1].done and rows[2][1].itemId=="TM82")
+end
+
+-- The Freeze Badge is awarded before TM79. Keep the leader in the
+-- checklist even while he is away from the gym during the next scene.
+do
+  local ds=adapter(false)
+  local p={map="zone:114",vars={},flags={},badges={},inventory={}}
+  local leader={id=11,script=1,x=17,y=14,model=91}
+  ds.game.player=p
+  ds.game.field={zone=function()return {actors={[11]=leader}} end,
+    actors=function()return p.flags[580] and {} or {leader} end}
+  ds.world={map={id="ZONE_114"}}
+  ds.unovaWorld={world={map=function()return p.map end,overview=function()return {left=0,top=0},{} end}}
+  function ds:text(_,n)if n==131 then return "Brycen" end end
+  ds.data.items.TM79={name="TM79"}
+  local function gym()
+    ds.readings={}
+    return ds:areaRows({"ZONE_114"})
+  end
+  local rows=gym()
+  assert(rows[1][1].label=="Brycen" and not rows[1][1].done and not rows[2][1])
+  p.badges[7]=true
+  rows=gym()
+  assert(rows[1][1].done and not rows[2][1])
+  p.inventory[406],p.flags[580]=1,true
+  rows=gym()
+  assert(rows[1][1].done and rows[2][1].itemId=="TM79" and rows[2][1].done)
+end
+
+-- Recruiting either dancer first must leave the other battle available.
+-- The coin belongs to the fountain, Flash to the alley trigger.
+do
+  local ds=adapter(false)
+  local p={map="zone:30",vars={},flags={},defeatedTrainers={}}
+  local leader={id=0,model=55,script=1,flag=0,x=15,y=17}
+  local event={script=5,var=16574,value=0,x=14,y=49,width=5,height=1}
+  local zones={
+    ["zone:30"]={actors={[0]=leader}},
+    ["zone:35"]={actors={[3]={model=55,script=6,flag=700,x=14,y=38}},triggers={event}},
+    ["zone:37"]={actors={[1]={model=55,script=2,flag=701,x=17,y=22}}},
+  }
+  ds.game.player=p
+  ds.game.field={zone=function(_,map)return zones[map] end,actors=function()return {leader} end}
+  ds.world={map={id="ZONE_30"}}
+  ds.unovaWorld={world={map=function(_,id)return "zone:"..id:sub(6) end,
+    overview=function()return {left=0,top=0},{} end}}
+  function ds:text(_,n)return tostring(n)end
+  ds.data.items.TM70={name="TM70"}
+  ds.data.items.AMULET_COIN={name="Amulet Coin"}
+  local function rows(n)
+    ds.readings={}
+    return ds:areaRows({"ZONE_"..n})
+  end
+  assert(not rows(35)[1][1].available and not rows(37)[1][1].available)
+  p.vars[16580],p.defeatedTrainers[600]=2,true
+  assert(rows(30)[1][1].done and #rows(30)[2]==0)
+  for _,n in ipairs({35,37}) do
+    p.vars[16580],p.flags[700],p.flags[701]=3,n==35,n==37
+    local won,other=rows(n)[1][1],rows(72-n)[1][1]
+    assert(won.absent and won.done and other.available and not other.absent and not other.done)
+  end
+  local flash=rows(35)[2][1]
+  local x,y=ds:unovaGiftTrigger(flash)
+  assert(x==16 and y==49 and flash.stepGift and flash.itemId=="TM70")
+  p.vars[16574]=1
+  assert(rows(35)[2][1].done and not ds:unovaGiftTrigger(flash))
+  p.flags[700],p.vars[16580]=true,4
+  local coin=rows(30)[2][1]
+  assert(coin.available and ds:unovaGiftActor(coin)==leader)
+  p.vars[16580]=5
+  assert(rows(30)[2][1].done and not ds:unovaGiftActor(coin))
+end
+
+-- Castelia's three street triggers lead to one battle. The Grunt
+-- disappears with the group after the win.
+do
+  local ds=adapter(false)
+  local p={map="zone:31",vars={},flags={}}
+  local id="ZONE_31"
+  local a={id=2,script=15,flag=796,x=9,y=33}
+  local t={script=8,var=16559,value=2}
+  local zone={actors={[2]=a},triggers={t,t,t}}
+  local source={}
+  ds.game.player=p
+  ds.game.field={zone=function()return zone end,actors=function()
+    return p.flags[796] and {} or {a}
+  end}
+  ds.world={map={id=id}}
+  ds.unovaWorld={world={map=function()return p.map end,overview=function()
+    return {left=1,top=16},source
+  end}}
+  function ds:text(_,n)return tostring(n)end
+  local function trainers(stage)
+    p.vars[16559]=stage
+    p.flags[796]=stage~=2
+    ds.readings={}
+    return ds:areaRows({id})[1]
+  end
+  assert(#trainers(1)==0)
+  local rows=trainers(2)
+  assert(#rows==1 and rows[1].label=="552" and not rows[1].done and not rows[1].absent)
+  assert(rows[1].x==8 and rows[1].y==17)
+  rows=trainers(3)
+  assert(#rows==1 and rows[1].done and rows[1].absent)
+  source[1]={kind="trainer",trainerId=552,x=9,y=33}
+  assert(#trainers(2)==1)
+end
+
+-- The Smoke Ball appears only after returning Munna. The berry and
+-- ball have distinct receipts even if neither remains in the bag.
+do
+  local ds=adapter(false)
+  local p={map="zone:31",vars={},flags={}}
+  local id="ZONE_56"
+  local a={id=9,model=110,x=5,y=4,script=2,flag=843}
+  local zone={script=112,actors={[9]=a}}
+  ds.game.player=p
+  ds.game.field={zone=function()return zone end}
+  ds.world={map={id="ZONE_31"}}
+  ds.unovaWorld={world={map=function()return "zone:56" end,overview=function()
+    return {left=0,top=0},{}
+  end}}
+  ds.data.items.YACHE_BERRY={name="Yache Berry"}
+  ds.data.items.SMOKE_BALL={name="Smoke Ball"}
+  local function items()
+    ds.readings={}
+    return ds:areaRows({id})[2]
+  end
+  p.vars[16601]=1
+  assert(#items()==0)
+  p.vars[16601]=2
+  local rows=items()
+  assert(#rows==2 and rows[1].itemId=="YACHE_BERRY" and rows[1].done)
+  assert(rows[2].id=="ZONE_56_obj_9" and rows[2].itemId=="SMOKE_BALL" and not rows[2].done)
+  p.flags[843]=true
+  assert(items()[2].done)
+  a.script=3
+  assert(#items()==0)
+end
+
+-- Castelia Gym switch progress survives the room resetting. Only
+-- the two real trainer switches count, even with repeated triggers.
+do
+  local ds=adapter(false)
+  local p={map="zone:29",vars={[16599]=1},flags={},badges={}}
+  local id="ZONE_29"
+  local t={script=15,var=16392,value=0,x=38,y=25}
+  local zone={actors={[7]={script=18},[8]={script=19},[9]={script=20,x=32,y=4}},
+    triggers={t,t,{script=16,var=16393,value=0,x=20,y=29},{script=7,var=16384,value=0}}}
+  ds.game.player=p
+  ds.game.field={zone=function()return zone end}
+  ds.world={map={id=id}}
+  ds.unovaWorld={world={map=function()return p.map end,overview=function()
+    return {left=0,top=0},{}
+  end}}
+  function ds:text(_,n)return tostring(n)end
+  ds.data.items.TM76={name="TM76"}
+  local function read()
+    ds.readings={}
+    return ds:areaRows({id})
+  end
+  p.vars[16392]=1
+  local rows=read()[1]
+  assert(#rows==3 and rows[1].storyTrainer and rows[1].x==38 and rows[1].y==25 and not rows[1].done)
+  assert(rows[2].label=="200" and rows[2].storyTrainer and rows[3].label=="22" and not rows[3].done)
+  p.vars[16392],p.flags[130]=0,true
+  rows=read()[1]
+  assert(rows[1].done and not rows[2].done)
+  p.flags[131],p.badges[3]=true,true
+  assert(#read()[2]==0)
+  p.vars[16559]=4
+  local result=read()
+  assert(result[1][2].done and result[1][3].done and result[2][1].itemId=="TM76" and result[2][1].done)
+end
+
+-- Roller coaster passengers start at the platform. Neither an open
+-- switch nor the presence of the leader is a victory receipt.
+do
+  local ds=adapter(false)
+  local p={map="zone:63",vars={},flags={},badges={}}
+  local zone={actors={[0]={model=17},[4]={model=13},[5]={model=88,script=1,x=28,y=4}}}
+  ds.game.player=p
+  ds.game.field={zone=function()return zone end}
+  ds.world={map={id="ZONE_63"}}
+  ds.unovaWorld={world={map=function()return p.map end,overview=function()
+    return {left=0,top=0},{}
+  end}}
+  function ds:text(_,n)return tostring(n)end
+  local key="src.core.game5.field.Coaster"
+  local old=package.loaded[key]
+  package.loaded[key]={load=function()
+    return {tracks={{trainer={slot=1,actor=4,station=3}},{trainer={slot=2,actor=0,station=5}}},
+      stations={[3]={x=16,y=15},[5]={x=49,y=40}}}
+  end,trainerDefeated=function(player,slot)return player.flags[115+slot]==true end}
+  ds.data.items.TM72={name="TM72"}
+  local function read()
+    ds.readings={}
+    return ds:areaRows({"ZONE_63"})
+  end
+  local trainers=read()[1]
+  assert(#trainers==3 and trainers[1].label=="67" and trainers[1].storyTrainer)
+  assert(trainers[1].x==16 and trainers[1].y==15 and not trainers[1].done)
+  assert(trainers[2].x==49 and trainers[2].y==40 and trainers[2].label=="69")
+  assert(trainers[3].label=="23" and not trainers[3].done)
+  p.flags[116]=true
+  trainers=read()[1]
+  assert(trainers[1].done and not trainers[2].done)
+  p.flags[117],p.badges[4]=true,true
+  assert(#read()[2]==0)
+  p.vars[16531]=1
+  local result=read()
+  assert(result[1][2].done and result[1][3].done and result[1][3].absent)
+  assert(result[2][1].itemId=="TM72" and result[2][1].done)
+  package.loaded[key]=old
+end
+
+-- Pinwheel progress uses the pursuit stage even after all four
+-- actors disappear. A ranger's berry stays recorded after use.
+do
+  local ds=adapter(false)
+  local p={map="zone:155",vars={[16525]=2},flags={}}
+  local binary="src.import.gen5.Binary"
+  local old=package.loaded[binary]
+  package.loaded[binary]={reader=function(r)return r end}
+  local reads=0
+  ds.game.cart={member=function(_,path,n)
+    assert(path=="a/0/9/2")
+    reads=reads+1
+    return {size=20,u8=function(i)assert(i==1);return n==26 and 24 or n==186 and 25 or 1 end,
+      u16=function(i)assert(i==18);return n==26 and 150 or 149 end}
+  end}
+  ds.records={name=function(_,kind,n)
+    assert(kind=="item")
+    return n==150 and "CHESTO_BERRY" or "CHERI_BERRY"
+  end}
+  local zone={actors={},triggers={}}
+  for i,spec in ipairs({{24,16,13},{25,18,17},{5,20,19},{26,2000,21}}) do
+    zone.actors[spec[1]]={id=spec[1],script=spec[2],flag=549,x=i,y=10}
+    zone.triggers[i]={script=spec[3],var=16554,value=i-1,x=43,y=33}
+  end
+  ds.game.player=p
+  ds.game.field={zone=function()return zone end,actors=function()
+    return p.flags[549] and {} or {zone.actors[24],zone.actors[25],zone.actors[5],zone.actors[26]}
+  end}
+  ds.world={map={id="ZONE_155"}}
+  ds.unovaWorld={world={map=function()return "zone:155" end,overview=function()
+    return {left=0,top=0},{{kind="trainer",trainerId=26,x=6,y=7,defeated=true}}
+  end}}
+  function ds:text(_,n)return tostring(n)end
+  ds.data.items.CHESTO_BERRY={name="Chesto Berry"}
+  ds.data.items.MOON_STONE={name="Moon Stone"}
+  for stage=0,4 do
+    p.vars[16554]=stage
+    p.flags[549]=stage==4
+    ds.readings={}
+    local rows=ds:areaRows({"ZONE_155"})
+    assert(#rows[1]==5 and rows[2][1].itemId=="CHESTO_BERRY" and rows[2][1].done)
+    for i,n in ipairs({295,309,296,297}) do
+      local row=rows[1][i+1]
+      assert(row.label==tostring(n) and row.done==(stage>=i))
+      assert(row.available==(stage+1>=i) and row.absent==(stage==4))
+    end
+    if stage==4 then assert(rows[2][2].itemId=="MOON_STONE" and rows[2][2].done)
+    else assert(#rows[2]==1) end
+  end
+  assert(reads==1)
+  ds.data.items.CHERI_BERRY={name="Cheri Berry"}
+  ds.world.map.id="ZONE_331"
+  p.map="zone:331"
+  local ranger={kind="trainer",trainerId=186,x=7,y=4,defeated=true}
+  ds.unovaWorld.world.map=function()return p.map end
+  ds.unovaWorld.world.overview=function()
+    return {left=0,top=0},{ranger,ranger,{kind="trainer",trainerId=1,x=2,y=3,defeated=true}}
+  end
+  for _,won in ipairs({true,false,true}) do
+    ranger.defeated=won
+    ds.readings={}
+    local items=ds:areaRows({"ZONE_331"})[2]
+    assert(#items==(won and 1 or 0))
+    if won then assert(items[1].itemId=="CHERI_BERRY" and items[1].done) end
+  end
+  assert(reads==3)
+  package.loaded[binary]=old
+end
+
+-- Route 3 Heal Balls are a single story receipt, not a bag count.
+do
+  local ds=adapter(false)
+  local id="ZONE_321"
+  local p={map="zone:324",vars={[16533]=3},flags={}}
+  local actor={id=6,script=9,flag=572,x=720,y=563,model=134}
+  local zone={actors={[6]=actor},triggers={{var=16533,value=4,script=11,x=715,y=565}}}
+  ds.game.player=p
+  ds.game.field={zone=function() return zone end,actors=function() return {actor} end}
+  ds.world={map={id="ZONE_324"}}
+  ds.unovaWorld={world={map=function() return "zone:321" end,
+    overview=function() return {left=672,top=544},{} end}}
+  ds.data.items.HEAL_BALL={name="Heal Ball"}
+  local function reward()
+    ds.readings={}
+    return ds:areaRows({id})[2][1]
+  end
+  local row=reward()
+  assert(row.dsGift and row.status=="LATER" and not row.available and not row.done)
+  p.vars[16533]=4
+  row=reward()
+  assert(row.available and row.label=="Heal Ball x3" and row.x==43 and row.y==22)
+  assert(p.map=="zone:324" and ds:unovaGiftActor(row)==actor)
+  p.map="zone:321"
+  assert(reward().x==48)
+  actor.hidden=true
+  assert(not ds:unovaGiftActor(row) and not reward().available)
+  actor.hidden=nil
+  p.flags[572]=true
+  assert(not reward().done and not ds:unovaGiftActor(row))
+  p.vars[16533]=5
+  assert(reward().done and not reward().mapVisible and not ds:unovaGiftActor(row))
+  zone.triggers[1].script=42
+  assert(not reward())
+end
+
+-- Only complete common-gift scripts may advertise a reward. Keep actor
+-- positions and flags live even when the script metadata is reused.
+do
+  local key="src.import.gen5.Binary"
+  local old=package.loaded[key]
+  local data={[0]=0x2e,[66]=0xcc,[68]=0x8006,[70]=28,[72]=2800,[102]=48,[104]=47,[106]=2}
+  for i=0,6 do
+    data[2+i*4],data[4+i*4]=9,32768+i
+    data[98-i*4],data[100-i*4]=10,32768+i
+  end
+  for i,n in ipairs({17,3,132,0,1,1}) do
+    local offset=30+(i-1)*6
+    data[offset],data[offset+2],data[offset+4]=42,32767+i,n
+  end
+  local r={size=118,s32=function(offset) assert(offset==4);return 2 end,
+    u16=function(offset) if offset==8 then return 0xfd13 end;return data[offset-10] or 0 end}
+  package.loaded[key]={reader=function() return r end}
+  local ds=adapter(false)
+  local id="ZONE_317"
+  local p={map="route",flags={}}
+  local a={id=0,script=2,x=794,y=703,model=8,flag=0}
+  local loads=0
+  ds.game.player=p
+  ds.game.cart={member=function() loads=loads+1 end}
+  ds.game.field={zone=function() return {list={a},script=634} end,actors=function() return {a} end}
+  ds.records={name=function(_,kind,n) assert(kind=="item" and n==17);return "POTION" end}
+  ds.data.items.POTION={name="Potion"}
+  ds.world={map={id=id}}
+  ds.unovaWorld={world={map=function() return "route" end,
+    overview=function() return {left=736,top=672},{} end}}
+  local function scan()
+    ds.readings={}
+    return ds:areaRows({id})[2][1]
+  end
+  local row=scan()
+  assert(row.label=="Potion x3" and row.available and row.x==58 and ds:unovaGiftActor(row)==a)
+  a.x=796
+  assert(scan().x==60 and loads==1)
+  p.potionGift=true
+  assert(scan().done and not ds:unovaGiftActor(row))
+  p.potionGift,p.flags[132]=nil,true
+  assert(scan().done and not ds:unovaGiftActor(row))
+  p.flags[132],ds.unovaGifts=nil,nil
+  data[40]=0x8001
+  assert(not scan())
+  data[40],data[72],ds.unovaGifts=3,2811,nil
+  assert(not scan())
+  data[72],r.size,ds.unovaGifts=2800,117,nil
+  assert(not scan())
+  package.loaded[key]=old
+end
+
+-- The Nugget brothers share a single receipt for two items.
+do
+  local key="src.import.gen5.Binary"
+  local old=package.loaded[key]
+  package.loaded[key]={reader=function()return {size=10,u16=function(i)return i==8 and 0xfd13 or 0 end,s32=function()return 0 end} end}
+  local ds=adapter(false)
+  local p={map="zone:196",flags={}}
+  local pair={{id=0,script=2,x=40,y=52,model=24,flag=0},{id=1,script=1,x=41,y=52,model=24,flag=0}}
+  ds.game.player=p
+  ds.game.cart={member=function()return {} end}
+  ds.game.field={zone=function()return {list=pair,script=392}end,actors=function()return pair end}
+  ds.records={name=function(_,kind,n)assert(kind=="item" and n==92);return "NUGGET" end}
+  ds.data.items.NUGGET={name="Nugget"}
+  ds.world={map={id="ZONE_196"}}
+  ds.unovaWorld={world={map=function()return p.map end,overview=function()return {left=0,top=0},{} end}}
+  local function card()
+    ds.readings={}
+    local items=ds:areaRows({"ZONE_196"})[2]
+    assert(#items==1)
+    return items[1]
+  end
+  local row=card()
+  assert(row.label=="Nugget x2" and row.available and ds:unovaGiftActor(row)==pair[2])
+  p.flags[169]=true
+  assert(card().done and not ds:unovaGiftActor(row))
+  -- The Relic Castle backpacker offers a choice, not two pickups.
+  p.map="zone:160"
+  ds.world.map.id="ZONE_160"
+  local backpacker={id=3,script=3,x=9,y=17,model=49,flag=0}
+  ds.game.field={zone=function()return {list={backpacker},script=320}end,
+    actors=function()return {backpacker}end}
+  local function fossils()
+    ds.readings={}
+    return ds:areaRows({"ZONE_160"})[2]
+  end
+  local rows=fossils()
+  assert(#rows==1 and rows[1].label=="Fossil" and ds:unovaGiftActor(rows[1])==backpacker)
+  p.flags[145]=true
+  assert(fossils()[1].done and not ds:unovaGiftActor(rows[1]))
+  ds.unovaGifts=nil
+  backpacker.script=4
+  assert(#fossils()==0)
+  -- The castle's first Ultra Ball counts even with other balls in the bag.
+  p.map,ds.world.map.id="zone:272","ZONE_272"
+  local grunt={id=3,script=4,x=5,y=6,model=99,flag=0}
+  ds.game.field={zone=function()return {list={grunt},script=544}end,
+    actors=function()return {grunt}end}
+  ds.records.name=function(_,kind,n)assert(kind=="item" and n==2);return "ULTRA_BALL" end
+  ds.data.items.ULTRA_BALL={name="Ultra Ball"}
+  local function balls()
+    ds.readings={}
+    return ds:areaRows({"ZONE_272"})[2]
+  end
+  p.inventory={[2]=14}
+  local gift=balls()[1]
+  assert(gift.label=="Ultra Ball" and not gift.done and ds:unovaGiftActor(gift)==grunt)
+  p.flags[362],p.inventory[2]=true,0
+  assert(#balls()==1 and balls()[1].done and not ds:unovaGiftActor(gift))
+  grunt.script,ds.unovaGifts=3,nil
+  assert(#balls()==0)
+  -- Rood is hidden before the first clear and after Looker takes him away.
+  p.map,ds.world.map.id="zone:387","ZONE_387"
+  local rood={id=9,script=1,x=616,y=758,model=191,flag=708}
+  ds.game.field={zone=function()return {list={rood},script=774}end,
+    actors=function()return {rood} end}
+  ds.records.name=function(_,kind,n)assert(kind=="item" and n==359);return "TM32" end
+  ds.data.items.TM32={name="TM32"}
+  local function sage()
+    ds.readings={}
+    return ds:areaRows({"ZONE_387"})[2]
+  end
+  p.postgame,p.flags[708]=false,true
+  local locked=sage()[1]
+  assert(not locked.done and not locked.available and not ds:unovaGiftActor(locked))
+  p.postgame,p.flags[708]=true,nil
+  local ready=sage()[1]
+  assert(ready.itemId=="TM32" and ready.available and ds:unovaGiftActor(ready)==rood)
+  p.flags[708]=true
+  assert(sage()[1].done and not ds:unovaGiftActor(ready))
+  rood.model,ds.unovaGifts=190,nil
+  assert(#sage()==0)
+  -- The Dreamyard sage uses a step event, not the nearby actor.
+  p.map,ds.world.map.id="zone:152","ZONE_152"
+  local event={script=8,var=16610,value=0,width=1,height=1,x=51,y=53}
+  ds.game.field={zone=function()return {triggers={event},actors={}}end,actors=function()return {}end}
+  ds.data.items.TM75={name="TM75"}
+  local function dream()
+    ds.readings={}
+    return ds:areaRows({"ZONE_152"})[2]
+  end
+  p.postgame,p.vars=false,{}
+  assert(#dream()==0)
+  p.postgame=true
+  local card=dream()[1]
+  local x,y=ds:unovaGiftTrigger(card)
+  assert(card.stepGift and card.available and x==51 and y==53)
+  p.vars[16610]=1
+  assert(dream()[1].done and not ds:unovaGiftTrigger(card))
+  event.script=7
+  assert(#dream()==0)
+  local bronius={id=5,script=1,model=188,flag=706,x=16,y=49}
+  ds.game.field={zone=function()return {list={bronius},script=394}end,actors=function()return {bronius}end}
+  ds.records.name=function(_,_,n)assert(n==396);return "TM69" end
+  ds.data.items.TM69={name="TM69"}
+  function ds:text(_,n) assert(n==599 or n==597);return "Grunt" end
+  p.map,ds.world.map.id="zone:197","ZONE_197"
+  local function cave()
+    ds.readings={}
+    return ds:areaRows({"ZONE_197"})
+  end
+  p.postgame,p.flags[706]=false,true
+  assert(#cave()[1]==0 and not cave()[2][1].done)
+  p.postgame,p.flags[706]=true,nil
+  local active=cave()
+  assert(#active[1]==2 and active[1][2].triggerId==active[1][1].id)
+  assert(active[2][1].battleId==active[1][1].id and ds:unovaGiftActor(active[2][1])==bronius)
+  p.flags[706]=true
+  local complete=cave()
+  assert(complete[1][1].done and complete[1][2].done and complete[2][1].done)
+  assert(not ds:unovaGiftActor(active[2][1]))
+  package.loaded[key]=old
+end
+
+-- Stamp scans share the terrain reader's marker coordinates but never
+-- sample the tile grid when Game5 exposes its native overview.
+do
+  local ds=adapter(false)
+  local fallback=0
+  ds.world={map={id="ZONE_4"}}
+  ds.readMap=function()
+    fallback=fallback+1
+    return {},{{kind="warp",x=5,y=6}}
+  end
+  local source={{kind="hidden",x=55,y=-4,taken=true,item="POTION"},{kind="trainer",x=56,y=0,defeated=true}}
+  ds.unovaWorld={world={
+    map=function(g,id) return id=="ZONE_4" and "room" end,
+    overview=function(g,map,all)
+      assert(g==ds.game and map=="room" and all)
+      return {left=48,top=-8,at=function()error("unexpected tile read")end},source
+    end}}
+  local rows=ds:reading("ZONE_4")
+  assert(fallback==0 and rows[1].x==7 and rows[1].y==4 and rows[1].item=="POTION")
+  assert(rows[2].x==8 and rows[2].y==8 and ds.readings.ZONE_4.done==2)
+  assert(source[1].x==55 and source[1].y==-4 and ds:reading("ZONE_4")==rows)
+  assert(ds:reading("unknown")[1].kind=="warp" and fallback==1)
+end
+
+-- Juniper's gift is tied to the completed scene, not the ball count.
+do
+  local ds=adapter(false)
+  local p={map="zone:120",vars={[16568]=1},badges={[8]=true},inventory={[1]=1}}
+  ds.game.player=p
+  ds.world={map={id="ZONE_120"}}
+  ds.data.items.MASTER_BALL={name="Master Ball"}
+  ds.unovaWorld={world={map=function()return p.map end,overview=function()return {left=384,top=128},{} end}}
+  assert(not ds:areaRows({"ZONE_120"})[2][1])
+  p.vars[16568],p.inventory[1],ds.readings=2,nil,{}
+  local rows=ds:areaRows({"ZONE_120"})[2]
+  assert(#rows==1 and rows[1].itemId=="MASTER_BALL" and rows[1].done)
+  assert(not rows[1].available and rows[1].mapVisible==false)
+end
+
+-- The two pairs of Opelucid signs share tiles and receipts.
+do
+  local ds=adapter(false)
+  local function sign(n,x,y,item)
+    return {kind="hidden",id="ZONE_120_hidden_"..n,x=x,y=y,item=item}
+  end
+  local source={sign(6,428,179,"MAX_REPEL"),sign(7,419,148,"ULTRA_BALL"),
+    sign(8,419,148,"ULTRA_BALL"),sign(9,428,179,"MAX_REPEL")}
+  ds.world={map={id="ZONE_120"}}
+  ds.unovaWorld={world={map=function()return "zone:120" end,
+    overview=function()return {left=384,top=128},source end}}
+  local rows=ds:reading("ZONE_120")
+  assert(#rows==2 and rows[1].id==source[1].id and rows[2].id==source[2].id)
+  assert(rows[1].x==44 and rows[2].y==20 and #source==4)
+  source[3].x,source[4].item,ds.readings=420,"REPEL",{}
+  assert(#ds:reading("ZONE_120")==4)
+  for _,pair in ipairs({{240,1,3},{370,3,10},{387,2,3}}) do
+    local id="ZONE_"..pair[1]
+    source={sign(0,400,159,"PEARL"),sign(1,400,159,"PEARL"),sign(2,401,159,"PEARL")}
+    source[1].id=id.."_hidden_"..pair[2]
+    source[2].id=id.."_hidden_"..pair[3]
+    source[3].id=id.."_hidden_12"
+    local kept=ds:reading(id)
+    assert(#kept==2 and kept[1].id==source[1].id and kept[2].id==source[3].id)
+  end
+  local progress=dofile("mod/kanto_gear/features/achievements.lua")
+  source={sign(4,730,589,"RARE_CANDY"),sign(5,690,578,"RARE_CANDY")}
+  for i,r in ipairs(source) do r.id="ZONE_321_hidden_"..(i+3) end
+  local candies=ds:areaRows({"ZONE_321"})[3]
+  assert(#candies==2 and candies[1].x~=candies[2].x)
+  assert(progress.section(candies,3,{save=ds.save}).total==1)
+  candies[1].done,candies[2].done=true,true
+  assert(progress.section(candies,2,{save=ds.save}).done==1)
+  ds.game.player.flags={}
+  local ball={kind="hidden",item="ULTRA_BALL",id="ZONE_152_hidden_1",taken=false}
+  ds:noteMarkers("ZONE_152",{ball})
+  ds:noteMarkers("ZONE_321",{})
+  assert(ds.readings.ZONE_152)
+  ds.game.player.flags[903]=true
+  ds:noteMarkers("ZONE_321",{})
+  assert(not ds.readings.ZONE_152)
+  ds:noteMarkers("ZONE_321",{{id="ZONE_321_hidden_3",item="ULTRA_BALL",taken=true}})
+  ds.game.player.flags[903]=nil
+  ds:noteMarkers("ZONE_152",{ball})
+  assert(not ds.readings.ZONE_321)
+end
+
 local days = { "SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY" }
 local clock = { weekday = 2, hour = 12, minute = 0, period = "DAY", season = "WINTER" }
 local events = {
@@ -1184,6 +3363,20 @@ do
   p.map,clock.weekday=309,5
   assert(#timetable().now==0 and timetable().today[1].status=="ON BOARD")
   clock.weekday=2
+end
+do
+  local now={weekday=5,hour=19,minute=15,period="EVENING",season="SUMMER"}
+  local cruise={id="ROYAL_UNOVA",kind="cruise",days={5},hours={from=19,to=21},state="open"}
+  local show={id="BLACK_EMPIRE",kind="battle",days={5},hours={from=19,to=24},state="open"}
+  local unova=setmetatable({translate=word,save={},data=week.data,generation=5,
+    mod={world={clock=function() return now end,weeklyEvents=function() return {cruise,show} end}}},{__index=DS})
+  local function rows() return unova:calendar({schedule=true},function() return false end,days) end
+  assert(rows().period=="EVENING" and #rows().now==2)
+  now.hour,now.period,cruise.state=21,"NIGHT","later"
+  local m=rows()
+  assert(m.period=="NITE" and m.today[1].key=="BLACK_EMPIRE" and m.today[2].state=="missed")
+  now.hour,now.period,show.state=18,"DAY","later"
+  assert(rows().today[1].inMinutes==45 and rows().period=="DAY")
 end
 local calendar = week:calendar({ schedule = true, gifts = true }, function() return false end, days)
 assert(#calendar.now == 1 and calendar.now[1].key == "TUSCANY" and calendar.now[1].facts[2][2] == "Potion")
@@ -1722,6 +3915,23 @@ do
   assert(session.touchDown.blockedUntilRelease)
   lift()
   assert(count==1)
+  d.ds.four,d.ds.generation=false,5
+  press(); lift()
+  assert(count==2)
+  d.walk.focus=nil
+  d.explorer.mapFull,model.mapFull=false,false
+  d.explorer.view,d.explorer.selected="items","potion"
+  model.selected,model.selectedMarker={key="potion",kind="item"},{}
+  press(); lift()
+  assert(count==3)
+  press(); d.explorer.selected,model.selected.key="ball","ball"; lift()
+  press(); touch("move,120,110"); lift()
+  press(); guard.epoch=guard.epoch+1; lift()
+  press(); touch("cancel,223,39")
+  assert(count==3 and not session.touchDown)
+  d.ds.four,d.ds.generation=true,4
+  press(); lift()
+  assert(count==4)
 end
 
 -- Terrain is optional. Only bake resident chunks, preserve graphics state
@@ -2239,6 +4449,39 @@ do
   game.world.canStand=function() return true end
   ok,node,goal=coroutine.resume(preview(game,0,0))
   assert(ok and node.next.action=="rock_climb" and goal.actionLabel=="Rock Climb")
+end
+
+-- A visible Unova border can display a known neighbor's readable
+-- sign and person without publishing hidden actors or duplicating pins.
+do
+  local known=false
+  local ds=adapter(false)
+  ds.generation,ds.origin=5,{x=768,y=672}
+  local session={mapId="ZONE_317",discoveryPolicy={mode="spoiler"}}
+  local display={ds=ds,knownMap=function(id) return known and id=="ZONE_397" end,walkField={}}
+  display.walkField.targets=dofile("mod/kanto_gear/runtime/field_targets.lua")({},display,session)
+  local t=dofile("mod/kanto_gear/runtime/travel_targets.lua")(display,{},session,function() return true end)
+  local sign={kind="sign",script=11,id=0,type=0,x=775,y=670}
+  local person={kind="local",id=2,script=1,look=17,x=772,y=671}
+  ds.game.player={map="route"}
+  ds.lifecycle={mapNumber=function() return "city" end}
+  ds.game.field={zone=function() return {signs={sign}} end,
+    objectAt=function() return sign end,tile=function() return "sign" end,
+    actors=function(p,probe) assert(probe.map=="city");return {person} end}
+  local model={walkLayout={left=0,top=24,innerX=0,innerY=0,innerW=80,innerH=80,tileSize=8},
+    overview={width=32,height=32,connectedLand=function(_,y) if y<0 then return "ZONE_397" end end}}
+  local function rows()
+    local out={}
+    t.borderMarkers(model,out,{})
+    return out
+  end
+  assert(#rows()==0)
+  known=true
+  local r=rows()
+  assert(#r==2 and r[1].y==-2 and r[2].x==4 and not r[2].npc)
+  assert(t.interaction(r[1]).id==0 and t.interaction(r[2]).objectId==2)
+  person.hidden,sign.script=true,8001
+  assert(#rows()==0 and ds.game.player.map=="route")
 end
 
 -- Detached outdoor targets must obey the discovery policy. Revalidate
@@ -2859,6 +5102,110 @@ do
   game.events.thread=nil
   for i=1,12 do walk.step(game) end
   assert(game.route and not state.paused and plans==1)
+end
+
+-- Local cave walks can spend over 240 ticks in the encounter intro.
+do
+  local manual=false
+  local game={mode="encounter",script={},input={isDown=function(_,key) return manual and key=="left" end}}
+  local state={game=game,node={},tx=30,ty=5,mapId="CAVE"}
+  local display={sourceGame=game,ds={generation=5},
+    stopWalk=function() state.node,state.paused=nil,nil end}
+  local walk=dofile("mod/kanto_gear/adapters/ds/walk.lua")(display,{page="LOCAL",mapId="CAVE"},
+    {world={isBusy=function() return true,"script" end}},state,{run=function() end})
+  for i=1,360 do walk.step(game) end
+  assert(state.node and not state.stuck)
+  walk.pause()
+  assert(state.paused.x==30 and state.paused.y==5 and not state.node)
+  state.paused,state.node,manual=nil,{},true
+  walk.step(game)
+  assert(not state.node)
+  state.node,manual,game.mode={},false,"field"
+  for i=1,241 do walk.step(game) end
+  assert(not state.node)
+end
+
+-- Game5 clears its native route between world.stepped and battle.started.
+do
+  local p={map="route",x=793,y=705}
+  local actor={id=2,script=2,kind="local"}
+  local goal={gearOwner=p,map=p.map,ax=794,ay=703,actorId=2,script=2,actorKind="local"}
+  local game={player=p,field={objectAt=function() return actor end},input={isDown=function() return false end}}
+  local state,session={},{page="LOCAL",mapId="ROAD"}
+  local display={sourceGame=game,explorer={mapFull=true},
+    stopWalk=function() state.paused,state.unovaLanding=nil,nil end,
+    ds={generation=5,current=function() return {mapId="ROAD"} end,
+      unovaRoute={plan=function(_,target) assert(target==goal);return {goal=target,face="right"} end}}}
+  local walk=dofile("mod/kanto_gear/adapters/ds/walk.lua")(display,session,
+    {world={isBusy=function() return false end}},state,{available=function() return true end})
+  local function interrupt(kind)
+    game.route={goal=goal}
+    walk.stepped()
+    game.route,game.script,game.mode=nil,true,"encounter"
+    walk.step(game)
+    game.battle={kind=kind}
+    walk.pause()
+    game.mode,game.script="field",nil
+  end
+  local function settle()
+    state.paused.phase="return"
+    for i=1,12 do walk.step(game) end
+  end
+  interrupt("wild")
+  settle()
+  assert(game.route.goal==goal and not state.paused)
+  interrupt("wild")
+  actor.script=8
+  settle()
+  assert(not game.route and not state.paused)
+  actor.script=2
+  interrupt("trainer")
+  assert(not state.paused)
+  interrupt("wild")
+  p.x=p.x+1
+  settle()
+  assert(not game.route and not state.paused)
+  local function event()
+    game.route={goal=goal}
+    walk.stepped()
+    game.route,game.script,game.mode=nil,{},"dialogue"
+    walk.step(game)
+  end
+  local function finish()
+    game.script,game.mode=nil,"field"
+    for i=1,14 do walk.step(game) end
+  end
+  p.party={{egg=true,friendship=0}}
+  event()
+  finish()
+  assert(not game.route,"unrelated script did not hatch the egg")
+  event()
+  p.party[1].egg=nil
+  finish()
+  assert(game.route and game.route.goal==goal)
+  p.repelSteps=1
+  event()
+  p.repelSteps=nil
+  finish()
+  assert(game.route and game.route.goal==goal)
+  p.repelSteps=1
+  event()
+  game.script={}
+  walk.step(game)
+  p.repelSteps=nil
+  finish()
+  assert(not game.route,"a replacement event invalidates the tap")
+  p.repelSteps=1
+  event()
+  p.repelSteps,actor.script=nil,5
+  finish()
+  assert(not game.route,"the target changed during Repel expiry")
+  actor.script,p.repelSteps=2,1
+  event()
+  p.repelSteps=nil
+  game.input.isDown=function(_,key) return key=="left" end
+  finish()
+  assert(not game.route and not state.paused,"manual steering cancels the return")
 end
 
 -- Only a Gear-owned interaction can be resumed. Revalidate it after
@@ -5181,6 +7528,1251 @@ do
   assert(panel.position==32 and #panel.gearPen==0)
 end
 
+-- Route 13. A tap on the far corner should push from the adjacent
+-- side, and the same two-wide passage must open when the rock sinks.
+do
+  local id="ZONE_370"
+  local p={map="zone:370",x=10,y=15,services={objects={}}}
+  local rock={kind="actor",model=8195,script=10000,texture=0,x=10,y=14,id=1}
+  local size={width=2,depth=2}
+  local field={solids={[8195]=size},zone=function() return {actors={[1]=rock}} end,
+    actors=function() return {rock} end,attribute=function() return 0 end,
+    objectAt=function() return rock end}
+  local game={player=p,field=field}
+  local native={cancel=function(g) g.route=nil end}
+  function native.plan(g,goal)
+    assert(goal.x==10 and goal.y==14)
+    return {goal=goal,nodes={{x=10,y=15}},face="up"}
+  end
+  local ds={game=game,generation=5,origin={mapId=id,x=9,y=10},unovaRoute=native,filledRocks=DS.filledRocks}
+  function ds:current() return {mapId=id,x=1,y=5} end
+  local display={ds=ds,sourceGame=game,stopWalk=function() end}
+  local session={mapId=id,game={world={map={id=id}}}}
+  dofile("mod/kanto_gear/runtime/field_targets.lua")({},display,session)
+  local model={mapFull=true,mapSnapshot={},overview={mapId=id,width=4,height=6,
+    rows={" .. ","    ","    "," .. "," .. "," .. "}},markers={},walkLayout={},precise=true}
+  assert(display.refreshPeople(model,0) and model.markers[1].boulder==size)
+  local tx,ty=2,3
+  local hands={available=function() return true end,cell=function() return tx,ty end}
+  local walk=dofile("mod/kanto_gear/adapters/ds/walk.lua")(display,session,
+    {world={isBusy=function() return false end}},{},hands)
+  walk.walkTo(model,tx,ty,false,false,model.markers[1])
+  assert(game.route and game.route.goal.rockY==14)
+  rock.y=13
+  walk.step(game)
+  assert(not game.route)
+  tx,ty=1,0
+  model.walkLayout={left=0,top=0,tileSize=8}
+  assert(not walk.walkTo(model,tx,ty,false,true).node)
+  p.services.objects[p.map]={[1]={x=10,y=12,sunk=true}}
+  field.actors=function() return {} end
+  assert(display.refreshPeople(model,.2) and model.markers[1].kind=="filled")
+  assert(walk.walkTo(model,tx,ty,false,true).count==5)
+  assert(model.overview.rows[2]=="    ")
+
+  -- Chargestone crystals have no script. Pass index zero through to
+  -- the native push route and cancel if it moved during the approach.
+  local crystal={kind="stone",stone=0,id="stone:0",model=253,script=0,x=10,y=14}
+  p.services.objects={}
+  field.actors=function()return {crystal}end
+  field.objectAt=function()return crystal end
+  assert(display.refreshPeople(model,.5) and model.markers[1].crystal)
+  tx,ty=1,4
+  walk.walkTo(model,tx,ty,false,false,model.markers[1])
+  assert(game.route and game.route.goal.stone==0 and game.route.goal.use)
+  crystal.still=true
+  walk.step(game)
+  assert(not game.route)
+  -- Approach from the other side without activating the push animation.
+  model.overview.rows={" .. "," .. "," .. "," .. "," .. "," .. "}
+  tx,ty=1,0
+  assert(walk.walkTo(model,tx,ty,false,true).count==7)
+  crystal.x=11
+  assert(walk.walkTo(model,tx,ty,false,true).count==5)
+end
+
+-- Every column of a closed curtain blocks traversal, including both
+-- edges. A solved puzzle opens the same cached map without reloading.
+do
+  local id="ZONE_7"
+  local p={map="zone:7",vars={[0x4082]=1}}
+  local game={player=p,field={curtains=function(_,player)
+    return player.vars[0x4082]==1 and {{x=9,y=34}} or {}
+  end}}
+  local ds={game=game,generation=5,origin={mapId=id,x=9,y=32}}
+  function ds:current() return {mapId=id,x=3,y=4} end
+  local model={mapFull=true,precise=true,walkLayout={left=0,top=0,tileSize=8},
+    overview={mapId=id,width=7,height=5,rows={".......",".......",".......",".......","......."}}}
+  local hands={available=function() return true end,cell=function() return 3,0 end}
+  local walk=dofile("mod/kanto_gear/adapters/ds/walk.lua")(
+    {ds=ds,sourceGame=game},{mapId=id},{world={isBusy=function() return false end}},{},hands)
+  assert(not walk.walkTo(model,28,4,false,true).node)
+  p.vars[0x4082]=2
+  assert(walk.walkTo(model,28,4,false,true).count==4)
+end
+
+-- Trim the unused gate tiles and disconnected lab block without
+-- moving the doors or mutating the host's terrain rows.
+do
+  local rows={}
+  for y=1,64 do rows[y]=string.rep(".",32) end
+  local host={rows=rows,detailRows=rows,width=32,height=32,mapId="ZONE_27",
+    markers={{kind="warp",x=15,y=4}}}
+  local field={room=function() return 514 end}
+  local ds=setmetatable({generation=5,game={field=field,player={map="route"}},
+    lifecycle={mapNumber=function(_,id) return id end},
+    mod={world={mapOverview=function() return host end}}},DS)
+  local v=ds:readMap(host.mapId,true)
+  assert(v.width==17 and v.height==10 and #v.detailRows[10]==17 and #v.rows==10)
+  assert(v.markers[1].x==15 and v.markers[1].y==4 and v.roomBounds.width==17)
+  host.mapId,host.height="ZONE_239",64
+  v=ds:readMap(host.mapId,true)
+  assert(v.width==12 and v.height==11 and #v.rows[11]==12 and #v.detailRows==11)
+  host.mapId="ZONE_240"
+  v=ds:readMap(host.mapId,true)
+  assert(v.width==32 and v.height==64 and not v.roomBounds and #host.rows[1]==32)
+end
+
+-- A flat shortest path would turn on ice. Follow actual stops even if
+-- that means heading away from the destination first.
+do
+  local id="ZONE_192"
+  local p={map="zone:192",x=19,y=18}
+  local game={player=p,field={attribute=function()return 24 end}}
+  local ice={uses=function(player)return player==p end,
+    preview=function(_,_,dir)assert(dir=="up");return 19,12 end}
+  local ds={generation=5,origin={mapId=id,x=14,y=12},game=game,unovaRoute={},unovaIce=ice}
+  function ds:current()return {mapId=id,x=5,y=6}end
+  local display={ds=ds,sourceGame=game}
+  local model={mapFull=true,precise=true,walkLayout={left=0,top=0,tileSize=8},
+    overview={mapId=id,width=7,height=7,rows={".......",".......",".......",".......",".......",".......","......+"}}}
+  local hands={available=function()return true end,cell=function(_,x,y)return x,y end}
+  local walk=dofile("mod/kanto_gear/adapters/ds/walk.lua")(display,{mapId=id},
+    {world={isBusy=function()return false end}},{},hands)
+  function ds.unovaRoute.plan(_,goal)
+    local nodes={{x=19,y=18}}
+    if goal.warp then return {nodes=nodes,face="right"} end
+    nodes[2]={x=19,y=12,dir="up"}
+    if goal.x==15 then
+      nodes[3]={x=15,y=12,dir="left"}
+      nodes[4]={x=15,y=16,dir="down"}
+    end
+    return {nodes=nodes}
+  end
+  local turn=walk.walkTo(model,1,4,false,true)
+  assert(turn.count==3 and turn.node.next.dir=="up" and turn.node.next.y==0 and turn.dir=="down")
+  local straight=walk.walkTo(model,5,3,false,true)
+  assert(straight.count==1 and straight.y==0)
+  assert(not walk.walkTo(model,2,2,false,true).node)
+  local exit=walk.walkTo(model,6,6,false,true)
+  assert(exit.warp and exit.node.next.dir=="right" and exit.count==1)
+
+end
+
+-- The return slide bends across the void. Never turn a near miss,
+-- partial path or unrelated approach to the landing into a ride.
+do
+  local id="ZONE_114"
+  local p={map="zone:114",x=9,y=22}
+  local game={player=p,field={tile=function()return "wall" end,attribute=function()return 1 end}}
+  local ds={generation=5,origin={mapId=id,x=4,y=16},game=game,unovaRoute={},
+    unovaIce={uses=function()return true end,preview=function()end}}
+  function ds:current()return {mapId=id,x=5,y=6}end
+  local model={mapFull=true,precise=true,walkLayout={left=0,top=0,tileSize=8},
+    overview={mapId=id,width=12,height=46,rows={}}}
+  for y=1,46 do model.overview.rows[y]="            " end
+  local hands={available=function()return true end,cell=function(_,x,y)return x,y end}
+  local walk=dofile("mod/kanto_gear/adapters/ds/walk.lua")({ds=ds,sourceGame=game},{mapId=id},
+    {world={isBusy=function()return false end}},{},hands)
+  local run={path={{x=9,y=22},{x=8,y=22},{x=6.23,y=22.70},{x=15,y=61}}}
+  game.field.icePaths={paths={slide=run}}
+  local prev={x=9,y=22}
+  function ds.unovaRoute.plan(_,goal)
+    if goal.x==15 and goal.y==61 then return {nodes={prev,{x=15,y=61,dir="left"}}} end
+  end
+  local ride=walk.walkTo(model,4,6,false,true)
+  assert(ride.count==1 and ride.x==11 and ride.y==45 and ride.dir=="left")
+  assert(walk.walkTo(model,2,7,false,true).node)
+  assert(not walk.walkTo(model,4,5,false,true).node)
+  prev.x=10
+  assert(not walk.walkTo(model,4,6,false,true).node)
+end
+
+-- A flat overview marks a one-way ledge as wall. A native two-tile
+-- step needs an exact landing and must be legal from that side.
+do
+  local id="ZONE_155"
+  local p={map="zone:155",x=63,y=34}
+  local game={player=p,field={}}
+  local native={}
+  local ds={generation=5,origin={mapId=id,x=61,y=32},game=game,unovaRoute=native}
+  function ds:current()return {mapId=id,x=p.x-61,y=2}end
+  local display={ds=ds,sourceGame=game}
+  local model={mapFull=true,precise=true,walkLayout={left=0,top=0,tileSize=8},
+    overview={mapId=id,width=7,height=3,rows={"       ","       ","... ..."}}}
+  local hands={available=function()return true end,cell=function(_,x,y)return x,y end}
+  local walk=dofile("mod/kanto_gear/adapters/ds/walk.lua")(display,{mapId=id},
+    {world={isBusy=function()return false end}},{},hands)
+  local landing=65
+  function game.field:ledge(at,x,y)
+    assert(x==64 and y==34)
+    if at.x==63 then return "floor",landing,34 end
+  end
+  function native.plan(_,goal)
+    return {nodes={{x=p.x,y=34},{x=goal.x,y=goal.y,dir=p.x==63 and "right" or "left"}}}
+  end
+  local plan=walk.walkTo(model,4,2,false,true)
+  assert(plan.count==1 and plan.node.next.x==4 and plan.node.next.dir=="right")
+  landing=66
+  assert(not walk.walkTo(model,4,2,false,true).node)
+  p.x=65
+  assert(not walk.walkTo(model,2,2,false,true).node)
+  p.x=63
+  function native.plan()return {nodes={{x=63,y=34},{x=64,y=34,dir="right"}}}end
+  assert(not walk.walkTo(model,4,2,false,true).node)
+end
+
+-- Dragonspiral's fallen columns share cells with the ground. Keep
+-- native deck changes, and never reach a pickup from above.
+do
+  local id="ZONE_208"
+  local p={map="zone:208",x=5,y=9,flags={}}
+  local ball={kind="actor",id=1,x=22,y=8,model=110,script=7012,flag=1237}
+  local game={player=p,field={objectAt=function()return ball end}}
+  local ds={generation=5,origin={mapId=id,x=0,y=0},game=game,unovaRoute={}}
+  function ds:current()return {mapId=id,x=p.x,y=p.y}end
+  local display={ds=ds,sourceGame=game}
+  local model={mapFull=true,precise=true,walkLayout={left=0,top=0,tileSize=8},
+    overview={mapId=id,width=32,height=32,rows={}}}
+  for y=1,32 do model.overview.rows[y]=string.rep(".",32) end
+  local hands={available=function()return true end,cell=function(_,x,y)return x,y end}
+  local walk=dofile("mod/kanto_gear/adapters/ds/walk.lua")(display,{mapId=id},
+    {world={isBusy=function()return false end}},{},hands)
+  local calls=0
+  function ds.unovaRoute.plan(_,goal)
+    if goal.use then
+      assert(goal.upper==false)
+      calls=calls+1
+      return {nodes={{x=23,y=8}},face="left"}
+    end
+    return {nodes={{x=5,y=9},{x=6,y=9,dir="right",upper=true}}}
+  end
+  local plan=walk.walkTo(model,6,9,false,true)
+  assert(plan.count==1 and plan.node.next.upper)
+  assert(not walk.walkTo(model,7,9,false,true).node)
+  p.x,p.upper=22,true
+  local row={kind="item",mapId=id,id=id.."_obj_1",x=22,y=8}
+  assert(display.unovaPickupSteps(row)==0 and calls==1)
+  p.upper=nil
+  assert(display.unovaPickupSteps(row)==0 and calls==2)
+end
+
+-- Chargestone planning simulates the push on a copy, then the native
+-- field must actually free the square before the player can enter it.
+do
+  local p={map="zone:195",x=41,y=12,dir="left",services={}}
+  local field,world={},{}
+  function field:objectAt(probe,x,y)
+    if x==40 and y==12 and not probe.services.stones then return {kind="stone",stone=8} end
+  end
+  function field:attribute(_,x) return x==37 and 50 or 10 end
+  function field:tile()return "floor" end
+  function field:water()return false end
+  function world:isBusy()return false end
+  function world:current()return {mapId="ZONE_195",x=p.x,y=p.y} end
+  function world:useFieldAction()error("unexpected action") end
+  function world:canStep(x,y,dir)
+    if p.services.stones and dir=="left" then return {mapId="ZONE_195",x=x-1,y=y} end
+  end
+  local game={player=p,field=field}
+  local api={map=function()return p.map end,name=function()return "ZONE_195" end}
+  function api.stepFrom(shadow,map,x,y,dir)
+    local moved=shadow.player.services.stones
+    assert(moved and moved[8].x==38 and moved[8].y==12 and not p.services.stones)
+    if dir=="left" then return {map=map,x=x-1,y=y} end
+  end
+  local ds={unovaWorld={world=api},unovaServices={user=function()end},
+    unovaBike=function()end,unovaRepel=function()end}
+  local ended,presses=nil,0
+  local display={ds=ds,walkField={steering=function()end},noticeShadeActive=function()end,
+    endJourney=function(reason)ended=reason end}
+  local input={press=function(_,_,dir)assert(dir=="left");presses=presses+1 end}
+  local step=dofile("mod/kanto_gear/adapters/ds/unova_journey.lua")(display,
+    {world=world,input=input,log={warn=function(_,_,err)error(err)end}},{})
+  local function trip()return {destination="ZONE_195",target={point={worldX=39,worldZ=12}},
+    mode="walk",blocked={},wait=0,failures=0} end
+  local t=trip()
+  step(t,game)
+  assert(presses==1 and not p.services.stones and t.path.next.push)
+  step(t,game)
+  assert(presses==1 and t.failures==1)
+  t=trip()
+  step(t,game)
+  p.services.stones={map=p.map,[8]={x=38,y=12}}
+  step(t,game)
+  assert(presses==3 and not ended)
+  p.x=40
+  step(t,game)
+  p.x=39
+  step(t,game)
+  assert(presses==4 and ended=="ARRIVED")
+end
+
+-- A Relic Castle journey must walk on the rim, skip the center, then
+-- restore running on ordinary tiles. The direct line is a trap.
+do
+  local p={map="zone:160",x=0,y=0}
+  local world={isBusy=function()end,useFieldAction=function()end}
+  function world:current()return {mapId="ZONE_160",x=p.x,y=p.y}end
+  function world:canStep(x,y,dir)
+    if dir=="right" and x<2 then return {mapId="ZONE_160",x=x+1,y=y} end
+    if dir=="down" and y==0 then return {mapId="ZONE_160",x=x,y=1} end
+  end
+  local sand={uses=function(probe)return probe.map==p.map end,
+    pitAt=function(_,_,x,y)return x==1 or x==0 and y==1 end,
+    falls=function(_,_,x,y,running)assert(not running);return y==0 end}
+  local game={player=p,field={attribute=function()return 0 end,water=function()return false end}}
+  local ds={unovaWorld={world={map=function()return p.map end,stepFrom=function()end}},
+    unovaServices={user=function()end},unovaSand=sand,unovaBike=function()end,unovaRepel=function()end}
+  local display={ds=ds,walkField={steering=function()end},noticeShadeActive=function()end,endJourney=error}
+  local keys={}
+  local input={press=function(_,_,dir)keys[#keys+1]=dir;return dir end,
+    release=function(_,key)keys[#keys+1]="release "..key end}
+  local step=dofile("mod/kanto_gear/adapters/ds/unova_journey.lua")(display,
+    {world=world,input=input,log={warn=function(_,_,err)error(err)end}},{})
+  local t={destination="ZONE_160",target={point={worldX=2,worldZ=1}},mode="run",
+    blocked={},wait=0,failures=0,runToken="b"}
+  step(t,game)
+  assert(table.concat(keys,",")=="release b,down")
+  p.y=1
+  step(t,game)
+  assert(not t.runToken and keys[#keys]=="right")
+  p.x=1
+  step(t,game)
+  assert(t.runToken=="b" and keys[#keys]=="right")
+end
+
+-- Castle Rise changes the floor grid without a map transition.
+do
+  local ds=adapter(false)
+  ds.game.player={map="zone:144"}
+  local room=0
+  ds.game.field={room=function()return room end}
+  function ds:readMap()
+    return {mapId="ZONE_144",markers={{kind="warp",x=14,y=0},{kind="warp",x=15,y=29}}},{},0,0
+  end
+  function ds:addSigns() end
+  local hall=ds:overview(true)
+  assert(not hall.layoutChanged() and #hall.markers==1 and hall.markers[1].y==29)
+  room=617
+  assert(hall.layoutChanged())
+  local ruins=ds:overview(true)
+  assert(not ruins.layoutChanged() and #ruins.markers==2)
+end
+
+-- Before the book switch the native map still lists the locked stairs.
+do
+  local ds=adapter(false)
+  ds.game.player={map="zone:18",vars={[16522]=6}}
+  function ds:readMap()
+    return {mapId="ZONE_18",markers={{kind="warp",x=12,y=9},{kind="warp",x=8,y=30}}},{},0,0
+  end
+  function ds:addSigns() end
+  local closed=ds:overview(true)
+  assert(#closed.markers==1 and closed.markers[1].y==30 and not closed.layoutChanged())
+  ds.game.player.vars[16522]=7
+  assert(closed.layoutChanged())
+  local open=ds:overview(true)
+  assert(#open.markers==2 and not open.layoutChanged())
+end
+
+-- Snow gates the approach, without hiding scanned items or changing counts.
+do
+  local ds=adapter(false)
+  ds.game.player={}
+  function ds:refreshMarkers() end
+  function ds:reading(id)
+    return {{kind="item",id=id.."_obj_15"},{kind="hidden",id=id.."_hidden_7"},
+      {kind="hidden",id=id.."_hidden_8"}}
+  end
+  for season=1,4 do
+    ds.game.player.season=season
+    local rows=ds:areaRows({"ZONE_113"})
+    local status=season~=4 and "WINTER ONLY" or nil
+    assert(rows[2][1].status==status and rows[3][1].status==status and rows[3][1].available)
+    assert(not rows[3][2].status and not ds:needsSnow("ZONE_199_obj_4"))
+    assert(ds:needsSnow("ZONE_199_hidden_1")==(season~=4))
+  end
+end
+
+-- The web is interactable before Clay opens the cave. Do not mask it
+-- with the static warp or let an old gift card target the open door.
+do
+  local ds=adapter(false)
+  local p={map="zone:194",vars={},flags={}}
+  local a={id=0,model=148,flag=583,script=1,x=107,y=339}
+  ds.game.player=p
+  ds.game.field={zone=function()return {script=388,list={a}} end,actors=function()return {a} end}
+  ds.game.cart={member=function()return {} end}
+  ds.records={name=function(_,kind,n)assert(kind=="item" and n==405);return "TM78" end}
+  ds.data.items.TM78={name="TM78"}
+  ds.world={map={id="ZONE_194"}}
+  ds.unovaWorld={world={map=function()return p.map end,overview=function()return {left=96,top=320},{} end}}
+  function ds:readMap()
+    return {mapId="ZONE_194",markers={{kind="warp",x=11,y=19},{kind="person",x=11,y=19}}},{},96,320
+  end
+  function ds:addSigns()end
+  local key="src.import.gen5.Binary"
+  local old=package.loaded[key]
+  package.loaded[key]={reader=function()return {size=6,u16=function(i)return i==4 and 0xfd13 or 0 end,s32=function()return 0 end} end}
+  local function card()
+    ds.readings={}
+    return ds:areaRows({"ZONE_194"})[2][1]
+  end
+  assert(not card().available)
+  p.vars[0x409a]=1
+  local row=card()
+  assert(row.available and row.itemId=="TM78" and ds:unovaGiftActor(row)==a)
+  local closed=ds:overview(true)
+  assert(#closed.markers==1 and closed.markers[1].kind=="person" and not closed.layoutChanged())
+  p.vars[0x409a],p.flags[583]=2,true
+  assert(closed.layoutChanged() and ds:overview(true).markers[1].kind=="warp")
+  assert(card().done and not ds:unovaGiftActor(row))
+  package.loaded[key]=old
+end
+
+-- A multi-cell doorway has a single marker but accepts every active
+-- tile, even after a script has moved it. Closed tiles stay closed.
+do
+  local zone={id=41,warpCount=2,warps={
+    [0]={x=1,y=1,width=3,height=1},[1]={x=8,y=3,width=1,height=3}}}
+  local p={map="center",services={warps={center={[0]={x=6,y=19}}}}}
+  local field={}
+  function field:tile(at,x,y)
+    assert(at==p)
+    if y==19 and x>=6 and x<=8 then return {map="street"} end
+    if y==4 then return {map="other"} end
+    return "wall"
+  end
+  local ds=setmetatable({game={field=field},lifecycle={mapId=function(_,map) return map end}},DS)
+  local v={overview={width=16,height=22},markers={},cells={},x0=0,y0=0,from="street"}
+  ds:unovaDoors(v,p,zone)
+  assert(#v.markers==2 and v.focus.x==7 and v.focus.y==19 and not v.cells[17])
+  for x=6,8 do assert(v.cells[19*16+x]==v.markers[1] and v.markers[1].to=="street") end
+  assert(not v.cells[56] and v.cells[72].to=="other" and not v.cells[88])
+end
+
+-- Lift signs can occupy the same XY on different decks. Only show
+-- panels on a platform at the player's current height.
+do
+  local ds=adapter(false)
+  local p={map="zone:97",liftHeight=800}
+  local signs={{x=18,y=24,id=0,script=2},{x=8,y=24,id=8,script=6}}
+  ds.game.player=p
+  ds.game.field={zone=function()return {signs=signs} end}
+  ds.unovaRoute={}
+  ds.unovaLifts={platforms=function()return {
+    {x=18,y=24,width=5,level=800},{x=8,y=24,width=5,level=640}} end}
+  function ds:unovaSign(_,s)return s.x,s.y end
+  function ds:readMap()
+    return {mapId="ZONE_97",width=32,height=32,markers={}}, {},0,0
+  end
+  local top=ds:overview(true)
+  assert(#top.markers==1 and top.markers[1].id==0 and not top.layoutChanged())
+  p.liftHeight=640
+  assert(top.layoutChanged())
+  local lower=ds:overview(true)
+  assert(#lower.markers==1 and lower.markers[1].id==8 and not lower.layoutChanged())
+end
+
+-- Driftveil's down control is an event actor, not a regular sign.
+do
+  local id="ZONE_98"
+  local p={map="zone:98",x=8,y=9}
+  local obj={kind="actor",model=0,id=0,script=1,x=9,y=3}
+  local field={zone=function()return {signs={}} end,attribute=function()return 0 end}
+  function field:objectAt(_,x,y)if x==9 and y==3 then return obj end end
+  local native={}
+  function native.plan(_,goal)
+    assert(goal.panel and goal.use and goal.x==9 and goal.y==3)
+    return {goal=goal,nodes={{x=9,y=4}},face="up"}
+  end
+  local game={player=p,field=field}
+  local ds=setmetatable({generation=5,game=game,origin={mapId=id,x=0,y=0},unovaRoute=native},DS)
+  local display={ds=ds,sourceGame=game}
+  dofile("mod/kanto_gear/adapters/ds/walk.lua")(display,{mapId=id},{},{},{})
+  local view={mapId=id,width=16,height=16}
+  local pins={}
+  ds:addSigns(view,0,0,pins)
+  assert(#pins==1 and pins[1].kind=="sign" and pins[1].x==9 and pins[1].y==3)
+  assert(display.unovaTalkPlan(pins[1]).face=="up")
+  obj.script=2
+  assert(not display.unovaTalkPlan(pins[1]))
+  ds:addSigns(view,0,0,pins)
+  assert(#pins==1)
+end
+
+-- Ordinary signs follow their current position. Never reveal hidden
+-- pickups or let an actor occupying a sign's cell receive its input.
+do
+  local panel={kind="sign",id=0,script=8,type=0,x=791,y=725}
+  local hidden={kind="sign",id=1,script=8123,type=2,x=760,y=756}
+  local p={map="route",services={signs={route={[0]={x=792,y=725}}}}}
+  local field={zone=function() return {signs={panel,hidden}} end}
+  local obj=panel
+  function field:objectAt(at,x,y)
+    assert(at==p and x==792 and y==725)
+    return obj
+  end
+  function field:tile() return "sign" end
+  local ds=setmetatable({generation=5,unovaRoute={},game={player=p,field=field}},DS)
+  local markers={}
+  ds:addSigns({mapId="ZONE_317",width=96,height=96},736,672,markers)
+  assert(#markers==1 and markers[1].id==0 and markers[1].x==56 and markers[1].y==53)
+  obj={kind="actor",id=0,script=8}
+  assert(not ds:unovaSign(p,panel))
+  hidden.type=0
+  assert(not ds:unovaSign(p,hidden))
+  p.rail,p.upper=3,true
+  local q=ds:unovaProbe("zone:321")
+  assert(q.map=="zone:321" and q.rail==nil and q.upper==nil)
+  assert(p.rail==3 and p.upper and ds:unovaProbe(p.map)==p)
+end
+
+-- Castle billboards have no ordinary texture. Both must remain touchable
+-- after the awakening without exposing hidden actors or other placeholders.
+do
+  local targets=dofile("mod/kanto_gear/runtime/field_targets.lua")({},{},{})
+  for _,version in ipairs({"black","white"}) do
+    local ds,p={game={version=version}},{map="zone:278"}
+    for i=4,5 do
+      local a={id=i,script=12-i,model=167-i,texture=0,x=16,y=i==4 and 39 or 35}
+      local x,y,sprite=targets.unovaActor(ds,p,nil,a)
+      assert(x==16 and y==a.y)
+      assert(sprite==(version=="black" and (i==4 and "RESHIRAM" or "ZEKROM")
+        or (i==4 and "ZEKROM" or "RESHIRAM")))
+      a.hidden=true
+      assert(not targets.unovaActor(ds,p,nil,a))
+      a.hidden,a.script=nil,1
+      assert(not targets.unovaActor(ds,p,nil,a))
+    end
+  end
+end
+
+-- N's train set has multiple touch points and one visible pin.
+do
+  local signs={{id=0,x=10,y=16,script=8},{id=1,x=11,y=16,script=8},
+    {id=2,x=12,y=16,script=8},{id=3,x=16,y=11,script=9}}
+  local ds=setmetatable({generation=5,unovaRoute={},game={player={map="zone:274"},
+    field={zone=function()return {signs=signs}end}}},DS)
+  function ds:unovaSign(_,s)return s.x,s.y end
+  local function pins(left)
+    local markers={}
+    ds:addSigns({mapId="ZONE_274",width=20,height=20},left,0,markers)
+    return markers
+  end
+  local m=pins(1)
+  assert(#m==4 and m[1].hitOnly and not m[2].hitOnly and m[3].hitOnly and not m[4].hitOnly)
+  assert(m[1].id==0 and m[2].x==10 and m[3].script==8)
+  assert(not pins(12)[1].hitOnly)
+end
+
+-- A Castelia board occupies seven consecutive rail cells in unsorted
+-- order. Adjacent unrelated panels and separate rails stay independent.
+do
+  local signs={}
+  for i,x in ipairs({7,4,6,5,3,2,1,9,8,7}) do
+    signs[i]={id=i-1,rail=i==10 and 3 or 2,x=x,y=3,script=i==9 and 13 or 11}
+  end
+  local ds=setmetatable({generation=5,unovaRoute={},game={player={map="zone:28"},
+    field={zone=function()return {signs=signs}end}}},DS)
+  function ds:unovaSign(_,s)return s.x,s.y end
+  local markers={}
+  ds:addSigns({mapId="ZONE_28",width=20,height=20},0,0,markers)
+  assert(#markers==10)
+  for i,m in ipairs(markers)do
+    assert(m.id==i-1 and (not m.hitOnly)==(i==2 or i>=8))
+  end
+end
+
+-- The Ice Rock is a single landmark. Its eight sign IDs must still
+-- work, including on a cropped map with a nonzero origin.
+do
+  local signs={}
+  for y=11,13 do for x=12,14 do
+    if x~=13 or y~=12 then signs[#signs+1]={id=#signs,x=x,y=y,script=1} end
+  end end
+  local ds=setmetatable({generation=5,unovaRoute={},game={player={map="zone:203",x=15,y=12},
+    field={zone=function()return {signs=signs}end}}},DS)
+  function ds:unovaSign(_,s)return s.x,s.y end
+  local function pins()
+    local markers={}
+    ds:addSigns({mapId="ZONE_203",width=10,height=10},9,8,markers)
+    return markers
+  end
+  local markers=pins()
+  assert(#markers==9 and markers[9].iceRock and markers[9].x==4 and markers[9].y==4)
+  assert(markers[9].id==4 and markers[9].script==1)
+  for i=1,8 do assert(markers[i].hitOnly and markers[i].id==i-1) end
+  signs[8].script=2
+  assert(#pins()==8 and not pins()[1].hitOnly)
+  signs[8]=nil
+  assert(#pins()==7 and not pins()[1].hitOnly)
+end
+
+-- Unova presents fresh copies of moved actors. Only the original
+-- counter staff member may receive a conversation from the Gear tap.
+do
+  local id="ZONE_323"
+  local p={map="zone:323",x=6,y=12}
+  local lady={id=0,kind="actor",model=29,script=2201,texture=34,x=6,y=7,dir="down"}
+  local guest={id=1,kind="actor",model=61,script=1,texture=66,x=7,y=10,dir="down"}
+  local ball={id=2,kind="actor",model=110,script=7100,texture=114,x=3,y=10}
+  local field={actors=function() return {lady,guest,ball} end,zone=function() return {} end}
+  function field:objectAt(_,x,y)
+    for _,a in ipairs(self:actors()) do if a.x==x and a.y==y then return a end end
+  end
+  function field:attribute(_,x,y) return x==6 and y==8 and 212 or 0 end
+  local game={player=p,field=field}
+  local native={cancel=function(g) g.route=nil end}
+  function native.plan(g,goal)
+    assert(g==game and goal.use and goal.x==6 and goal.y==8)
+    return {goal=goal,nodes={{x=6,y=9}},face="up"}
+  end
+  local ds={game=game,generation=5,origin={mapId=id,x=0,y=0},unovaRoute=native}
+  function ds:current() return {mapId=id,x=p.x,y=p.y} end
+  local display={ds=ds,sourceGame=game,stopWalk=function() end}
+  local session={mapId=id,game={world={map={id=id}}}}
+  display.walkField={}
+  display.walkField.targets=dofile("mod/kanto_gear/runtime/field_targets.lua")({},display,session)
+  local model={mapFull=true,mapSnapshot={},overview={mapId=id,width=32,height=32},markers={},walkLayout={}}
+  assert(display.refreshPeople(model,0))
+  assert(#model.markers==2 and model.markers[1].source.sprite==29)
+  local marker=model.markers[1]
+  local copy={}
+  for k,v in pairs(lady) do copy[k]=v end
+  lady=copy
+  assert(not display.refreshPeople(model,.2))
+  local blocked=false
+  local hands={available=function() return true end,cell=function() return 6,7 end,
+    blocked=function() blocked=true end}
+  local mod={world={isBusy=function() return false end}}
+  local state={}
+  local walk=dofile("mod/kanto_gear/adapters/ds/walk.lua")(display,session,mod,state,hands)
+  local pin={mapId=id,objectId=0,script=2201,kind="person"}
+  assert(display.unovaTalkPlan(pin).goal.counter)
+  local plan,attribute=native.plan,field.attribute
+  lady.model=77
+  assert(display.unovaTalkPlan(pin).goal.counter)
+  for _,dx in ipairs({-1,1}) do
+    function field:attribute(_,x,y) return x==6+dx and y==7 and 212 or 0 end
+    function native.plan(_,goal)
+      assert(goal.x==6+dx and goal.y==7)
+      return {goal=goal,nodes={{x=6+2*dx,y=7}},face=dx==1 and "left" or "right"}
+    end
+    assert(display.unovaTalkPlan(pin).goal.counter)
+  end
+  lady.model,native.plan,field.attribute=29,plan,attribute
+  local holding
+  hands.run=function(g,want) assert(g==game);holding=want end
+  state.options={mode="run"}
+  local path=display.unovaTalkPlan(pin)
+  assert(path.running and path.goal.gearRun and not holding)
+  path.nodes,path.index={{x=6,y=11},{x=6,y=10},{x=6,y=9}},1
+  game.route=path
+  walk.step(game)
+  assert(holding)
+  path.index=3
+  walk.step(game)
+  assert(not holding)
+  path.index=1
+  walk.step(game)
+  assert(holding)
+  game.route=nil
+  walk.step(game)
+  assert(not holding and not state.nativeRun)
+  state.trip={mode="walk"}
+  assert(not display.unovaTalkPlan(pin).goal.gearRun)
+  state.trip,p.cycling=nil,true
+  assert(not display.unovaTalkPlan(pin).goal.gearRun)
+  state.options,p.cycling=nil,nil
+  lady.hidden=true
+  assert(not display.unovaTalkPlan(pin))
+  lady.hidden=nil
+  pin.script=999
+  assert(not display.unovaTalkPlan(pin))
+  pin.script,pin.mapId=2201,"ZONE_321"
+  assert(not display.unovaTalkPlan(pin))
+  walk.walkTo(model,6,7,false,false,marker)
+  walk.step(game)
+  assert(game.route and not blocked)
+  lady.x,guest.x,guest.y=5,6,7
+  walk.step(game)
+  assert(not game.route)
+  walk.walkTo(model,6,7,false,false,marker)
+  assert(blocked and not game.route)
+
+  -- PCs have a tile attribute but no actor. The same wall becoming
+  -- ordinary terrain must invalidate a pending interaction.
+  local computer=true
+  function field:attribute(_,x,y) return computer and x==6 and y==7 and 214 or 0 end
+  function native.plan(g,goal)
+    assert(g==game and goal.use and goal.gearPC and goal.x==6 and goal.y==7)
+    return {goal=goal,nodes={{x=6,y=8}},face="up"}
+  end
+  blocked=false
+  guest.x=7
+  walk.walkTo(model,6,7,false,false)
+  walk.step(game)
+  assert(game.route and not blocked)
+  computer=false
+  walk.step(game)
+  assert(not game.route)
+
+  p.flags,ball.flag={},1149
+  local row={kind="item",mapId=id,id=id.."_obj_2",x=3,y=10}
+  function native.plan(g,goal)
+    assert(g==game and goal.use and goal.x==3 and goal.y==10)
+    return {goal=goal,nodes={{x=4,y=10}},face="left"}
+  end
+  -- A detail card can measure the path without enabling live input.
+  local available,plan=hands.available,native.plan
+  hands.available=function() return false end
+  local probes=0
+  function native.plan(g,goal)
+    probes=probes+1
+    return {goal=goal,nodes={{x=4,y=12},{x=4,y=11},{x=4,y=10}},face="left"}
+  end
+  assert(display.unovaPickupSteps(row)==2 and not game.route)
+  assert(display.unovaPickupSteps(row)==2 and probes==1)
+  display.pickupUnova(row)
+  assert(blocked and not game.route and probes==1)
+  display.unovaPickupSteps(nil)
+  native.plan=function() return nil end
+  assert(display.unovaPickupSteps(row)==false and not game.route)
+  -- Cold Storage can leave the sage just behind the warp. Only a
+  -- completed approach to the landing may start the live script.
+  do
+    local oldId,oldMap,oldBall,oldPlan=id,p.map,ball,native.plan
+    local oldTile,oldDir,oldX,oldY=field.tile,p.dir,p.x,p.y
+    id,p.map,p.postgame="ZONE_193","zone:193",true
+    ds.origin.mapId,session.mapId=id,id
+    ball={id=2,kind="actor",model=192,texture=1,x=4,y=18,script=2,flag=716}
+    field.tile=function(_,_,x,y)if x==4 and y==17 then return {map="zone:192"} end end
+    ds.unovaStory={talk=function()end}
+    local count=0
+    game.mode="field"
+    function game:event(fn,kind,x,y)
+      assert(fn==ds.unovaStory.talk and kind=="actor" and x==4 and y==18)
+      count=count+1
+    end
+    function native.plan(_,target)
+      assert(target.coldDoor and target.x==4 and target.y==16 and not target.use)
+      return {goal=target,index=1,nodes={{x=4,y=15},{x=4,y=16}}}
+    end
+    hands.available=available
+    for pass=1,3 do
+      p.x,p.y,p.flags[716]=4,15,nil
+      game.route=display.unovaTalkPlan({mapId=id,objectId=2,script=2})
+      walk.step(game)
+      if pass>1 then p.y,game.route.index=16,2 end
+      p.flags[716]=pass==2 or nil
+      game.route=nil
+      display.finishUnovaPickup(game)
+      display.finishUnovaPickup(game)
+      assert(count==(pass==3 and 1 or 0))
+    end
+    id,p.map,ball,native.plan=oldId,oldMap,oldBall,oldPlan
+    field.tile,p.dir,p.x,p.y=oldTile,oldDir,oldX,oldY
+    p.postgame,ds.unovaStory,game.mode,game.event=nil,nil,nil,nil
+    ds.origin.mapId,session.mapId=id,id
+  end
+  -- The tunnel leads back into the same excavation on another terrace.
+  do
+    local oldId,oldMap,oldBall,oldTile=id,p.map,ball,field.tile
+    id,p.map="ZONE_199","zone:199"
+    ds.origin.mapId,session.mapId=id,id
+    ball={id=4,kind="actor",model=110,x=40,y=49,script=7109,flag=1178}
+    local heal={kind="item",mapId=id,id=id.."_obj_4",x=40,y=49}
+    field.tile=function(_,_,x,y) assert(x==40 and y==50);return "floor" end
+    assert(display.unovaPickupSteps(heal)=="DETOUR")
+    hands.available=available
+    local point=display.pickupUnova(heal)
+    assert(point.worldX==40 and point.worldZ==50 and not game.route)
+    p.flags[1178]=true
+    assert(not display.pickupUnova(heal))
+    p.flags[1178]=nil
+    field.tile=function()return "wall" end
+    assert(not display.pickupUnova(heal))
+    local oldSeason=p.season
+    for _,v in ipairs({{201,13,30,24,7117,1266},{202,8,58,48,7113,1182}}) do
+      id,p.map="ZONE_"..v[1],"zone:"..v[1]
+      ds.origin.mapId,session.mapId=id,id
+      ball={id=v[2],kind="actor",model=110,x=v[3],y=v[4],script=v[5],flag=v[6]}
+      local item={kind="item",mapId=id,id=id.."_obj_"..ball.id,x=ball.x,y=ball.y}
+      field.tile=function() return "floor" end
+      for season=1,3 do
+        p.season=season
+        local steps,reason=display.unovaPickupSteps(item)
+        assert(steps==false and reason=="WINTER ONLY" and not display.pickupUnova(item))
+      end
+      p.season=4
+      assert(display.unovaPickupSteps(item)=="DETOUR")
+      local approach=display.pickupUnova(item)
+      assert(approach.worldX==ball.x and approach.worldZ==ball.y+1)
+    end
+    p.season=oldSeason
+    id,p.map,ball,field.tile=oldId,oldMap,oldBall,oldTile
+    ds.origin.mapId,session.mapId=id,id
+    display.unovaPickupSteps(nil)
+  end
+  -- The snowy approach to the Dragonspiral Nugget crosses Icirrus.
+  do
+    local oldId,oldMap,oldX,oldY=id,p.map,p.x,p.y
+    local oldBall=ball
+    id,p.map,p.x,p.y,p.season="ZONE_205","zone:205",179,146,1
+    ds.origin.mapId,session.mapId=id,id
+    ball={id=5,kind="actor",model=110,x=174,y=147,script=7008,flag=1410}
+    local nugget={kind="item",mapId=id,id=id.."_obj_5",x=174,y=147}
+    for season=1,3 do
+      p.season=season
+      local steps,reason=display.unovaPickupSteps(nugget)
+      assert(steps==false and reason=="WINTER ONLY")
+    end
+    p.season=4
+    assert(display.unovaPickupSteps(nugget)=="DETOUR")
+    hands.available=available
+    local point=display.pickupUnova(nugget)
+    assert(point.worldX==174 and point.worldZ==148 and not game.route)
+    p.flags[1410]=true
+    assert(not display.pickupUnova(nugget))
+    p.flags[1410]=nil
+    id,p.map,p.x,p.y,p.season,ball=oldId,oldMap,oldX,oldY,nil,oldBall
+    ds.origin.mapId,session.mapId=id,id
+    display.unovaPickupSteps(nil)
+  end
+  -- The only way to stand beside the pickup is across two shoreline
+  -- tiles. Travel must stop on dry land before native interaction.
+  do
+    local rows={}
+    for i=1,13 do rows[i]="          " end
+    rows[11]="   .. ~ . "
+    local view={mapId=id,width=10,height=13,rows=rows}
+    display.explorer={renderModel={overview=view}}
+    local attr=field.attribute
+    field.attribute=function(_,_,x,y) return y==10 and (x==5 or x==7) and 68 or 0 end
+    local surf=false
+    ds.unovaServices={user=function(_,move) return move==57 and surf end}
+    mod.world.useFieldAction=function() error("preview must not use Surf") end
+    p.x,p.y=8,10
+    local count,reason=display.unovaPickupSteps(row)
+    assert(count==false and reason=="NEED SURF")
+    surf=true
+    assert(display.unovaPickupSteps(row)==2)
+    hands.available=available
+    local bank=display.pickupUnova(row)
+    assert(bank.worldX==4 and bank.worldZ==10 and not game.route)
+    walk.preview(view,row.x,row.y,row)
+    assert(state.preview.count==2 and state.preview.node.next.surf and state.preview.node.next.next.surf)
+    p.flags[ball.flag]=true
+    assert(not display.pickupUnova(row))
+    p.flags[ball.flag]=nil
+    p.x,p.y=6,12
+    display.explorer,ds.unovaServices,mod.world.useFieldAction,field.attribute=nil,nil,nil,attr
+  end
+  display.unovaPickupSteps(nil)
+  native.plan=plan
+  assert(display.unovaPickupSteps(row)==0)
+  hands.available=available
+  blocked=false
+  walk.preview(model.overview,row.x,row.y,row)
+  assert(not game.route and state.preview.count==0 and state.preview.x==4 and state.preview.y==10)
+  display.pickupUnova(row)
+  walk.step(game)
+  assert(game.route and not blocked)
+  local previous=game.route.goal
+  game.route,ball.flag=nil,1150
+  display.pickupUnova(row,previous)
+  assert(blocked and not game.route)
+  ball.flag,blocked=1149,false
+  display.pickupUnova(row,previous)
+  assert(game.route and not blocked)
+  p.flags[1149]=true
+  local oldZone=field.zone
+  local taken,other,person={id=2},{id=3},{id=4}
+  field.zone=function() return {actors={[2]=ball,[3]={script=7000,flag=1150},[4]={script=1,flag=1149}}} end
+  field.animation={map=p.map,list={taken,other,person,ball}}
+  game.mode,game.script="field",{}
+  display.finishUnovaPickup(game)
+  assert(not taken.hidden)
+  game.script=nil
+  display.finishUnovaPickup(game)
+  assert(taken.hidden and not ball.hidden and not other.hidden and not person.hidden)
+  field.animation,field.zone,game.mode=nil,oldZone,nil
+  walk.step(game)
+  assert(not game.route)
+  display.pickupUnova(row)
+  assert(blocked and not game.route)
+  p.flags[1149],blocked,ball.id=nil,false,3
+  display.pickupUnova(row)
+  assert(blocked and not game.route)
+  ball.id,blocked,row.kind=2,false,"hidden"
+  display.pickupUnova(row)
+  assert(blocked and not game.route)
+
+  -- A hidden sign may be floor. Only the scanned tile can receive
+  -- the native event, after the last step and another live object check.
+  do
+    local hidden={kind="hidden",itemId="SUPER_POTION",id=id.."_hidden_1",key="signal",mapId=id,x=3,y=10}
+    local sign={kind="sign",script=8041,id=1,x=3,y=10}
+    local allowed={items=true,area_map=true,item_radar=true}
+    display.caveMask=function() return false end
+    display.explorer={scanMapId=id,scanRevealed={}}
+    display.travelTargets=dofile("mod/kanto_gear/runtime/travel_targets.lua")(display,{},session,function(k)return allowed[k]end)
+    local targets=display.travelTargets
+    ds.hasItemfinder=function()return true end
+    ds.unovaRewards={hiddenFlag=function(_,n)assert(n==8041);return 941 end}
+    ds.unovaStory={talk=function()end}
+    assert(not targets.pickup(hidden))
+    display.explorer.scanRevealed.signal=true
+    local target=assert(targets.pickup(hidden))
+    allowed.item_radar=false
+    assert(not targets.pickup(target))
+    allowed.item_radar=true
+    local old=field.objectAt
+    field.objectAt=function()return sign end
+    display.pickupUnova(target)
+    local route=assert(game.route)
+    assert(route.hiddenFace=="left" and not route.face)
+    local fired=0
+    function game:event(fn,k,x,y)
+      assert(fn==ds.unovaStory.talk and k=="sign" and x==3 and y==10 and p.dir=="left")
+      fired=fired+1
+    end
+    game.route,game.mode,route.index=nil,"field",1
+    assert(not display.finishHiddenPickup(game,route,target))
+    p.x,p.y=4,10
+    field.objectAt=old
+    assert(not display.finishHiddenPickup(game,route,target))
+    field.objectAt=function()return sign end
+    p.flags[941]=true
+    assert(not display.finishHiddenPickup(game,route,target))
+    p.flags[941]=nil
+    assert(display.finishHiddenPickup(game,route,target) and fired==1)
+    -- A stationary mound can mask a real hidden sign. Verify its
+    -- identity at arrival, even when the path has no walking steps.
+    local mound={kind="actor",model=8200,id=7,x=3,y=10,movement=0,script=2000}
+    local savedZone=field.zone
+    field.objectAt=function() return mound end
+    sign.type=2
+    field.zone=function() return {signs={sign}} end
+    function ds.unovaStory.common(g,n)
+      assert(g==game and n==8041)
+      fired=fired+1
+      return true
+    end
+    display.pickupUnova(target)
+    route=assert(game.route)
+    route.index,game.route=1,nil
+    mound.movement=1
+    assert(not display.finishHiddenPickup(game,route,target))
+    mound.movement,mound.id=0,8
+    assert(not display.finishHiddenPickup(game,route,target))
+    mound.id=7
+    p.flags[941]=true
+    assert(not display.finishHiddenPickup(game,route,target))
+    p.flags[941]=nil
+    assert(display.finishHiddenPickup(game,route,target) and fired==2)
+    field.zone=savedZone
+    p.x,p.y,game.mode,field.objectAt=6,12,nil,old
+  end
+
+  -- Only adjacent walkers with a live conversation accept a tap.
+  -- A reused crowd slot or a disappearing script invalidates the plan.
+  do
+    local old=native.plan
+    local a={id=51,model=53,dir="down",x=6,y=11,active=true}
+    field.street,field.activeStreet={slots={a},id=32},32
+    function field:mapName() return p.map end
+    native.plan=function(_,goal)
+      assert(goal.use and goal.x==6 and goal.y==11)
+      return {goal=goal,nodes={{x=6,y=12}},face="up"}
+    end
+    local now=(model.peopleAt or 0)+1
+    display.refreshPeople(model,now)
+    assert(#model.markers==2)
+    a.script=10365
+    assert(display.refreshPeople(model,now+1))
+    local walker=model.markers[3]
+    assert(walker.streetSlot==1 and walker.source.sprite==53)
+    walk.walkTo(model,6,11,false,false,walker)
+    assert(game.route and game.route.goal.walker==a)
+    a.script=nil
+    walk.step(game)
+    assert(not game.route)
+    assert(display.refreshPeople(model,now+2) and #model.markers==2)
+    field.street.slots[1]={active=true,id=51,x=6,y=11,script=10365}
+    walk.walkTo(model,6,11,false,false,walker)
+    assert(not game.route)
+    field.street,field.activeStreet,field.mapName,native.plan=nil,nil,nil,old
+    model.peopleAt=nil
+  end
+
+  -- The fountain is a grid reached from a curved street. A false
+  -- rail would still select the street branch in Field:step.
+  p.rail,p.upper=2,true
+  local actor=guest
+  local plan=native.plan
+  local ox,oy=actor.x,actor.y
+  actor.x,actor.y=15,17
+  function native.plan(_,goal)
+    return {goal=goal,nodes={{x=15,y=18}},face="up"}
+  end
+  function field:step(at,dir)
+    assert(at.rail==nil and at.upper==nil and at.map==p.map and at.x==15 and at.y==18 and dir=="up")
+    return "actor",15,17,nil
+  end
+  assert(display.unovaTalkPlan({mapId=id,objectId=actor.id,script=actor.script,kind="person"}))
+  assert(p.rail==2 and p.upper)
+  actor.x,actor.y,p.rail,p.upper,native.plan=ox,oy,nil,nil,plan
+
+  -- A rail marker is drawn in map coordinates, but the game interacts
+  -- in distance/lane coordinates. Moving to a different rail cancels it.
+  ds.railDoorSpot=DS.railDoorSpot
+  p.rail,guest.rail,guest.x,guest.y=8,8,2,-1
+  ds.unovaRails={spot=function(_,_,x,y,line)
+    if line==8 then return 4+x,8+y end
+    return x,y
+  end}
+  function ds:current() return {mapId=id,x=10,y=7,rail={line=8,distance=6,lane=-1}} end
+  function field:step(at,dir)
+    assert(at.rail==8 and dir=="left")
+    return "actor",2,-1,8
+  end
+  function native.plan(_,goal)
+    assert(goal.rail==8 and goal.x==2 and goal.y==-1)
+    return {goal=goal,nodes={{x=3,y=-1,rail=8}},face="left"}
+  end
+  assert(display.refreshPeople(model,1))
+  marker=model.markers[2]
+  assert(marker.x==6 and marker.y==7)
+  blocked=false
+  walk.walkTo(model,6,7,false,false,marker)
+  walk.step(game)
+  assert(game.route and not blocked)
+  guest.rail=7
+  walk.step(game)
+  assert(not game.route)
+  guest.rail=8
+  function field:supportsRail() return true end
+  guest.script,guest.flag=7101,1151
+  row={kind="item",mapId=id,id=id.."_obj_1",x=6,y=7}
+  walk.preview(model.overview,row.x,row.y,row)
+  assert(state.preview.x==7 and state.preview.y==7)
+  display.pickupUnova(row)
+  assert(game.route and game.route.goal.pickupFlag==1151)
+  do
+    local original=native.plan
+    function native.plan(_,goal)
+      if goal.use then return {goal=goal,nodes={{x=0,y=0,rail=7}},face="right"} end
+      if goal.x==3 and goal.y==-1 then return {goal=goal,nodes={{x=3,y=-1,rail=8}}} end
+      return {goal=goal,nodes={{x=0,y=0,rail=7}},short=true}
+    end
+    game.route=nil
+    display.pickupUnova(row)
+    assert(game.route and game.route.face=="left" and game.route.goal.pickupFlag==1151)
+    assert(game.route.goal.rail==8 and game.route.nodes[1].rail==8)
+    native.plan=original
+  end
+  p.flags[1151]=true
+  walk.step(game)
+  assert(not game.route)
+  function field:zone()
+    return {warpCount=1,warps={[0]={rail=8,x=2,y=-2,width=1,height=3,zone=41}}}
+  end
+  function field:mapName(id) return "zone:"..id end
+  function field:step() return {map="zone:41"} end
+  walk.walkTo(model,6,7,false,false)
+  assert(game.route and game.route.goal.warp)
+  -- The edge of the gate must select its own lane, not the center.
+  function native.plan(_,goal)
+    assert(goal.rail==8 and goal.x==2 and goal.y==0)
+    return {goal=goal,nodes={{x=3,y=0,rail=8}},face="left"}
+  end
+  hands.cell=function() return 6,8 end
+  walk.walkTo(model,6,8,false,false)
+  assert(game.route and game.route.goal.y==0)
+  do
+    local oldMap,oldStep,oldCell=p.map,field.step,hands.cell
+    p.map="zone:214"
+    hands.cell=function() return 10,8 end
+    function field:step(at,dir)
+      assert(at==p and dir=="down")
+      return "floor",1,-1,63,nil,nil,{victory="slide"}
+    end
+    local slid
+    function game:walk(dir) slid=dir end
+    walk.walkTo(model,10,8,false,false)
+    assert(slid=="down" and not game.route)
+    p.map,field.step,hands.cell,game.walk=oldMap,oldStep,oldCell,nil
+  end
+  -- A tap from the tower floor must use the exit above the grid.
+  local onRail=ds.current
+  p.rail=nil
+  function ds:current() return {mapId=id,x=10,y=7} end
+  function ds.unovaRails.isMixed(map) return map==p.map end
+  game.route=nil
+  walk.walkTo(model,6,8,false,false)
+  assert(game.route and game.route.goal.gearDoor and game.route.goal.rail==8)
+  p.rail,ds.current=8,onRail
+  function field:step() return {map="zone:42"} end
+  walk.walkTo(model,6,7,false,false)
+  assert(blocked and not game.route)
+  -- An off-grid exit projects from its landing, one step beyond
+  -- the player's feet. A missing landing cannot create a fake exit.
+  local door={rail=8,x=2,y=0,width=1,height=1,dir="right",zone=65535}
+  function field:zone() return {warpCount=1,warps={[0]=door}} end
+  function ds.unovaRails.spot(_,_,x,y) if x==3 then return 7,8 end end
+  assert(not ds:railDoorSpot(p,door,2,0))
+  function ds.unovaRails.landing() return {rail=8,x=3,y=0} end
+  local dx,dy=ds:railDoorSpot(p,door,2,0)
+  assert(dx==6 and dy==8)
+  function field:step() return "floor",2,0,8 end
+  blocked=false
+  walk.walkTo(model,6,8,false,false)
+  assert(blocked and not game.route)
+  function field:triggerAt(_,x,y) return x==2 and y==0 end
+  blocked=false
+  walk.walkTo(model,6,8,false,false)
+  assert(not blocked and game.route and game.route.goal.gearDoor)
+end
+
+-- The first dragon can be boarded by tapping its projected path from
+-- the flat approach. Rail 2, distance 1 appears at world tile (38,37).
+do
+  local id="ZONE_121"
+  local p={map="zone:121",x=44,y=44}
+  local game={player=p,field={},mode="field"}
+  local ds={game=game,generation=5,origin={x=0,y=0},
+    current=function() return {mapId=id,x=44,y=44} end,
+    unovaRails={plan=function(_,player)
+      assert(player==p)
+      return {spots={["38:37"]={rail=2,x=1,y=0}}}
+    end},
+    unovaRoute={plan=function(_,goal)
+      if not goal.rail then return {short=true} end
+      assert(goal.map==p.map and goal.rail==2 and goal.x==1 and goal.y==0)
+      return {goal=goal,nodes={{x=44,y=44},{rail=2,x=1,y=0}}}
+    end}}
+  local display={ds=ds,sourceGame=game,stopWalk=function()end}
+  local hands={available=function()return true end,cell=function(_,x,y)return x,y end}
+  local walk=dofile("mod/kanto_gear/adapters/ds/walk.lua")(display,{mapId=id},
+    {world={isBusy=function()return false end}},{},hands)
+  walk.walkTo({mapFull=true,overview={mapId=id,markers={}},walkLayout={}},38,37,false,false)
+  assert(game.route and game.route.goal.gearDoor and not p.rail)
+  p.upper,game.route=true,nil
+  function ds.unovaRoute.plan(_,goal)
+    if not goal.upper then return {nodes={{},{},{}}} end
+    assert(goal.x==38 and goal.y==37 and not goal.rail)
+    return {goal=goal,nodes={{x=44,y=44,upper=true},{x=38,y=37,upper=true}}}
+  end
+  walk.walkTo({mapFull=true,overview={mapId=id,markers={}},walkLayout={}},38,37,false,false)
+  assert(game.route and game.route.goal.upper)
+  local clara={id=5,x=52,y=19,script=3266,model=31,kind="actor"}
+  p.x,p.y,game.route=53,17,nil
+  ds.origin.mapId=id
+  function ds:current()return {mapId=id,x=p.x,y=p.y,upper=true} end
+  function game.field:objectAt(player,x,y)
+    if player.upper and x==52 and y==19 then return clara end
+  end
+  function game.field:attribute()return 0 end
+  function ds.unovaRoute.plan(_,goal)
+    assert(goal.upper and goal.use and goal.actorId==5)
+    return {goal=goal,nodes={{x=53,y=17},{x=53,y=18},{x=53,y=19}},face="left"}
+  end
+  walk.walkTo({mapFull=true,overview={mapId=id,markers={}},walkLayout={}},52,19,false,false,
+    {kind="person",npc=clara,x=52,y=19,script=3266})
+  assert(game.route and game.route.face=="left")
+  p.x,p.y,p.upper,game.route=27,3,nil,nil
+  function game.field:zone()
+    return {warpCount=1,warps={[0]={x=27,y=0,width=1,height=1,zone=121}}}
+  end
+  function ds.unovaRoute.plan(_,goal)
+    assert(goal.warp and goal.x==27 and goal.y==0 and not goal.upper)
+    return {goal=goal,nodes={{x=27,y=3},{x=26,y=3},{x=26,y=2},{x=26,y=1},{x=26,y=0}},face="right"}
+  end
+  walk.walkTo({mapFull=true,overview={mapId=id,markers={}},walkLayout={}},27,0,false,false)
+  assert(game.route and game.route.face=="right" and game.route.goal.warp)
+end
+
+-- Cannon zero has two possible approaches. Only a tap on the center
+-- may fall back to another direction when an entry is unreachable.
+do
+  local id="ZONE_108"
+  local p={map="zone:108",x=15,y=30}
+  local game={player=p,field={},mode="field"}
+  local ds={game=game,generation=5,origin={x=2,y=3},unovaProbe=DS.unovaProbe,
+    current=function() return {mapId=id,x=13,y=27} end,
+    unovaCannons={map=p.map,launches={
+      {cannon=0,cx=15,cy=28,stepX=15,stepY=29,dir="up"},
+      {cannon=0,cx=15,cy=28,stepX=15,stepY=27,dir="down"}}},
+    unovaRoute={cancel=function()game.route=nil end,plan=function(_,goal)
+      assert(goal.x==15 and goal.y==28 and goal.cannon==0)
+      return {goal=goal,face="up",nodes={{x=15,y=30}}}
+    end}}
+  local display={ds=ds,sourceGame=game,stopWalk=function()end}
+  local blocked=0
+  local hands={available=function()return true end,cell=function(_,x,y)return x,y end,
+    blocked=function()blocked=blocked+1 end}
+  local walk=dofile("mod/kanto_gear/adapters/ds/walk.lua")(display,{mapId=id},
+    {world={isBusy=function()return false end}},{},hands)
+  local model={mapFull=true,overview={mapId=id,markers={}},walkLayout={}}
+  local pins=model.overview.markers
+  DS.addSigns(ds,model.overview,2,3,pins)
+  assert(#pins==2 and pins[1].kind=="cannon" and pins[1].x==13 and pins[1].y==26)
+  walk.walkTo(model,13,26,false,false)
+  assert(game.route.goal.preferred=="up" and game.route.goal.gearDoor)
+  walk.walkTo(model,13,24,false,false)
+  assert(blocked==1 and not game.route)
+  walk.walkTo(model,13,25,false,false)
+  assert(game.route and not game.route.goal.preferred)
+end
+
+-- Only an active station can consume the boarding gesture. Closing a
+-- track between drawing and tapping must invalidate the old button.
+do
+  local id="ZONE_63"
+  local p={map="zone:63",x=14,y=39}
+  local rides,blocked,open=0,0,true
+  local game={player=p,field={},mode="field",walk=function(_,dir)
+    assert(dir=="up");rides=rides+1
+  end}
+  local key="src.core.game5.field.Coaster"
+  local prev=package.loaded[key]
+  package.loaded[key]={canBoard=function(field,player,dir)
+    return field==game.field and player==p and dir=="up" and player.x==14
+  end,route=function() if open then return {kind="ride"} end end}
+  local ds={generation=5,current=function()return {mapId=id,x=p.x,y=p.y}end}
+  local display={ds=ds,sourceGame=game,stopWalk=function()end}
+  local hands={available=function()return true end,cell=function(_,x,y)return x,y end,
+    blocked=function()blocked=blocked+1 end}
+  local walk=dofile("mod/kanto_gear/adapters/ds/walk.lua")(display,{mapId=id},
+    {world={isBusy=function()return false end}},{},hands)
+  local model={mapFull=true,overview={mapId=id},walkLayout={},rideButton={x=12,y=25,w=5}}
+  assert(display.coasterReady())
+  walk.walkTo(model,14,38,false,false)
+  walk.walkTo(model,13,28,false,false)
+  assert(rides==2)
+  open=false
+  walk.walkTo(model,13,28,false,false)
+  assert(not display.coasterReady() and rides==2 and blocked==1)
+  open,p.x=true,15
+  assert(not display.coasterReady())
+  p.x,game.motion=14,{}
+  assert(not display.coasterReady())
+  package.loaded[key]=prev
+end
+
 -- Walking markers follow the live actor. The trainer list retains its
 -- snapshot even if a different NPC takes the old tile or the trainer hides.
 do
@@ -5358,6 +8950,25 @@ do
   recent="POTION"
   assert(not hg.bagView(ds.panel).recent.disabledLabel)
   recent="POKE_BALL";p.room=true;check(nil)
+
+  -- Game5 returns odds for both foes but accepts a ball only after
+  -- one leaves the active list. The roster still contains both.
+  local first,last={},{}
+  local b={mode="commands",foe=first,enemies={first,last},foes={first,last},
+    stages={[last]={}},captureRoom=function(self) return self.room end,room=true}
+  ds=adapter(false,b)
+  display.ds=ds
+  ds.itemIcon=function() end
+  ds.panel=ds:bagPanel(snap)
+  check("TWO WILD POKEMON")
+  b.trainer=true;check("TRAINER BATTLE")
+  b.trainer=nil;b.foe=last;b.enemies={last};b.room=false;check("NO SPACE")
+  b.room=true;b.stages[last].hidden=true;check("OUT OF SIGHT")
+  b.stages[last].hidden=nil;check(nil)
+  b.enemies={first,last}
+  assert(not ds:pressPanel("a") and ds.panel.notice=="TWO WILD POKEMON")
+  ds:refusePanel("there is more than one wild Pokemon")
+  assert(ds.panel.title=="TWO WILD POKEMON")
   package.loaded[carry],package.loaded[roster]=oldCarry,oldRoster
 end
 
@@ -5386,6 +8997,36 @@ do
   assert(not ds:prepareBattle(snapshot).trainerBalls)
   native.trainer={party=party}
   assert(not adapter(false,native):prepareBattle({}).trainerBalls)
+  native.foes=party
+  party[4].status="sleep"
+  local unova=adapter(false,native)
+  unova.data.pokemon={}
+  local seen=unova:prepareBattle({kind="trainer"}).trainerBalls
+  assert(#seen==4 and not seen[3].alive and seen[4].alive and not seen[4].status and not seen[4].species)
+  party[1].status,party[4].status=0,2
+  unova.records={status=function(mon) return ({ "PAR","SLP" })[mon.status] end}
+  seen=unova:prepareBattle({kind="trainer"}).trainerBalls
+  assert(not seen[1].status and seen[4].status=="SLP" and not seen[4].species)
+  assert(not unova:prepareBattle({kind="wild"}).trainerBalls)
+end
+
+do
+  local runtime={}
+  local snapshot={format="triple",active=4,prompt="moves",battlers={}}
+  for id=0,5 do
+    snapshot.battlers[id+1]={id=id,side=id%2==0 and "player" or "enemy",hp=10,maxHp=20,level=5}
+  end
+  local theme={format=function(_,fmt,...) return string.format(fmt,...) end,
+    translate=function(_,text)return text end,statusName=function()return "" end}
+  dofile("mod/kanto_gear/runtime/battle_models.lua")(
+    theme,function()return false end,nil,nil,nil,nil,{},nil,{ds=adapter(false)},nil,runtime,
+    {read=readModFile,options={get=function()return false end}},nil,{battle=snapshot,game={data={pokemon={}},save={}}})
+  local rows=runtime.battleStatuses()
+  assert(#rows==6 and rows.formation=="triple" and rows[5].active and not rows[1].active)
+  snapshot.format="rotation"
+  assert(runtime.battleStatuses().formation=="rotation")
+  snapshot.format="single"
+  assert(not runtime.battleStatuses())
 end
 
 -- Use Game4's visible level and species growth while an EXP reward
@@ -5496,6 +9137,40 @@ do
   assert(not ds:replaying() and ds:battle().revision==7)
 end
 
+-- Unova Battle Videos use native playback buttons but never live commands.
+do
+  local screen,hits=nil,0
+  local b={mode="message",tape={playing={}}}
+  function b:draw(time,index) screen=index end
+  function b:tap(x,y,dual)
+    assert(dual and x>=184 and y<24)
+    hits=hits+1
+  end
+  local ds,inputs=adapter(false,b)
+  ds.battle,ds.battleNative=nil,nil
+  ds.game.mode,ds.game.adopted,ds.game.battle="battle",{battle=b},b
+  ds.lifecycle={adventure=function(g) return g.player end}
+  ds.game.checkBattle=function() assert(hits==1) end
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function() end)
+  dofile("mod/kanto_gear/adapters/ds/battle.lua")(ds)
+  assert(ds:replaying() and not ds:battleNative() and not ds:battle())
+  assert(not ds:submitBattle({revision=7,kind="menu",choice="fight"}) and #inputs==0)
+  ds:splitBattle(true)
+  b:draw(0)
+  assert(screen==1 and ds:fieldMenu()==b)
+  ds:menuTouch("down",210,28)
+  b.tape={playing={}}
+  ds:menuTouch("up",210,28)
+  assert(hits==0)
+  ds:menuTouch("tap",210,28)
+  assert(hits==1)
+  ds:splitBattle(false)
+  b:draw(0)
+  assert(not screen and not ds:fieldMenu())
+  b.tape={playing=false}
+  assert(not ds:replaying() and ds:battleNative()==b)
+end
+
 -- A Frontier app owns input only for its live child. A room revision
 -- cannot select a command in the next field fight or another child.
 do
@@ -5582,6 +9257,43 @@ do
   native.moves[1].id, native.menu = 43, "command"
   assert(not ds:moveRefusal(1, move))
   package.loaded[module] = old
+end
+
+-- Unova refusal hints follow the current battler, not the party lead.
+do
+  local mon = {moves={{id=39,pp=12}},item=220}
+  local b = {mode="moves",hero=mon,stages={},
+    label=function(_,member) assert(member==mon) return "Test" end,
+    move=function(_,id) return {category=id==39 and 0 or 1,name="Move"..id} end,
+    msg=function(_,bank,id,...)
+      return table.concat({bank,id,...},"/")
+    end}
+  local ds = adapter(false,b)
+  ds.data.moves.TAIL_WHIP = {index=39,name="Tail Whip"}
+  local move = {id="TAIL_WHIP",disabled=true,pp=12}
+  local function check(state,expected)
+    b.stages[mon]=state
+    assert(ds:moveRefusal(1,move)==expected)
+  end
+  check({disable=2,disabled=39},"14/595/Test/Tail Whip")
+  check({taunt=3},"14/571/Test/Tail Whip")
+  check({torment=true,last={id=39}},"14/580/Test")
+  check({encore=2,encored=33},"15/100/Test/Move33")
+  check({choice=55},"15/99/54/220/Move55")
+  check({choice=39})
+  check({disable=2,disabled=33})
+  check({torment=true,last={id=33}})
+  check({encore=2,encored=39})
+  move.disabled=false
+  check({taunt=3})
+  move.disabled,move.pp=true,0
+  check({taunt=3})
+  move.pp,mon.moves[1].id=12,33
+  check({taunt=3})
+  mon.moves[1].id,b.mode=39,"commands"
+  check({taunt=3})
+  b.mode,b.msg="moves",function() error("unavailable text") end
+  check({taunt=3})
 end
 
 -- HeartGold uses lower-case category names. Keep the info affordance
@@ -6178,6 +9890,73 @@ do
   ds.world.map.id="OTHER"
   assert(#ds:radarSignals()==0)
 end
+do
+  local ds=adapter(false)
+  ds.world={map={id="ROUTE"},player={cellX=20,cellY=20}}
+  ds.markers={mapId="ROUTE",rows={
+    {kind="hidden",x=5,y=9},{kind="hidden",x=35,y=32},
+    {kind="hidden",x=20,y=8},{kind="hidden",x=36,y=20},
+    {kind="hidden",x=20,y=33},{kind="hidden",x=4,y=20},
+    {kind="hidden",x=20,y=20,taken=true}
+  }}
+  assert(ds:dowsingRadius()==math.sqrt(369))
+  assert(ds:dowsingReached(20,20,35,32,1))
+  assert(not ds:dowsingReached(20,20,35,32,.99))
+  local signals=ds:radarSignals()
+  assert(#signals==2 and signals[1].dx==-15 and signals[2].dy==12)
+  ds.game.player.rail=1
+  assert(#ds:radarSignals()==0)
+end
+-- Game5 checks the base PP ceiling on both snapshot and submit.
+do
+  local move={id=33,pp=48,ppUps=3}
+  local mon={moves={move},hp=70,maxHp=83}
+  local base={pp=35,name="Tackle"}
+  local b=setmetatable({hero=mon,p={party={mon}},data={pp=function() return 56 end}},
+    {__index={move=function() return base end}})
+  local ds=adapter(false,b)
+  ds.game.player,ds.game.battle=b.p,b
+  ds.lifecycle={adventure=function() return b.p end}
+  ds.battle=nil
+  local api=ds.mod.battle
+  api.snapshot=function()
+    if move.pp>b:move(33).pp then return nil,"battle snapshot unavailable" end
+    return {revision=9}
+  end
+  api.submit=function()
+    assert(b:move(33).pp==56 and b:move(33).name=="Tackle" and base.pp==35)
+    return true
+  end
+  assert(ds:battle().revision==9 and ds:battle().revision==9 and not rawget(b,"move"))
+  assert(ds:submitBattle({kind="menu"}) and not rawget(b,"move"))
+  api.submit=function() error("interrupted") end
+  assert(not pcall(ds.submitBattle,ds,{kind="menu"}) and not rawget(b,"move"))
+  move.pp=57
+  assert(not ds:battle())
+  move.pp=48
+  ds.number=function(_,kind) return kind=="item" and 38 or 33 end
+  local info={hp=20,revive=false}
+  ds.inventory={info=function() return info end}
+  ds.unovaItems={useful=function(_,_,m) return m==mon end}
+  local item={id="ETHER",needsMove=true}
+  ds.panel=ds:partyPanel(item)
+  assert(ds:medicineTargets(b)[1]==13)
+  mon.hp,info.hp,info.revive=0,254,true
+  assert(ds:medicineTargets(b)[1]==41)
+  info={pp=10}
+  local row={native=mon,moves={{id="TACKLE",pp=48,maxPp=56,ppUps=3}}}
+  ds:syncPanel({prompt="menu",party={row}})
+  assert(ds:medicineTargets(b)[1]=="+8 PP")
+  info.singlePP=true
+  local back=ds.panel
+  ds.panel=ds:movePanel(item,1,back)
+  assert(ds.panel.items[1].gain==8 and ds:pressPanel("a")=="item")
+  move.ppUps=2
+  assert(not ds:pressPanel("a") and ds.panel==back)
+  ds.unovaItems.useful=function() return false end
+  assert(ds:medicineTargets(b)[1]=="NO EFFECT" and not ds:pressPanel("a"))
+end
+
 -- PP choices must survive a refresh but never follow a different party
 -- member or move. Input can arrive before the next snapshot.
 do
@@ -6617,6 +10396,32 @@ do
   b.enemy.shiny=true
   encounter()
   assert(#commands==5)
+  ds.four,ds.generation=false,5
+  ds.game.battle=native
+  ds.game.adopted={battle=native}
+  ds.game.field={encounterMethod=function() return 1 end}
+  ds.unovaRules={trapped=function() return false end}
+  ds.save.pokedex={caught={}}
+  native.kind,native.turn,native.foe.id="wild",1,504
+  b.format,b.enemy.speciesId,b.enemy.species="single",504,"PATRAT"
+  disp.Moments=dofile("mod/kanto_gear/features/moments.lua")
+  encounter()
+  b.enemy.shiny=false
+  disp.walk.trip.stopUncaught=true
+  encounter()
+  disp.walk.trip.stopUncaught=false
+  disp.ShinyHunt.active=function() return {species="PATRAT"} end
+  encounter()
+  disp.ShinyHunt.active=function() end
+  b.enemy.species="GENESECT"
+  encounter()
+  b.enemy.species="PATRAT"
+  native.flees=true
+  encounter()
+  native.flees=nil
+  assert(#commands==5)
+  encounter()
+  assert(#commands==6 and commands[6]=="run")
 end
 do
   local page = dofile("mod/kanto_gear/ui/pages/trainer.lua")
@@ -6662,6 +10467,615 @@ do
   events["save.created"]()
   assert(session.page == "MAP" and not session.trainerStepsOpen)
 end
+-- Game5's world API calls the entire tutorial a script. Only ordinary
+-- field control between scenes permits local map input.
+do
+  local ds=adapter(false)
+  local g=ds.game
+  local p={stage=1}
+  g.player,g.mode,g.background=p,"field","field"
+  g.quickSaveAllowed=function() return true end
+  ds.player=function() return p end
+  ds.mod.world={isBusy=function() return true,"script" end}
+  assert(not ds:busy())
+  for _,k in ipairs({"script","pending","motion","route","pendingTap","cannonFlight"}) do
+    g[k]=true
+    assert(ds:busy())
+    g[k]=nil
+  end
+  p.stage=5
+  assert(ds:busy())
+  p.stage=0
+  g.quickSaveAllowed=function() return false end
+  assert(ds:busy())
+end
+
+-- A pan starting on the current Fly destination must never confirm it.
+do
+  local ds=adapter(false)
+  local g=ds.game
+  local taps,drags=0,0
+  local map={upper=function() end,draw=function() end,
+    tap=function() taps=taps+1 end,
+    drag=function(game)
+      assert(game.service.touch and game.service.dragX==128)
+      game.service.place=nil
+      drags=drags+1
+    end}
+  local entry={upper=function() end,draw=function() end}
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function(name)
+    if name=="src.core.game5.menu.TownMap" then return map end
+    if name=="src.core.game5.menu.Entry" then return entry end
+  end)
+  local panel={places={},place={},screen=map,mode="fly",zoom=2}
+  g.mode,g.background,g.script,g.service="services","field",{},panel
+  g.dualScreen,ds.fieldAvailable=false,true
+  assert(ds:fieldMenu()==panel and ds:unovaItemTop()==map.upper)
+  ds:menuTouch("down",120,94)
+  ds:menuTouch("move",134,94)
+  ds:menuTouch("up",146,94)
+  assert(drags==2 and taps==0 and not ds.menuDown)
+  ds:menuTouch("down",120,94)
+  panel.place={}
+  ds:menuTouch("up",120,94)
+  assert(taps==0)
+  ds:menuTouch("down",120,94)
+  ds:menuTouch("up",121,94)
+  assert(taps==1)
+  g.service={order={},count=2,screen=entry,index=1}
+  assert(ds:fieldMenu()==g.service and ds:unovaItemTop()==entry.upper)
+  assert(g.service.screen.gearLower==entry.draw)
+end
+
+-- The transfer bow uses full lower-screen coordinates even in single-screen mode.
+do
+  local ds=adapter(false)
+  local g=ds.game
+  local shots=0
+  local play={pull=function(self,x,y,compact)
+    assert(not compact and x==128)
+    self.grip={x=x,y=y}
+    return true
+  end}
+  local native={upper=function() end,draw=function() end,
+    drag=function(game,x,y) game.service.play.grip.y=y end,
+    lift=function(game)
+      assert(game.service.pointer and play.grip.y>100)
+      shots=shots+1
+      game.service.pointer,play.grip=nil,nil
+    end}
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function(name)
+    if name=="src.core.game5.offline.TransferLab" then return {Play=native} end
+  end)
+  local panel={play=play,art={},screen=native}
+  g.mode,g.background,g.script,g.service="services","field",{},panel
+  g.dualScreen,ds.fieldAvailable=false,true
+  assert(ds:fieldMenu()==panel and ds:unovaItemTop()==native.upper)
+  ds:menuTouch("down",120,84)
+  ds:menuTouch("move",120,132)
+  ds:menuTouch("cancel")
+  assert(not play.grip and not panel.pointer and shots==0 and not ds.menuDown)
+  ds:menuTouch("down",120,84)
+  ds:menuTouch("up",120,135)
+  assert(shots==1 and not ds.menuDown)
+end
+
+-- Dress Up takes continuous gestures. During a show, appeals fire on
+-- press and only Back waits for release.
+do
+  local ds,keys=adapter(false,{})
+  local g=ds.game
+  local count,drag,lift=0,0,0
+  local dress={upper=function() end,draw=function() end,
+    tap=function() count=count+1 end,drag=function() drag=drag+1 end,lift=function() lift=lift+1 end}
+  local view={draw=function() end,shade=function() return 0 end,
+    hit=function(x,y) return x==32 and y==160 and 7 end}
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function(name)
+    if name=="src.core.game5.activities.Dressing" then return dress end
+    if name=="src.core.game5.activities.MusicalView" then return view end
+  end)
+  ds.fieldAvailable=true
+  g.mode,g.background,g.script,g.service="services","field",{},{screen=dress,outfit={}}
+  assert(ds:fieldMenu()==g.service and ds:unovaItemTop()==dress.upper)
+  ds:menuTouch("down",120,138)
+  ds:menuTouch("move",120,95)
+  ds:menuTouch("up",120,95)
+  assert(count==1 and drag==2 and lift==1)
+  ds:menuTouch("tap",120,188)
+  assert(count==2 and lift==2)
+  ds:menuTouch("down",120,138)
+  ds:menuTouch("cancel")
+  assert(lift==3 and not ds.menuDown)
+  g.mode,g.service,g.musical="musical",nil,{scene={draw=function() end}}
+  assert(ds:fieldMenu()==g.musical)
+  ds:menuTouch("down",30,168)
+  assert(g.musicalTap.x==32 and g.musicalTap.y==160)
+  g.musicalTap=nil
+  ds:menuTouch("up",120,187)
+  assert(not g.musicalTap and #keys==0)
+  ds:menuTouch("down",120,187)
+  ds:menuTouch("move",180,187)
+  ds:menuTouch("up",120,187)
+  assert(#keys==0)
+  ds:menuTouch("tap",120,187)
+  assert(#keys==1 and keys[1]:match("press:b:"))
+  ds.fieldAvailable=false
+  assert(not ds:fieldMenu() and not ds:unovaItemTop())
+end
+
+-- A compact list must not redraw the 3D field for every cursor change.
+do
+  local ds=adapter(false)
+  local g=ds.game
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function() end)
+  local renders,draws,old=0,0,love.graphics
+  local surface={}
+  local function noop() end
+  love.graphics={push=noop,pop=noop,origin=noop,setScissor=noop,setCanvas=noop,clear=noop,scale=noop,
+    draw=function(canvas) assert(canvas==surface);draws=draws+1 end}
+  ds.ensureLowerCanvas=function() return surface end
+  g.player.map="zone:10"
+  g.mode,g.background,g.script,g.service="services","field",{},{rows={"A","B"}}
+  g.field={scene={map=g.player.map,draw=function() renders=renders+1 end}}
+  ds.fieldAvailable=true
+  ds:unovaItemTop()(g)
+  g.service.index=2
+  ds:unovaItemTop()(g)
+  assert(renders==1 and draws==2)
+  g.service={rows=g.service.rows}
+  ds:unovaItemTop()(g)
+  assert(renders==2 and draws==3)
+  g.field.scene.map="zone:9"
+  assert(not ds:unovaItemTop())
+  g.field.scene.map=g.player.map
+  g.service.box={}
+  assert(not ds:unovaItemTop())
+  g.service={screen={gearParty=true}}
+  ds:unovaItemTop()(g)
+  assert(renders==3 and draws==4)
+  g.mode,g.usingPotion,g.service="party",true,nil
+  ds:unovaItemTop()(g)
+  ds:unovaItemTop()(g)
+  assert(renders==4 and draws==6)
+  g.script={}
+  ds:unovaItemTop()(g)
+  assert(renders==5 and draws==7)
+  g.dualScreen=true
+  assert(not ds:unovaItemTop())
+  love.graphics=old
+end
+
+-- C-Gear opens only in the field after Fennel's gift. Its native
+-- power action owns confirmation and a drag must never activate it.
+do
+  local ds=adapter(false)
+  local g=ds.game
+  local hits=0
+  g.menu={idle=function() end}
+  local gear={tap=function(game,x,y)
+    assert(game==g)
+    hits=hits+1
+  end}
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function(name)
+    if name=="src.core.game5.menu.Gear" then return gear end
+  end)
+  g.mode,ds.fieldAvailable="field",true
+  assert(not ds:openCGear())
+  g.player.cgear=true
+  assert(ds:openCGear() and ds:fieldMenu()==ds.cgearPanel)
+  ds:menuTouch("down",208,177)
+  ds:menuTouch("move",120,39)
+  ds:menuTouch("up",208,177)
+  assert(hits==0)
+  ds:menuTouch("tap",120,39)
+  assert(hits==1 and ds.cgearPanel)
+  ds:menuTouch("tap",120,206)
+  assert(hits==1 and not ds.cgearPanel)
+  assert(ds:openCGear())
+  ds:menuTouch("down",208,177)
+  g.script={}
+  ds:menuTouch("up",208,177)
+  assert(not ds.cgearPanel and hits==1 and not ds:openCGear())
+  g.script=nil
+  assert(ds:openCGear())
+  ds:menuTouch("tap",208,177)
+  assert(hits==2 and not ds.cgearPanel)
+  ds.generation=4
+  assert(not ds:hasCGear())
+end
+
+-- Opening or paging a word list with buttons invalidates a held touch.
+do
+  local ds=adapter(false)
+  local g=ds.game
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function() end)
+  local key="src.core.game5.View"
+  local old=package.loaded[key]
+  local hits,screen=0,nil
+  package.loaded[key]={tap=function() hits=hits+1 end}
+  local words={stage="group",top=0,draw=function(_,i) screen=i end}
+  g.mode,g.words,g.script,g.dualScreen,ds.fieldAvailable="words",words,{},false,true
+  assert(ds:fieldMenu()==words)
+  ds:unovaItemTop()(g)
+  assert(screen==1)
+  for _,change in ipairs({{"stage","list"},{"top",7},{"list",{}},{"prefix","P"},{"id",1},{"kind",2}}) do
+    ds:menuTouch("down",60,90)
+    words[change[1]]=change[2]
+    ds:menuTouch("up",60,90)
+    assert(hits==0)
+  end
+  ds:menuTouch("tap",60,90)
+  assert(hits==1)
+  g.dualScreen=true
+  assert(not ds:unovaItemTop())
+  package.loaded[key]=old
+end
+
+-- Global Terminal apps use their own pointer and two independent LCDs.
+do
+  local ds=adapter(false)
+  local g=ds.game
+  local hits,screen=0,nil
+  local native={
+    paint=function(_,index) screen=index end,
+    pointer=function(_,x,y,upper)
+      assert(x==128 and y==96 and upper==false)
+      hits=hits+1
+    end
+  }
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function(name)
+    if name=="src.core.game5.gts.App" then return native end
+  end)
+  local app=setmetatable({game=g,scene={},dark=0,view=1},{__index=native})
+  g.mode,g.script,g.global,g.dualScreen,ds.fieldAvailable="global",{},app,false,true
+  assert(ds:fieldMenu()==app)
+  ds:unovaItemTop()(g)
+  assert(screen==1)
+  ds:menuTouch("down",120,108)
+  app.scene={}
+  ds:menuTouch("up",120,108)
+  ds:menuTouch("down",120,108)
+  app.question={}
+  ds:menuTouch("up",120,108)
+  ds:menuTouch("down",120,108)
+  ds:menuTouch("up",140,108)
+  assert(hits==0)
+  ds:menuTouch("tap",120,108)
+  assert(hits==1 and app.view==2)
+  g.dualScreen=true
+  assert(ds:fieldMenu()==app and not ds:unovaItemTop())
+  ds:menuTouch("tap",120,108)
+  assert(hits==2)
+  app.detail={}
+  assert(not ds:fieldMenu())
+end
+
+-- Native single-page services must keep taps local to the active page.
+do
+  local ds=adapter(false)
+  local g=ds.game
+  local pad,photo={draw=function() end},{draw=function() end}
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function(name)
+    if name=="src.core.game5.global.Pad" then return pad end
+    if name=="src.core.game5.activities.MusicalPhoto" then return photo end
+  end)
+  local panel={digits="",at=1,screen=pad}
+  g.mode,g.background,g.script,g.service="services","field",{},panel
+  g.dualScreen,ds.fieldAvailable=false,true
+  assert(ds:fieldMenu()==panel and panel.screen.gearLower==pad.draw)
+  ds:menuTouch("down",120,94)
+  panel.digits="0"
+  ds:menuTouch("up",120,94)
+  assert(not ds.menuDown)
+  ds:menuTouch("down",120,94)
+  panel.at=3
+  ds:menuTouch("up",120,94)
+  assert(not ds.menuDown)
+  g.service={cast={},screen=photo}
+  assert(ds:fieldMenu()==g.service and g.service.screen.gearLower==photo.draw)
+  assert(not pad.gearLower and not photo.gearLower)
+  g.player.map="zone:78"
+  g.field={scene={map=g.player.map,draw=function() end}}
+  assert(ds:unovaItemTop())
+  g.dualScreen=true
+  assert(not ds:unovaItemTop())
+end
+
+-- The Move Reminder keeps one service alive when its cursor changes.
+do
+  local ds=adapter(false)
+  local g=ds.game
+  local reminder={upper=function() end,draw=function() end}
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function(name)
+    if name=="src.core.game5.menu.Reminder" then return reminder end
+  end)
+  local panel={ids={33,43,22,35,74},mon={},top=1,at=0,screen=reminder}
+  g.mode,g.background,g.script,g.service="services","field",{},panel
+  g.dualScreen,ds.fieldAvailable=false,true
+  assert(ds:fieldMenu()==panel and ds:unovaItemTop()==reminder.upper)
+  assert(panel.screen.gearLower==reminder.draw)
+  ds:menuTouch("down",120,94)
+  panel.at=1
+  ds:menuTouch("up",120,94)
+  assert(not ds.menuDown)
+  ds:menuTouch("down",120,94)
+  panel.top=2
+  ds:menuTouch("up",120,94)
+  assert(not ds.menuDown)
+end
+
+-- Ready: scrolling is separate from activation. A changed order or
+-- insertion cursor must invalidate a pending shortcut.
+do
+  local ds=adapter(false)
+  local g,ready=ds.game,{}
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function(name)
+    if name=="src.core.game5.menu.Ready" then return ready end
+  end)
+  local list={21,22,23,24,10,15,16}
+  local s={screen=ready,index=1,top=0}
+  ds.fieldAvailable,ds.translate=true,function(k) return k end
+  g.mode,g.background,g.script,g.service,g.player="services","field",{},s,{ready=list}
+  g.text={get=function(_,bank,id) assert(bank==173) return "{ff00:2}"..id end}
+  local activated=0
+  function g:press(k)
+    if k=="a" then activated=activated+1
+    elseif k=="select" then s.line=s.index-1
+    elseif k=="b" then s.line=nil
+    elseif k=="down" then s.index=s.index+1
+    elseif k=="up" then s.index=s.index-1 end
+  end
+  local function render()
+    ds.promptModel=assert(ds:fieldPrompt(ds:fieldMenu()))
+    return ds.promptModel
+  end
+  assert(render().entries[1].label=="21")
+  ds:menuTouch("down",120,40)
+  list[1],list[2]=list[2],list[1]
+  render()
+  ds:menuTouch("up",120,40)
+  ds:menuTouch("tap",220,190)
+  assert(activated==0 and s.index==6 and render().first==6)
+  ds:menuTouch("tap",80,190)
+  assert(s.line==5 and render().first==6)
+  ds:menuTouch("down",120,40)
+  s.line=6
+  render()
+  ds:menuTouch("up",120,40)
+  assert(activated==0)
+  ds:menuTouch("tap",110,190)
+  assert(not s.line)
+  render()
+  ds:menuTouch("tap",120,70)
+  assert(s.index==7 and activated==0)
+  render()
+  ds:menuTouch("tap",120,70)
+  assert(activated==1)
+end
+
+-- The host reuses its pause menu. A release must refer to the same
+-- opening, layout, shortcut and cursor, even when the owner is unchanged.
+do
+  local ds=adapter(false)
+  local g=ds.game
+  local buttonsCreated=0
+  local buttons={new=function(cart,font)
+    assert(cart==g.cart and font==g.font)
+    buttonsCreated=buttonsCreated+1
+    return {}
+  end}
+  local draws,actions,strokes=0,0,0
+  local menu={choice=1,layout={1,3,4,5,6},openAt=2}
+  function menu:scroll() return self.offset or 0 end
+  function menu:draw() draws=draws+1 end
+  function menu:tap(x,y)
+    assert(math.abs(x-192)<1 and math.abs(y-92)<1)
+    return 4
+  end
+  function g:menuAction(id) assert(id==4) actions=actions+1 end
+  local card={draw=function() end,upper=function() end}
+  function card.tap() strokes=strokes+1 end
+  function card.drag() strokes=strokes+10 end
+  function card.lift() strokes=strokes+100 end
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function(name)
+    if name=="src.core.game5.menu.Buttons" then return buttons end
+    if name=="src.core.game5.menu.TrainerCard" then return card end
+  end)
+  g.mode,g.cart,g.font,g.dualScreen="field",{},{},true
+  ds:fieldMenu()
+  assert(buttonsCreated==0)
+  g.dualScreen=false
+  ds:fieldMenu()
+  ds:fieldMenu()
+  assert(g.buttons and buttonsCreated==1)
+  g.mode,g.background,g.menu,g.script,g.dualScreen,g.player="menu","field",menu,nil,false,{}
+  ds.fieldAvailable=true
+  assert(ds:fieldMenu()==menu)
+  menu:draw()
+  assert(draws==0)
+  menu:gearDraw()
+  g.dualScreen=true
+  menu:draw()
+  g.dualScreen,ds.fieldAvailable=false,false
+  menu:draw()
+  assert(draws==3 and not ds:fieldMenu())
+  ds.fieldAvailable=true
+  local function event(action) ds:menuTouch(action,180,104) end
+  event("down");menu.openAt=5;event("up")
+  event("down");menu.choice=2;event("up")
+  event("down");menu.layout={3,4,5,6};event("up")
+  event("down");g.player.ready=7;event("up")
+  menu.offset=64;event("down");menu.offset=0;event("up")
+  assert(actions==0)
+  event("down");event("up")
+  assert(actions==1)
+  g.mode,g.script="options",{}
+  local page={index=1}
+  menu.recomp={top=function() return page end,draw=function() end,pointer=function() end}
+  g.optionsPage=menu.recomp
+  assert(ds:fieldMenu()==page)
+  event("down");page.index=2;event("up")
+  event("down");page={index=2};event("up")
+  assert(not ds.menuDown)
+  menu.recomp,g.mode,g.service=nil,"services",{screen=card,page="back",ink={}}
+  assert(ds:fieldMenu()==g.service)
+  event("down");event("move");event("cancel")
+  assert(strokes==111 and not ds.menuDown)
+  event("down");g.service.page="front";event("up")
+  assert(strokes==212 and not ds.menuDown)
+end
+
+-- Only show native title rows. A held press cannot migrate between
+-- saves, even when both saves offer the exact same set of commands.
+do
+  local ds=adapter(false)
+  local g=ds.game
+  local saved={"continue","new","gift","competition","exit"}
+  local fresh={"new","exit"}
+  local refused={"exit"}
+  local title={rows=function(g) return g.continue and saved or g.refused and refused or fresh end}
+  local gift={}
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function(name)
+    if name=="src.core.game5.menu.Title" then return title end
+    if name=="src.core.game5.menu.MysteryGift" then return gift end
+  end)
+  ds.translate=function(k) return k end
+  local function render()
+    ds.promptModel=ds:fieldPrompt(ds:fieldMenu())
+    return ds.promptModel
+  end
+  local key
+  function g:press(k) key=k end
+  g.mode,g.background,g.script,ds.fieldAvailable="titlesave","titlesave",nil,true
+  g.cursor,g.continue=1,{}
+  assert(#render().entries==5)
+  ds:menuTouch("down",45,78)
+  g.continue={}
+  render()
+  ds:menuTouch("up",45,78)
+  assert(not key and g.cursor==1)
+  ds:menuTouch("tap",45,78)
+  assert(key=="a" and g.cursor==2)
+  g.cursor,g.continue=1,nil
+  assert(#render().entries==2)
+  g.refused="damaged"
+  assert(#render().entries==1 and ds.promptModel.entries[1].label=="EXIT GAME")
+  g.mode,g.background,g.script="services","mysterygift",{}
+  g.service={screen=gift,index=3,buttons={"Swap","Discard","Back"}}
+  key=nil
+  assert(render().entries[2].label=="Discard")
+  ds:menuTouch("down",60,170)
+  g.service.buttons={"Swap","Discard","Back"}
+  render()
+  ds:menuTouch("up",60,170)
+  assert(not key)
+  g.service={screen=gift,index=1,job={}}
+  assert(render().entries[1].label=="CANCEL")
+  ds:menuTouch("tap",80,160)
+  assert(key=="b")
+end
+
+-- Opening choices still belong to the story coroutine. Changing scripts
+-- or holding through a transition cannot confirm another choice.
+do
+  local ds=adapter(false)
+  local g=ds.game
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function() end)
+  ds.translate=function(k) return k end
+  g.mode,g.background,g.script,ds.fieldAvailable="gender","gender",{},true
+  g.cursor=1
+  local count=0
+  function g:press(k)
+    if k=="a" and self.mode=="starter" and not self.choice then self.choice=1
+    elseif k=="a" then count=count+1
+    elseif self.mode=="gender" then self.cursor=3-self.cursor
+    else self.choice=(self.choice-1+(k=="right" and 1 or -1))%3+1 end
+  end
+  local function render()
+    ds.promptModel=ds:fieldPrompt(ds:fieldMenu())
+    return ds.promptModel
+  end
+  assert(render().entries[2].label=="GIRL")
+  ds:menuTouch("down",60,150)
+  g.script={}
+  render()
+  ds:menuTouch("up",60,150)
+  assert(count==0)
+  ds:menuTouch("tap",60,150)
+  assert(count==1 and g.cursor==2)
+  g.mode,g.background,g.letter,g.giftTime="letter","field","Letter",1
+  assert(render().entries[1].index==0)
+  ds:menuTouch("tap",60,150)
+  assert(count==2)
+  g.mode,g.background,g.battle="starter","starter",{name=function(_,id) return tostring(id) end}
+  assert(render().entries[3].label=="501")
+  ds:menuTouch("tap",60,155)
+  assert(count==3 and g.choice==3)
+  g.mode,g.page,g.printing,g.time,g.zoomAt="confirm",{"Sure?"},function() return false end,1,1
+  assert(not render())
+  g.time=2
+  assert(render().prompt[1]=="501")
+  g.background="unrelated"
+  assert(not render())
+  g.mode,g.background,g.portrait="portrait","field",{id=495}
+  assert(render().entries[1].index==0)
+  ds:menuTouch("down",60,150)
+  g.portrait={id=501}
+  render()
+  ds:menuTouch("up",60,150)
+  assert(count==3)
+  ds:menuTouch("tap",60,150)
+  assert(count==4)
+  g.portrait=nil
+  assert(not render())
+  g.mode,g.field="board",{gateCamera={}}
+  assert(render().entries[1].index==0)
+  ds:menuTouch("down",60,150)
+  g.field.gateCamera={}
+  render()
+  ds:menuTouch("up",60,150)
+  assert(count==4)
+  ds:menuTouch("tap",60,150)
+  assert(count==5)
+  g.mode="gate"
+  assert(not render())
+end
+
+-- Unova reuses the same naming object across sessions. A different key,
+-- page, text or event must invalidate a pending confirmation.
+do
+  local ds=adapter(false)
+  local g=ds.game
+  local n={rows={{{x=24,y=40,w=16},{x=40,y=40,w=16}}},chars={}}
+  g.mode,g.script,g.naming,ds.fieldAvailable="name",{},n,true
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function() end)
+  local count=0
+  function n:tap(x,y)
+    assert(x==32 and y==48)
+    return true,"Z"
+  end
+  function g:acceptName(done,text)
+    assert(done and text=="Z")
+    count=count+1
+  end
+  assert(ds:fieldMenu()==n)
+  local function press() ds:menuTouch("down",30,63) end
+  local function release() ds:menuTouch("up",30,63) end
+  press();ds:menuTouch("move",45,63);release()
+  press();n.rows={n.rows[1]};release()
+  press();n.chars[1]="x";release()
+  press();g.script={};release()
+  press();ds:menuTouch("cancel");release()
+  press();g.mode="field";release()
+  g.mode,n.change="name",{}
+  press();n.change=nil;release()
+  assert(count==0 and not ds.menuDown)
+  press();release()
+  assert(count==1)
+  ds:menuTouch("tap",30,63)
+  assert(count==2)
+end
+
 -- The native DS keyboard uses one shared grid for rendering and input.
 do
   local page = assert(loadfile("mod/kanto_gear/ui/pages/naming.lua"))()
@@ -6688,6 +11102,57 @@ do
   grid[3][7]="!"
   assert(page.heartGoldGrid(grid,1,"qwerty")[1][1]=="A" and grid[3][7]=="!")
   assert(page.heartGoldGrid(board(),3,"qwerty")[1][1]=="A")
+  assert(page.unovaGrid(board(),1,"qwertz")[1][6]=="Z")
+  for i=4,5 do
+    local keys={}
+    for j,line in ipairs({"QWERTYUIOP","ASDFGHJKL","ZXCVBNM-"}) do
+      keys[j]={}
+      for ch in line:gmatch(".") do table.insert(keys[j],i==4 and ch:lower() or ch) end
+    end
+    local first=keys[1][6]
+    assert(page.unovaGrid(keys,i,"qwerty")[1][6]==first)
+    assert(page.unovaGrid(keys,3,"qwertz")[1][6]==first)
+    keys[2][1]="!"
+    assert(page.unovaGrid(keys,i,"qwertz")[1][6]==first)
+    keys[2][1]=i==4 and "a" or "A"
+    assert(page.unovaGrid(keys,i,"qwertz")[1][6]==(i==4 and "z" or "Z"))
+    assert(keys[3][1]==first and keys[3][8]=="-")
+  end
+end
+
+-- Unova bag grouping uses the item record even with localized names.
+do
+  local ds=adapter(false)
+  local ids={SMOKE_BALL=228,LIGHT_BALL=236,IRON_BALL=278,POKE_BALL=4,LOCALIZED=492,DREAM_BALL=576}
+  ds.number=function(_,kind,key) if kind=="item" then return ids[key] end end
+  ds.inventory={info=function(_,n)
+    return {pocket=0,kind=(n==4 or n==492 or n==576) and 4 or 1}
+  end}
+  ds.text=function() return "Item" end
+  ds.matchups=function() return {} end
+  ds:buildData()
+  for key,n in pairs(ids) do
+    assert(ds.data.items[key].pocket==((n==228 or n==236 or n==278) and "ITEM" or "BALL"),key)
+  end
+end
+-- Gear uses the same description bank as the native Unova summary.
+do
+  local ds = adapter(false)
+  ds.records = {types={[0]="NORMAL"},categories={[1]="physical"}}
+  ds.number = function(_,kind,id)
+    if kind=="move" and id=="TACKLE" then return 33 end
+  end
+  ds.game.battle = {data={move=function(_,id)
+    assert(id==33)
+    return {name="Tackle",kind=0,category=1,pp=35}
+  end}}
+  ds.game.text = {get=function(_,bank,id)
+    assert(bank==202 and id==33)
+    return "Move text"
+  end}
+  ds.matchups = function() return {} end
+  ds:buildData()
+  assert(ds.data.moves.TACKLE.description=="Move text")
 end
 
 -- A touch can span multiple party polls. A replacement with identical
@@ -6737,10 +11202,33 @@ do
   assert(ds:partyRevision()~=first and calls==13)
 end
 
--- HeartGold healing commands are slot-based. Preserve both selected
--- records across every ordering, including identical-looking teammates.
 do
-  local ds=adapter(true)
+  local ds = adapter(false)
+  ds.lifecycle = {adventure = function(game) return game.player end}
+  local a, b = {id=501,moves={{id=33,pp=12}}}, {id=504}
+  ds.game.player.party = {a,b}
+  local refreshes = 0
+  ds.refreshParty = function() refreshes = refreshes + 1 end
+  local initial = ds:partyRevision()
+  a.moves[1].pp = 11
+  assert(ds:partyRevision()==initial)
+  a.moves[1] = {id=33,pp=10}
+  assert(ds:partyRevision()==initial)
+  a.moves[1].id = 39
+  local replaced = ds:partyRevision()
+  assert(replaced~=initial)
+  ds.game.player.party = {b,a}
+  local swapped = ds:partyRevision()
+  assert(swapped~=replaced)
+  b.item = 17
+  assert(ds:partyRevision()~=swapped and refreshes==4)
+end
+
+-- DS healing commands are slot-based. Preserve both selected
+-- records across every ordering, including identical-looking teammates.
+for _,four in ipairs({true,false}) do
+  local ds=adapter(four)
+  ds.lifecycle={adventure=function(g) return g.adopted and g.player end}
   local donor,recipient,twin={hp=44},{hp=1},{hp=1}
   local party={donor,recipient,twin}
   ds.game.player.party,ds.game.adopted=party,true
@@ -6835,6 +11323,28 @@ do
   runtime.enemyInfoSelection=nil
   tap(45,50)
   assert(runtime.enemyInfoSelection==1)
+
+  local left,right={},{}
+  native.enemies,native.lanes={right,left},{[left]=1,[right]=3}
+  runtime.ds=adapter(false,native)
+  battle.double,battle.format=false,"triple"
+  battle.battlers[3]={id=5,side="enemy"}
+  battle.battlers[2].absent=true
+  theme.style="hgss"
+  runtime.enemyInfoSelection=nil
+  assert(select(2,runtime.dsCommandAt(100,88))==nil)
+  assert(select(2,runtime.dsCommandAt(100,120))==nil)
+  local _,third,active=runtime.dsCommandAt(100,170)
+  assert(third==5 and active==right)
+  tap(100,170)
+  assert(runtime.enemyInfoSelection==5)
+  native.lanes[left],native.lanes[right]=3,1
+  assert(select(3,runtime.dsCommandAt(52,180))==left)
+  runtime.enemyInfoSelection=nil
+  battle.format="rotation"
+  theme.style="classic"
+  tap(45,115)
+  assert(runtime.enemyInfoSelection==5)
 end
 
 do
@@ -6965,5 +11475,1322 @@ do
   assert(recent.id=="DOWSING_MCHN")
   hook(function() game.player={} end,game,nil,"BICYCLE")
   assert(recent.id=="DOWSING_MCHN")
+end
+-- Game5 has continuous route crossings, disconnected indoor origins,
+-- and guards that walk the player backwards after a dialogue.
+do
+  local display={ds=setmetatable({origin={mapId="A",x=100,y=20}},DS),walkField={}}
+  local game={player={}}
+  display.ds.game=game
+  local at,busy,manual,ended,pressed,wall=100
+  function display.walkField.steering() return manual end
+  function display.noticeShadeActive() return false end
+  function display.endJourney(reason) ended=reason or "cancelled" end
+  local function point(x)
+    return {mapId=x==103 and "B" or "A",x=x,y=20}
+  end
+  local world={}
+  function world:current() return point(at) end
+  function world:isBusy() return busy end
+  function world:canStep(x,y,dir,from)
+    assert(from.mapId=="A" and y==20)
+    if dir=="right" and x~=wall then return point(x+1) end
+  end
+  local input={press=function(_,_,dir) pressed=dir;return dir end}
+  local step,preview=dofile("mod/kanto_gear/adapters/ds/unova_journey.lua")(display,{world=world,input=input},{})
+  local ok,node,goal=coroutine.resume(preview(game,3,0,"B"))
+  assert(ok and node.next.next.next.x==3 and goal.x==3 and goal.y==0 and not pressed)
+  wall=101
+  local success,path,_,reason=coroutine.resume(preview(game,3,0,"B"))
+  assert(success and not path and reason=="PATH BLOCKED" and not pressed)
+  wall=nil
+  local function trip() return {destination="B",wait=0,failures=0,blocked={},mode="run"} end
+  game.mode,game.scriptError,game.page="dialogue","Zone 263, error",{"Zone 263,"}
+  step(trip(),game)
+  assert(ended=="PATH BLOCKED" and not pressed)
+  game.mode,game.scriptError,game.page,ended=nil,nil,nil,nil
+  -- The walk to Black City reaches over 41k states. The planning
+  -- coroutine must still yield before issuing the first direction.
+  local normal=world.canStep
+  function world:canStep(x,y,dir)
+    if dir=="right" then return {mapId=x==41856 and "B" or "A",x=x+1,y=y} end
+  end
+  local long=trip()
+  step(long,game)
+  assert(long.job and not pressed and not ended)
+  for i=1,1800 do
+    if pressed or ended then break end
+    step(long,game)
+  end
+  assert(pressed=="right" and not ended)
+  world.canStep,pressed=normal,nil
+  -- A local pin must not finish at the map boundary or at departure.
+  local pinned=trip()
+  pinned.destination="A"
+  pinned.target={point={worldX=102,worldZ=20}}
+  step(pinned,game)
+  assert(not ended and pressed=="right" and pinned.node.next.next.x==2)
+  at,pressed=101,nil
+  step(pinned,game)
+  assert(not ended and pressed=="right")
+  at,pressed=102,nil
+  step(pinned,game)
+  assert(ended=="ARRIVED" and not pressed)
+  at,ended=100,nil
+  local t=trip()
+  step(t,game)
+  assert(pressed=="right" and t.runToken=="b" and not t.expected)
+  assert(t.node.x==0 and t.node.next.next.x==2 and not t.node.next.next.next)
+  at=101
+  step(t,game)
+  assert(t.node.x==1)
+  at=102
+  step(t,game)
+  assert(t.expected.to=="B")
+  at=103
+  step(t,game)
+  assert(ended=="ARRIVED")
+  t,ended,at=trip(),nil,100
+  step(t,game)
+  game.mode,busy,at,pressed="dialogue",true,101,nil
+  step(t,game)
+  assert(not pressed and not ended)
+  game.mode,busy,at="field",false,100
+  step(t,game)
+  assert(ended=="PATH BLOCKED" and not pressed)
+  t,ended,manual=trip(),nil,true
+  step(t,game)
+  assert(ended=="cancelled" and not pressed)
+  manual,ended=false,nil
+  step(t,game)
+  at,wall,pressed=101,101,nil
+  step(t,game)
+  assert(not t.node and not pressed)
+  step(t,game)
+  assert(ended=="PATH BLOCKED" and not pressed)
+
+  -- Register the expected map before a synchronous flight. A refusal
+  -- or a locked town must still allow movement on the current map.
+  local attempts,allowed,open=0,true,true
+  function world:canFly() return true end
+  function world:flyTo(id)
+    assert(id=="B" and t.expected.to==id and t.expected.flight)
+    attempts=attempts+1
+    return allowed
+  end
+  function display.ds:travelAtlas()
+    return {places={{mapId="A",x=0,y=0,current=true},{mapId="B",x=1,y=0,fly=open}}}
+  end
+  at,wall,ended=100,nil,nil
+  t=trip()
+  t.mode="fly"
+  step(t,game)
+  assert(t.flew and attempts==1 and not pressed)
+  at=103
+  step(t,game)
+  assert(ended=="ARRIVED")
+  t,allowed,at,ended=trip(),false,100,nil
+  t.mode="both"
+  step(t,game)
+  assert(not t.flew and not t.expected and attempts==2 and pressed=="right")
+  step(t,game)
+  assert(attempts==2)
+  t,open,pressed=trip(),false,nil
+  t.mode="fly"
+  step(t,game)
+  assert(pressed=="right" and attempts==2)
+  -- A previous indoor leg has no next tile after reaching open air.
+  t,open,pressed=trip(),true,nil
+  t.path=point(100)
+  t.mode="fly"
+  step(t,game)
+  assert(pressed=="right" and attempts==3 and t.path.next.x==101)
+
+  local reachable=false
+  display.ds.unovaWorld={world={map=function(_,id) return id end}}
+  game.field={zone=function() return {x=2,y=1,startHeight=8} end,isRailMap=function() return true end}
+  display.ds.unovaRails={spot=function(_,probe,x,y,line)
+    assert(probe.map=="C" and line==2 and x==8 and y==1)
+    return 17,21
+  end}
+  function display.ds:travelAtlas()
+    return {places={{mapId="A",x=0,y=0,current=true},{mapId="C",x=7,y=0,fly=true},{mapId="B",x=8,y=0}}}
+  end
+  function world:canStep(x,y,dir,from)
+    if from.mapId=="C" then
+      assert(x==17 and y==21 and from.rail.line==2)
+      if reachable and dir=="up" then return point(103) end
+    elseif dir=="right" then return point(x+1) end
+  end
+  function world:flyTo(id)
+    assert(id=="C" and reachable)
+    attempts=attempts+1
+    return true
+  end
+  t,pressed=trip(),nil
+  t.mode="fly"
+  step(t,game)
+  assert(pressed=="right" and attempts==3)
+  t,pressed,reachable=trip(),nil,true
+  t.mode="fly"
+  step(t,game)
+  assert(not pressed and attempts==4 and t.path.mapId=="C" and t.path.next.mapId=="B")
+end
+-- Regional travel can look beyond both banks without changing the live
+-- player's Surf state. A missing move must not mask a longer dry route.
+do
+  local known, detour, ended, pressed, actions = false, false, nil, nil, 0
+  local p={map="A",x=0,y=0,dir="right",services={}}
+  local field={}
+  function field:water(_,x,y) return y==0 and (x==2 or x==3) end
+  function field:attribute(_,x,y) return y==0 and (x==1 or x==4) and 68 or 0 end
+  function field:objectAt() end
+  function field:gridCell() return 1,1 end
+  function field:mapName() return "A" end
+  function field:tile(probe,x,y)
+    return y==0 and (x==0 or x==5 or self:water(probe,x,y)) and "floor" or "wall"
+  end
+  local game={player=p,field=field}
+  local function identity(_,v) return v end
+  local api={map=identity,name=identity}
+  function api.stepFrom(shadow,map,x,y,dir)
+    assert(shadow.player~=p and shadow.player.services~=p.services)
+    if dir=="right" and x==2 and shadow.player.services.surf==map then return {map=map,x=3,y=0} end
+  end
+  local ds={game=game,unovaWorld={world=api},unovaServices={user=function() return known end},
+    unovaBike=function() end,unovaRepel=function() end}
+  local display={ds=ds,walkField={steering=function() end},noticeShadeActive=function() end,
+    endJourney=function(reason) ended=reason end}
+  local world={isBusy=function() end,current=function() return {mapId=p.map,x=p.x,y=p.y} end}
+  function world:canStep(x,y,dir)
+    if dir=="right" and x==5 then return {mapId="B",x=6,y=y} end
+    if dir=="right" and x==2 and p.services.surf then return {mapId="A",x=3,y=0} end
+    if detour and dir=="down" and x==0 and y==0 then return {mapId="A",x=0,y=1} end
+    if detour and dir=="right" and y==1 then return {mapId="A",x=x+1,y=1} end
+  end
+  function world:useFieldAction(id)
+    assert(id=="surf" and known)
+    actions=actions+1
+    return true
+  end
+  local input={press=function(_,_,dir) pressed=dir end}
+  local step=dofile("mod/kanto_gear/adapters/ds/unova_journey.lua")(display,{world=world,input=input,log={warn=function(_,_,err) error(err) end}},{})
+  local function trip() return {destination="B",wait=0,failures=0,blocked={},mode="walk"} end
+  step(trip(),game)
+  assert(ended=="NEED SURF" and not pressed and actions==0 and not p.services.surf)
+  ended,detour=nil,true
+  step(trip(),game)
+  assert(not ended and pressed=="down" and actions==0)
+  known,detour,pressed=true,false,nil
+  local t=trip()
+  step(t,game)
+  assert(actions==1 and not pressed and not p.services.surf)
+  p.x,p.services.surf=2,"A"
+  step(t,game)
+  assert(pressed=="right" and actions==1)
+  p.x,pressed=3,nil
+  step(t,game)
+  assert(not pressed and actions==2)
+  p.x,p.services.surf=5,nil
+  step(t,game)
+  assert(pressed=="right" and t.expected.to=="B")
+  -- Shallow ground cancels Surf by walking, while a seamless water
+  -- crossing must check the landing using the destination map.
+  p.x,p.services.surf,pressed=3,"A",nil
+  function api.stepFrom(_,_,x,_,dir)
+    if x==3 and dir=="right" then return {map="A",x=4,y=0} end
+    if x==4 and dir=="right" then return {map="B",x=5,y=0} end
+  end
+  function world:canStep(x,_,dir)
+    if dir=="right" then return {mapId="A",x=x+1,y=0} end
+  end
+  t=trip()
+  step(t,game)
+  assert(pressed=="right" and not t.path.next.wet and not t.path.next.surf and actions==2)
+  function api.stepFrom(_,_,_,_,dir)
+    if dir=="right" then return {map="B",x=4,y=0} end
+  end
+  function field:water(probe,x,y) return probe.map=="B" and x==4 and y==0 end
+  function world:canStep(_,_,dir)
+    if dir=="right" then return {mapId="B",x=4,y=0} end
+  end
+  t=trip()
+  step(t,game)
+  assert(t.path.next.wet and t.expected.to=="B" and p.map=="A" and p.services.surf=="A")
+end
+
+-- Game5 native battle panels must retain their own button geometry
+-- while the main screen keeps drawing the field.
+do
+  local adapter={}
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(adapter,function() end)
+  dofile("mod/kanto_gear/adapters/ds/battle.lua")(adapter)
+  local taps,checked,screen=0,0
+  local b={mode="bag",sack={page="pockets"}}
+  function b:draw(time,index) screen=index end
+  function b:tap(x,y,dual)
+    assert(x==128 and y==96 and dual)
+    taps=taps+1
+  end
+  local g={mode="battle",battle=b,checkBattle=function() checked=checked+1 end}
+  local ds=setmetatable({game=g,battleNative=function()return b end},{__index=adapter})
+  ds:splitBattle(true)
+  b:draw(0)
+  assert(screen==1 and ds:fieldMenu()==b)
+  b:draw(0,2)
+  assert(screen==2)
+  local function touch(action,x) assert(ds:menuTouch(action,x or 120,108)) end
+  touch("down");touch("move",138);touch("up")
+  touch("down");b.sack.page="items";touch("up")
+  touch("down");touch("cancel");touch("up")
+  assert(taps==0 and checked==0)
+  touch("down");touch("up")
+  assert(taps==1 and checked==1)
+  b.mode,b.roster="party",{page="party"}
+  touch("down");b.roster.page="moves";touch("up")
+  assert(taps==1)
+  touch("tap")
+  assert(taps==2 and checked==2)
+  ds.panel={kind="party",native=true}
+  b:draw(0)
+  assert(screen==1 and not ds:fieldMenu())
+  b:draw(0,2)
+  assert(screen==2)
+  ds:splitBattle(false)
+  b:draw(0)
+  assert(not screen)
+  ds.panel=nil
+  ds:splitBattle(false)
+  b:draw(0)
+  assert(not screen and not ds:fieldMenu())
+  ds:splitBattle(true)
+  b.mode="commands"
+  b:draw(0)
+  assert(not screen and not ds:fieldMenu())
+end
+do
+  local attach=assert(loadfile("mod/kanto_gear/adapters/ds/unova_terrain.lua"))()
+  local original=love
+  local created,released,stack=0,0,0
+  local function noop() end
+  local graphics={
+    push=function() stack=stack+1 end, pop=function() stack=stack-1 end,
+    reset=noop,setCanvas=noop,clear=noop,setDepthMode=noop,setShader=noop,draw=noop,
+    newShader=function() return {send=noop} end,
+    newCanvas=function()
+      created=created+1
+      return {setFilter=noop,release=function() released=released+1 end}
+    end,
+  }
+  love={graphics=graphics}
+  local field={
+    zone=function() return {} end,room=noop,mapName=noop,
+    cell=function(_,_,x,y) if y==0 and x>=0 and x<3 then return x+1 end end,
+  }
+  local view={}
+  local warned=false
+  attach({game={field=field,player={map="route"}},origin={x=0,y=0},
+    mod={log={warn=function() warned=true end}}},view)
+  local function draw() view.drawLand(0,0,1,0,0,96,32) end
+  draw()
+  assert(created==0 and not view.refreshLand())
+  -- Block 250 has no owner and does not belong to Route 4's prop bank.
+  local attempts=0
+  field.cell=function(_,_,x,y)
+    if x==1 and y==1 then return 250,4294967295 end
+    if y==0 and x>=0 and x<3 then return x+1,326 end
+  end
+  field.mapName=function(_,id) if id==326 then return "route" end end
+  field.zone=function(_,map) if map=="route" then return {} end end
+  field.scene={map="route",season=1,blocks={},block=function(self,id)
+    if id==250 then attempts=attempts+1;error("Unknown Black building") end
+    self.blocks[id]={}
+    return self.blocks[id]
+  end}
+  assert(view.refreshLand())
+  draw()
+  assert(created==2 and view.refreshLand())
+  draw()
+  draw()
+  assert(created==3 and not view.refreshLand() and not next(field.scene.blocks))
+  assert(attempts==1 and not warned)
+  field.scene.season=2
+  assert(view.refreshLand())
+  draw()
+  assert(released==3 and created==5)
+  graphics.clear=function() error("unsupported depth buffer") end
+  draw()
+  assert(released==created and stack==0 and warned and not view.drawLand and not view.refreshLand)
+
+  -- The courtyard spans two canvas columns. A late statue mesh
+  -- invalidates both once, without re-baking every frame.
+  do
+    local name="src.core.game5.field.LeagueStatueView"
+    local old=package.loaded[name]
+    local calls,seen=0,{}
+    package.loaded[name]={props=function()
+      calls=calls+1
+      return {{id=0,x=32,z=42},{id=1,x=32,z=42,active=true},
+        {id=2,x=34,z=44,active=true},{id=3,x=28,z=39,active=false}}
+    end}
+    local zone={id=137,matrix={width=2,height=2}}
+    local scene={map="zone:137",season=1,blocks={},block=function()return {} end}
+    local f={scene=scene,zone=function()return zone end,room=noop,mapName=noop,
+      supportsRail=function()return true end,cell=function()return 1,137 end}
+    local v={}
+    graphics.clear,graphics.setMeshCullMode=noop,noop
+    graphics.draw=function(mesh) if mesh.id then seen[mesh.id]=(seen[mesh.id] or 0)+1 end end
+    attach({game={field=f,player={map=scene.map}},origin={x=0,y=0},
+      mod={log={warn=function(_,_,err)error(err)end}}},v)
+    local function frame() v.drawLand(0,0,8,0,256,512,256) end
+    frame()
+    assert(not v.refreshLand() and calls==0)
+    scene.leagueStatueMeshes={}
+    for i=0,3 do scene.leagueStatueMeshes[i]={{alpha=1,mesh={id=i,getTexture=function()return true end}}} end
+    assert(v.refreshLand())
+    frame()
+    frame()
+    assert(calls==2 and seen[0]==2 and seen[2]==2 and not seen[1] and not seen[3])
+    assert(not v.refreshLand())
+    v.drawLand(0,0,8,0,256,0,0)
+    assert(created==released)
+    graphics.draw,package.loaded[name]=noop,old
+    local pad={x=17,y=8,script=3,var=16394,value=555}
+    zone={id=142,matrix={width=1,height=1},triggers={pad}}
+    scene.map="zone:142"
+    local player={map=scene.map,vars={}}
+    local oldRect,oldColor,hits=graphics.rectangle,graphics.setColor,0
+    graphics.setColor=noop
+    graphics.rectangle=function(_,x,y,w,h)
+      if x==136 and y==64 and w==8 and h==8 then hits=hits+1 end
+    end
+    attach({game={field=f,player=player},origin={x=0,y=0},
+      mod={log={warn=function(_,_,err)error(err)end}}},v)
+    local function room() v.drawLand(0,0,8,0,0,256,256) end
+    room()
+    assert(hits==0 and not v.refreshLand())
+    player.vars[16394]=555
+    assert(v.refreshLand())
+    room()
+    assert(hits==1 and not v.refreshLand())
+    player.vars[16394]=0
+    assert(v.refreshLand())
+    room()
+    assert(hits==1)
+    v.drawLand(0,0,8,0,0,0,0)
+    graphics.rectangle,graphics.setColor=oldRect,oldColor
+  end
+
+  -- Only adjacent outdoor cells owned by a zone on the same matrix
+  -- can extend the live Explorer. Ignore decorative and rail blocks.
+  do
+    local matrix={width=29,height=27}
+    local a,b={id=317,matrix=matrix},{id=397,matrix=matrix}
+    local rail=false
+    local f={zone=function(_,map) return map=="route" and a or b end,room=noop,
+      mapName=function(_,id) if id==397 then return "city" end end,
+      supportsRail=function(_,map) return rail and map=="city" end,
+      cell=function(_,_,x,y)
+        if x==24 and y==20 then return 5,397 end
+        if x==24 and y==21 then return 4,317 end
+        return 104,4294967295
+      end}
+    local v={width=64,height=96}
+    attach({game={field=f,player={map="route"}},origin={x=736,y=672}},v)
+    assert(v.connectedLand(54,-4)=="ZONE_397" and not v.connectedLand(54,0) and not v.connectedLand(12,-4))
+    local _,top=v.extendLand(-272,0,236,146,8,54.5,1.5)
+    assert(top==61)
+    rail=true
+    assert(not v.connectedLand(54,-4))
+    rail=false
+    b.matrix={}
+    assert(not v.connectedLand(54,-4))
+    b.matrix=matrix
+    v.cave=true
+    assert(not v.connectedLand(54,-4))
+  end
+
+  -- Preview a remote pin from inside a room. No partial overlay, no
+  -- inherited rail, no writes into the active scene or player.
+  local drawn=0
+  graphics.clear=noop
+  graphics.draw=function() drawn=drawn+1 end
+  local away={map="room",x=5,y=6,rail=19,upper=true}
+  field.scene.map="room"
+  field.blocks={[12]="static",[65540]="live city"}
+  function field.scene:block(id,zone,p)
+    assert(self.field.blocks[12]=="static" and not self.field.blocks[65540])
+    assert(self.field~=field and self.map=="route" and self.season==2)
+    assert(p.map=="route" and p.x==22 and p.y==12 and not p.rail and not p.upper)
+    self.field.blocks[id]=true
+    self.blocks[id]={}
+    return self.blocks[id]
+  end
+  local remote={}
+  attach({game={field=field,player=away},origin={x=99,y=99}},remote,
+    {map="route",x=0,y=0,focus={x=22,y=12}})
+  local function pin() remote.drawLand(0,0,1,0,0,96,32,true) end
+  local start=created
+  pin()
+  assert(remote.refreshLand() and created==start+2 and drawn==0)
+  pin()
+  assert(not remote.refreshLand() and created==start+3 and drawn==3)
+  assert(away.map=="room" and away.rail==19 and away.upper and field.scene.map=="room")
+  assert(field.blocks[65540]=="live city" and not field.blocks[1] and not next(field.scene.blocks))
+  remote.releaseLand()
+  assert(released==created and not remote.drawLand and not remote.refreshLand)
+  graphics.draw=noop
+
+  -- Skyarrow uses 128-tile mesh cells and two roads above the same
+  -- map location. Change decks without replacing the scene or panning.
+  local player={map="sky",rail=1}
+  local zone={id=249,matrix={width=2,height=3}}
+  local offsets,shaders,cuts={},0,{}
+  graphics.clear=noop
+  graphics.newShader=function()
+    shaders=shaders+1
+    return {send=function(_,name,value)
+      if name=="offset" then offsets[value[1]]=value[3] end
+      if name=="crossing" then cuts[#cuts+1]=value end
+    end}
+  end
+  function field:zone() return zone end
+  function field:cell(_,x,y)
+    assert(x>=0 and x<2 and y>=0 and y<3)
+    return 639+x*3+y,249
+  end
+  field.scene={map="sky",season=1,blocks={},block=function()
+    return {{x=0,y=0,z=0,angle=0,parts={}}}
+  end}
+  view={}
+  attach({game={field=field,player=player},origin={x=0,y=0}},view)
+  local function deck() view.drawLand(-96,-256,1,0,0,32,32) end
+  deck()
+  assert(offsets[-768]==768 and offsets[1280]==768 and shaders==1)
+  local count=created
+  deck()
+  assert(created==count and not view.refreshLand())
+  player.rail=15
+  assert(view.refreshLand())
+  deck()
+  assert(created==count+1 and shaders==2 and not view.refreshLand())
+  player.rail=1
+  deck()
+  assert(created==count+2 and shaders==2 and stack==0)
+
+  assert(#cuts==2 and cuts[1][1]==0 and cuts[1][2]==1 and cuts[1][3]==64 and cuts[1][4]==352)
+
+  -- The northbound cutaway belongs to block 30 only. An adjacent
+  -- highway block and a second draw must not issue another cut.
+  player.map,player.rail="route4",nil
+  field.scene.map=player.map
+  zone={id=326}
+  function field:room() return nil end
+  function field:cell(_,x,y) if y==16 and (x==13 or x==14) then return 17+x,326 end end
+  view={}
+  attach({game={field=field,player=player},origin={x=0,y=0}},view)
+  count=created
+  for i=1,2 do view.drawLand(-416,-512,1,0,0,64,32) end
+  assert(created==count+2 and #cuts==3 and not view.refreshLand())
+  assert(cuts[3][1]==1 and cuts[3][2]==0 and cuts[3][3]==-72 and cuts[3][4]==48)
+
+  -- The League entrance uses one 64x64 mesh. All four quadrant
+  -- canvases must sample its root and retain the two-cell draw budget.
+  player.map,player.rail="league",nil
+  field.scene.map=player.map
+  zone={id=136,matrix={width=1,height=1}}
+  function field:room() return 120 end
+  function field:block(index) assert(index==120);return {width=64,height=64} end
+  function field:cell(_,x,y) if x==0 and y==0 then return 120,136 end end
+  local quadrants={}
+  graphics.newShader=function()
+    return {send=function(_,name,value)
+      if name=="offset" then quadrants[value[1]..":"..value[3]]=true end
+    end}
+  end
+  view={}
+  attach({game={field=field,player=player},origin={x=0,y=0}},view)
+  count=created
+  view.drawLand(0,0,1,0,0,64,64)
+  assert(created==count+2 and view.refreshLand())
+  view.drawLand(0,0,1,0,0,64,64)
+  assert(created==count+4 and not view.refreshLand())
+  for _,x in ipairs({-256,256}) do for _,y in ipairs({-256,256}) do
+    assert(quadrants[x..":"..y])
+  end end
+  view.drawLand(0,0,1,32,32,32,32)
+  assert(created==count+4 and stack==0)
+
+  -- Switches follow the current stage even with a stationary camera.
+  local gym={map="zone:7",vars={[0x4082]=1}}
+  local room={id=7,indoor=true,triggers={
+    {var=0x4082,value=1,x=9,y=16,width=1,height=1},
+    {var=0x4082,value=2,x=12,y=6,width=1,height=1},
+    {var=0x4082,value=2,x=11,y=2,width=3,height=1}}}
+  local arena={zone=function() return room end,room=noop,mapName=noop,
+    scene={map=gym.map,season=1,blocks={},block=function() return {} end},
+    cell=function(_,_,x,y) if x==0 and y==0 then return 1,7 end end,
+    curtains=function(_,p) return p.vars[0x4082]==1 and {{x=9,y=14}} or {} end}
+  local gate,plate
+  graphics.setColor=noop
+  graphics.rectangle=function(_,x,y,w,h)
+    if w==56 then gate=y elseif w==8 then plate=x end
+  end
+  view={}
+  attach({game={field=arena,player=gym},origin={x=0,y=0}},view)
+  view.drawLand(0,0,8,0,0,256,256)
+  assert(gate==112 and plate==72 and not view.refreshLand())
+  gate,plate,count=nil,nil,created
+  gym.vars[0x4082]=2
+  assert(view.refreshLand())
+  view.drawLand(0,0,8,0,0,256,256)
+  assert(not gate and plate==96 and created==count and not view.refreshLand())
+
+  -- A Castelia passage stays closed until both switches are active.
+  -- Changing its overlay must not allocate another terrain canvas.
+  local module="src.core.game5.field.CasteliaGates"
+  local old=package.loaded[module]
+  local reads=0
+  package.loaded[module]={
+    load=function(f)
+      assert(f==arena)
+      reads=reads+1
+      return {walls={[1]={x=12,y=14}}}
+    end,
+    wallOpen=function(p,wall)
+      return not wall or p.vars[16390]==1 and p.vars[16391]==1
+    end,
+  }
+  local barriers=0
+  graphics.rectangle=function(_,x,y,w,h)
+    if w==24 and h==6 then
+      assert(x==88 and y==113)
+      barriers=barriers+1
+    end
+  end
+  gym.map,room.id,arena.scene.map="zone:29",29,"zone:29"
+  view={}
+  attach({game={field=arena,player=gym},origin={x=0,y=0}},view)
+  local function paintGym() view.drawLand(0,0,8,0,0,256,256) end
+  paintGym()
+  count=created
+  assert(barriers==1 and not view.refreshLand())
+  gym.vars[16390]=1
+  assert(not view.refreshLand())
+  gym.vars[16391]=1
+  assert(view.refreshLand())
+  paintGym()
+  assert(barriers==1 and not view.refreshLand())
+  gym.vars[16390]=0
+  assert(view.refreshLand())
+  paintGym()
+  assert(barriers==2 and created==count and reads==1)
+  package.loaded[module]=old
+  -- The second pivot is mirrored. Each button changes only its own
+  -- arms, with the terrain cache retained for every combination.
+  gym.map,room.id,arena.scene.map="zone:114",114,"zone:114"
+  room.triggers={}
+  for i=1,3 do
+    room.triggers[i]={script=3+i,var=16399,x=i,y=4,width=1,height=1}
+  end
+  local arms,plates
+  graphics.rectangle=function(_,x,y,w,h)
+    if w==16 and h==8 then arms[#arms+1]=x end
+    if w==8 and h==16 then arms[#arms+1]=y end
+    if w==10 and h==10 then plates=plates+1 end
+  end
+  view={}
+  attach({game={field=arena,player=gym},origin={x=0,y=0}},view)
+  for mask=0,7 do
+    arms,plates={},0
+    for i=1,3 do gym.vars[0x4000+i]=math.floor(mask/2^(i-1))%2 end
+    assert(view.refreshLand())
+    paintGym()
+    if mask==0 then count=created end
+    assert(plates==3 and #arms==6 and created==count and not view.refreshLand())
+    for i,t in ipairs({{18,54},{55,43},{17,33}}) do
+      local moved=gym.vars[0x4000+i]==1
+      assert(arms[i*2-1]==8*(t[1]-((i==2)==moved and 1 or 0)))
+      assert(arms[i*2]==8*(t[2]-(moved and 1 or 0)))
+    end
+  end
+  love=original
+end
+do
+  local h={}
+  dofile("mod/kanto_gear/ui/skins/dex.lua")(h,{pokedexPage={}}, {hex=tostring})
+  local choices={"walk","run"}
+  local view={departure={ds=317},controls={{choices=choices}}}
+  assert(not h:departureHit(55,84,view))
+  choices[3]="bike"
+  assert(h:departureHit(55,84,view).index==3)
+  view.controls[2],view.controls[3]={choices={1,2,3}},{choices={1,2,3,4}}
+  assert(h:departureHit(55,84,view).index==3)
+  assert(h:departureHit(110,165,view)=="encounters")
+  assert(h:departureHit(110,129,view).field=="textSpeed")
+  assert(not h:departureHit(175,84,view))
+  local p={map="route",x=788,y=732}
+  local count,calls,allowed=0,0,false
+  local ds=setmetatable({game={player=p},generation=5,
+    inventory={count=function(player,item) assert(player==p and item==450);return count end},
+    mod={world={useFieldAction=function(_,id)
+      assert(id=="bicycle")
+      calls=calls+1
+      if allowed then p.cycling=not p.cycling;return true end
+    end}}},DS)
+  local state={}
+  assert(not ds:unovaBike(state,"bike") and calls==0)
+  count=1
+  assert(not ds:unovaBike(state,"bike") and calls==1)
+  assert(not ds:unovaBike(state,"bike") and calls==1)
+  p.y,allowed=731,true
+  assert(ds:unovaBike(state,"bike") and p.cycling)
+  assert(not ds:unovaBike(state,"bike") and calls==2)
+  assert(ds:unovaBike(state,"walk") and not p.cycling and calls==3)
+end
+do
+  local ds=adapter(false)
+  local p={map="route",season=1}
+  local used=0
+  ds.game.player=p
+  ds.game.field={zone=function() return {encounter=77} end,
+    encounterMethod=function(_,tile)
+      assert(tile.upper==nil and tile.x==791)
+      if tile.y==705 then return 1 end
+    end}
+  ds.game.battle={rate=function(_,zone,method,season)
+    assert(zone==77 and method==1 and season==1)
+    return 10
+  end}
+  ds.inventory={count=function(_,id) return id==79 and 2 or 0 end}
+  ds.records={name=function() return "REPEL" end}
+  ds.mod.world={useItem=function(_,item)
+    assert(item=="REPEL")
+    used=used+1
+    p.repelSteps=100
+    return true
+  end}
+  ds.refreshBag=function() end
+  local t={encounters="both"}
+  assert(not ds:unovaRepel(t,791,706,nil,false))
+  assert(ds:unovaRepel(t,791,705,nil,false,true) and used==0)
+  assert(ds:unovaRepel(t,791,705,nil,false) and used==1)
+  assert(not ds:unovaRepel(t,791,705,nil,false) and used==1)
+end
+do
+  local ds=adapter(false)
+  local path="src.core.game5.Species"
+  local old=package.loaded[path]
+  package.loaded[path]={unova=function(_,n) return n>=494 and n-494 or 999 end}
+  local numbers=ds:unovaNumbers()
+  package.loaded[path]=old
+  assert(not numbers[493] and numbers[494]==0 and numbers[495]==1 and numbers[649]==155)
+  assert(ds:unovaNumbers()==numbers)
+
+  ds.lifecycle={mapNumber=function() return 1 end,adventure=function(g) return g.player end}
+  ds.game.field={zone=function() return {id=1,encounter=0} end}
+  ds.records={name=function(_,_,n) return "MON"..n end}
+  ds.game.season=4
+  ds.game.battle={data={
+    rate=function(_,id,method)
+      assert(id==0)
+      return (method==1 or method==7) and 10 or 0
+    end,
+    wildSlots=function(_,_,method,season)
+      if method==7 then return {{species=3,minLevel=5,maxLevel=6,chance=100}} end
+      assert(method==1)
+      return {{species=1,minLevel=2,maxLevel=3,chance=20},
+        {species=1,minLevel=3,maxLevel=4,chance=30},
+        {species=season==4 and 4 or 2,minLevel=3,maxLevel=3,chance=50}}
+    end}}
+  local pools=ds:encounters("ROUTE_1")
+  assert(#pools==2 and pools[2].method=="FISH RIPPLE")
+  local add=dofile("mod/kanto_gear/core/encounters.lua")()
+  local seen={}
+  local pool=pools[1]
+  add({},seen,pool.slots,pool.method,pool.weights,{mapId="ROUTE_1"})
+  local found=seen.MON1.appearances[1]
+  assert(found.chance==50 and found.minLevel==2 and found.maxLevel==4)
+  assert(seen.MON4 and not seen.MON2)
+  local all=ds:encounters("ROUTE_1",nil,nil,true)
+  assert(#all==3 and all[1].slots[3].species=="MON2" and all[3].slots[3].species=="MON4")
+  local p=ds.game.player
+  p.map="zone:387"
+  ds.game.field.zone=function(_,map) return {id=map==2 and 319 or 387,encounter=0} end
+  ds.lifecycle.mapNumber=function(_,id) return id=="OTHER" and 2 or 1 end
+  local storm={state=1,at=15,mon={id=641,level=40}}
+  p.services={roamers={{state=0},storm}}
+  local live=ds:encounters("ZONE_387")
+  assert(ds:visitorMask()==2 and #live==3 and live[3].method=="ROAMING")
+  assert(live[1].weights[4]==200 and #live[2].weights==1)
+  local here={}
+  for _,row in ipairs(live) do add({},here,row.slots,row.method,row.weights,{}) end
+  assert(here.MON641.appearances[1].chance==50 and here.MON1.appearances[1].chance==25)
+  assert(here.MON3.appearances[1].chance==100)
+  assert(#ds:encounters("OTHER")==2 and #ds:encounters("ZONE_387",true)==2)
+  assert(#ds:encounters("ZONE_387",nil,nil,true)==3)
+  p.repelSteps,p.party=10,{{hp=0,level=5},{egg=true},{hp=1,level=41}}
+  assert(ds:visitorMask()==0 and #ds:encounters("ZONE_387")==2)
+  p.party[3].level=40
+  assert(ds:visitorMask()==2)
+  storm.at=16
+  assert(ds:visitorMask()==0)
+  storm.at,storm.state=15,3
+  assert(ds:visitorMask()==0)
+end
+do
+  local ds=adapter(false)
+  local p=ds.game.player
+  ds.lifecycle={adventure=function() return p end}
+  ds.game.dex={cursor=72}
+  ds.searchModule={find=function(ctx)
+    assert(ctx.national and ctx.dex.filters.type1==0 and ctx.player==p)
+    assert(#ctx.regional==1 and ctx.regional[1]==504)
+    ctx.dexOrders={loaded=true}
+    return {504},649
+  end}
+  assert(not ds:unovaSearch())
+  p.dexUpgrade=true
+  local matches,forms=ds:dexMatches(true,{type1=0},{[504]={}})
+  assert(#matches==1 and matches[1]==504 and not forms)
+  assert(ds.game.dex.cursor==72 and not ds.game.dex.filters and ds.dexOrders.loaded)
+
+  local read=dofile("mod/kanto_gear/adapters/ds/evolutions.lua")
+  ds.records={name=function(_,kind,n) return kind..n end}
+  ds.game.cart={member=function(_,path,n)
+    assert(path=="a/0/1/9")
+    if n==588 then return string.char(7,0,0,0,77,2) end
+    if n==616 then return string.char(7,0,0,0,105,2) end
+    return string.char(8,0,83,0,26,0,21,0,205,0,207,1,26,0,0,0,214,1)
+  end}
+  assert(read(ds,588)[1].partner=="species616" and read(ds,616)[1].partner=="species588")
+  local raw=read(ds,133)
+  assert(raw[1].method=="ITEM" and raw[1].item=="item83")
+  assert(raw[2].method=="KNOW_MOVE" and raw[2].move=="move205")
+  assert(raw[3].method=="MOSS_ROCK")
+  local model=dofile("mod/kanto_gear/models/evolutions.lua")
+  local options={format=string.format,knownSpecies=function() return true end,
+    speciesName=function(id) assert(id=="species616");return "Shelmet" end}
+  local function rows(n,list) return model.rows({index=n,evolutions=list},5,options) end
+  assert(rows(588,read(ds,588))[1].conditions[1]=="TRADE FOR Shelmet")
+  local rock=rows(133,{raw[3]})[1]
+  assert(not rock.blocked and rock.conditions[2]=="LEVEL UP")
+  assert(#rows(64,{{method="TRADE",species="ALAKAZAM"}})[1].conditions==1)
+end
+do
+  local ds=adapter(false)
+  ds.game.cart={version="white"}
+  local scanned=0
+  ds.inventory={learns=function(_,species,item)
+    assert(species==495)
+    scanned=scanned+1
+    return item==419 or item==618 or item==620 or item==420 or item==425
+  end,info=function(_,item) return {machine=item+1} end}
+  ds.records={name=function(_,kind,id) assert(kind=="move");return tostring(id) end}
+  local def=ds:research(495,{})
+  assert(scanned==0)
+  assert(table.concat(def.tmhm,",")=="420,619,621,421,426")
+  assert(#def.tmhm==5 and scanned==101)
+end
+-- Only a level evolution in the host's interruptible animation can receive B.
+do
+  local ds=adapter(false)
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function() end)
+  local g=ds.game
+  local v={state=4,part=2,old={id=495},new={id=496}}
+  g.mode,g.evolution,g.script="evolution",{view=v},{}
+  g.battle={label=function(_,mon) assert(mon==v.old);return "Snivy" end}
+  ds.fieldAvailable=true
+  ds.records={name=function(_,kind,id) assert(kind=="species");return id end}
+  local row={species=496}
+  ds.data.pokemon={[495]={evolutions={row}}}
+  for _,method in ipairs({"TRADE","TRADE_PARTNER","TRADE_ITEM","ITEM","ITEM_MALE","ITEM_FEMALE"}) do
+    row.method=method
+    assert(not ds:fieldMenu())
+  end
+  row.method="LEVEL"
+  local presses=0
+  function g:press(key) assert(key=="b");presses=presses+1 end
+  ds.promptModel=assert(ds:fieldPrompt(ds:fieldMenu()))
+  assert(ds.promptModel.prompt[1]=="Snivy" and ds.promptModel.header=="EVOLUTION")
+  ds:menuTouch("down",120,145)
+  v.part=4
+  ds:menuTouch("up",120,145)
+  assert(presses==0 and not ds:fieldMenu())
+  v.part=3
+  ds:menuTouch("tap",120,145)
+  assert(presses==1)
+  v.cancelled=true
+  assert(not ds:fieldMenu())
+  v.cancelled,v.part=nil,1
+  assert(not ds:fieldMenu())
+end
+
+-- Field text changes pages within a single event. Printing the final
+-- glyph while a finger is down cannot turn Continue into Yes.
+do
+  local ds=adapter(false)
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function() end)
+  local g=ds.game
+  g.background,g.mode,g.page,g.script="field","confirm",{"Pokémon","OK?"},{}
+  g.printTime,g.printRate,g.cursor=4,1,2
+  function g:printing() return self.printTime<10 end
+  local answers={}
+  function g:press(key)
+    if key=="up" then self.cursor=1
+    elseif key=="down" then self.cursor=2
+    elseif key=="a" then answers[#answers+1]=self.cursor end
+  end
+  ds.fieldAvailable=true
+  local function render()
+    ds.promptModel=assert(ds:fieldPrompt(ds:fieldMenu()))
+  end
+  render()
+  assert(ds.promptModel.prompt[1]=="Poké" and ds.promptModel.prompt[2]=="")
+  ds:menuTouch("down",120,110)
+  assert(ds.menuDown)
+  g.printTime=10
+  render()
+  ds:menuTouch("up",120,110)
+  assert(not ds.menuDown and #answers==0)
+  ds:menuTouch("down",120,110)
+  ds:menuTouch("move",120,175)
+  ds:menuTouch("up",120,110)
+  ds:menuTouch("down",120,110)
+  ds:menuTouch("cancel")
+  ds:menuTouch("down",120,110)
+  g.page={"New question"}
+  render()
+  ds:menuTouch("up",120,110)
+  assert(#answers==0)
+  ds:menuTouch("tap",120,110)
+  ds:menuTouch("tap",120,175)
+  assert(#answers==2 and answers[1]==1 and answers[2]==2)
+  ds:menuTouch("down",120,110)
+  g.saveWindow=true
+  render()
+  ds:menuTouch("up",120,110)
+  assert(#answers==2)
+  ds:menuTouch("tap",120,175)
+  assert(#answers==3 and answers[3]==2)
+  ds:menuTouch("down",120,110)
+  g.saveWindow={}
+  assert(not ds:fieldMenu())
+  ds:menuTouch("up",120,110)
+  assert(#answers==3)
+end
+
+-- PC services use native upper and lower pages even in single-screen mode.
+do
+  local ds=adapter(false)
+  local g=ds.game
+  local help={draw=function() end,upper=function() end}
+  local mail={upper=function() end,draw=function(game) assert(game.dualScreen and game.service==g.service) end}
+  local fame={draw=function() end,upper=function() end}
+  local modules={
+    ["src.core.game5.menu.Help"]=help,
+    ["src.core.game5.menu.Mail"]=mail,
+    ["src.core.game5.menu.Fame"]=fame,
+  }
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function(name) return modules[name] end)
+  g.mode,g.script,ds.fieldAvailable="services",{},true
+  g.service={screen=fame,entries={}}
+  assert(ds:fieldMenu()==g.service and ds:unovaItemTop()==fame.upper)
+  local s={screen=mail,index=1,step="read"}
+  g.service=s
+  assert(ds:fieldMenu()==s and ds:unovaItemTop()==mail.upper)
+  s.screen.gearLower(g)
+  assert(not g.dualScreen and not mail.gearLower)
+  s.step,s.text,s.since,g.time="erase","Pokémon?",0,0
+  ds:menuTouch("down",190,88)
+  g.time=8/30
+  ds:menuTouch("up",190,88)
+  assert(not ds.menuDown)
+  s={screen=help,topics={},kind="topics",rows={1,2,3,4,5,6,7}}
+  g.service=s
+  function help.tap(game,x,y) s.sliding=true end
+  function help.drag(game,x,y) s.last=y end
+  function help.lift(game) s.sliding=nil end
+  assert(ds:fieldMenu()==s and ds:unovaItemTop()==help.upper)
+  ds:menuTouch("down",229,45)
+  assert(s.sliding)
+  ds:menuTouch("move",229,108)
+  assert(s.last==96)
+  ds:menuTouch("cancel")
+  assert(not ds.menuDown and not s.sliding)
+end
+
+-- Native Unova boxes retain the original inventory until a valid lift.
+do
+  local ds=adapter(false)
+  local g=ds.game
+  local drops={}
+  local screen={draw=function() end,upper=function() end}
+  function screen.tap(game,x,y) game.service.dragging={x,y} end
+  function screen.drag(game,x,y) game.service.dragging={x,y} end
+  function screen.lift(game)
+    drops[#drops+1]=game.service.dragging
+    game.service.dragging=nil
+  end
+  local modules={
+    ["src.core.game5.menu.Boxes"]={screen=screen},
+    ["src.core.game5.menu.BoxCursor"]={at=function(_,x,y) if x<50 and y<70 then return 1 end end},
+  }
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function(name) return modules[name] end)
+  local s={mode="move",screen=screen,current=1,quick=true,places=function() return {} end,
+    where=function() return 1,1 end,at=function() return {} end}
+  g.mode,g.service,g.script,ds.fieldAvailable="services",s,{},true
+  assert(ds:fieldMenu()==s and ds:unovaItemTop()==screen.upper and not screen.gearLower)
+  ds:menuTouch("down",24,63)
+  assert(s.dragging and ds.menuDown.boxDrag)
+  ds:menuTouch("move",60,108)
+  assert(s.dragging[1]==64 and s.dragging[2]==96)
+  ds:menuTouch("up",90,108)
+  assert(drops[1][1]==96 and not ds.menuDown and not s.dragging)
+  ds:menuTouch("down",24,63)
+  ds:menuTouch("cancel")
+  assert(drops[2][1]==-1 and not s.dragging)
+  ds:menuTouch("down",24,63)
+  s.current=2
+  ds:menuTouch("up",90,108)
+  assert(drops[3][1]==-1)
+  ds:menuTouch("tap",24,63)
+  assert(#drops==4 and not ds.menuDown and not s.dragging)
+  s.quick=nil
+  ds:menuTouch("down",24,63)
+  s.menu={}
+  ds:menuTouch("up",24,63)
+  assert(not s.dragging and not ds.menuDown)
+end
+
+-- Shop text becomes a live Yes/No question while the user is touching it.
+-- Only submit the transaction the user actually saw.
+do
+  local ds=adapter(false)
+  local shop={}
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function(name)
+    if name=="src.core.game5.menu.Shop" then return shop end
+  end)
+  local g=ds.game
+  local s={screen=shop,index=1,stage="list",rows={"A","B","C","D","E","F","Cancel"},
+    items={1,2,3,4,5,6},prices={[6]=50}}
+  ds.inventory={info=function() return {price=200} end}
+  g.mode,g.service,g.script,ds.fieldAvailable="services",s,{},true
+  local keys={}
+  function g:press(key)
+    if s.stage=="list" and key=="down" then s.index=s.index+1
+    else keys[#keys+1]=key end
+  end
+  local function render()
+    assert(ds:fieldMenu()==s)
+    ds.promptModel=assert(ds:fieldPrompt(s))
+    return ds.promptModel
+  end
+  assert(render().entries[1].label:match("200$"))
+  ds:menuTouch("tap",202,190)
+  assert(#keys==0 and s.index==6 and render().entries[1].label:match("50$"))
+  s.stage,s.count="amount",2
+  assert(render().prompt[2]:match("100$"))
+  ds:menuTouch("down",60,170)
+  s.count=3
+  render()
+  ds:menuTouch("up",60,170)
+  s.stage,s.lines="sure",{"Buy?"}
+  render()
+  ds:menuTouch("down",120,125)
+  s.asked=true
+  render()
+  ds:menuTouch("up",120,125)
+  assert(#keys==0)
+  ds:menuTouch("tap",120,175)
+  ds:menuTouch("tap",120,115)
+  assert(table.concat(keys,",")=="b,up,a")
+  g.mode,g.items,g.bagPick="bag",{},"sell"
+  assert(ds:fieldMenu()==g.items)
+  g.bagPick=nil
+  assert(not ds:fieldMenu())
+end
+
+-- Unova field bag swipes never select or cross into another pocket.
+do
+  local ds=adapter(false)
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function() end)
+  local g=ds.game
+  ds.inventory={info=function(_,i)return {pocket=i>10 and 1 or 0}end}
+  ds.fieldAvailable=true
+  g.mode,g.bagPick,g.script,g.dualScreen,g.cursor="bag","sell",{},true,2
+  g.items={1,2,3,4,5,6,7,8,9,10,11,12}
+  local function drag(a,b)
+    ds:menuTouch("down",175,a)
+    ds:menuTouch("move",175,b)
+    ds:menuTouch("up",175,b)
+    assert(not ds.menuDown and not g.bagDetail)
+  end
+  drag(155,35)
+  assert(g.cursor==6 and g.bagTops[0]==4)
+  drag(35,155)
+  assert(g.cursor==2 and g.bagTops[0]==0)
+  ds:menuTouch("down",175,155)
+  g.cursor=3
+  ds:menuTouch("up",175,35)
+  assert(g.cursor==3)
+  g.dualScreen=false
+  drag(155,42)
+  assert(g.cursor==8)
+  ds:menuTouch("down",175,155)
+  g.bagPick=true
+  ds:menuTouch("up",175,42)
+  assert(g.cursor==8)
+end
+
+-- Script lists use the host cursor. Paging should never submit, and
+-- neither a changed row nor a cursor move may redirect a held touch.
+do
+  local ds=adapter(false)
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function() end)
+  local g=ds.game
+  local s={box={cancel=false},rows={"A","B","C","D","E","F","G"},index=1}
+  g.background,g.mode,g.service,g.script="field","services",s,{}
+  ds.fieldAvailable=true
+  local answer
+  function g:press(key)
+    if key=="up" then s.index=s.index-1
+    elseif key=="down" then s.index=s.index+1
+    elseif key=="a" then answer=s.index
+    elseif key=="b" then answer="cancel" end
+  end
+  local function render()
+    assert(ds:fieldMenu()==s)
+    ds.promptModel=assert(ds:fieldPrompt(s))
+  end
+  render()
+  ds:menuTouch("tap",202,190)
+  assert(not answer and s.index==6)
+  render()
+  ds:menuTouch("tap",25,190)
+  assert(not answer and s.index==5)
+  render()
+  ds:menuTouch("down",120,39)
+  s.index=4
+  render()
+  ds:menuTouch("up",120,39)
+  assert(not answer)
+  ds:menuTouch("down",120,39)
+  s.rows[1]="New"
+  ds:menuTouch("up",120,39)
+  assert(not answer)
+  render()
+  ds:menuTouch("tap",120,39)
+  assert(answer==1)
+  s.box.cancel=true
+  render()
+  ds:menuTouch("tap",120,190)
+  assert(answer=="cancel")
+  s.rows={"Leave Pokémon","Cancel"}
+  render()
+  assert(#ds.promptModel.entries==2)
+  -- The Musical desk offers five topics plus a native Cancel.
+  s.rows={"A","B","C","D","E","Cancel"}
+  answer,s.box.cancel=nil,false
+  render()
+  assert(#ds.promptModel.entries==6 and ds.promptModel.entries[6].index==6)
+  ds:menuTouch("tap",202,190)
+  assert(not answer and s.index==1)
+  ds:menuTouch("tap",120,190)
+  assert(answer==6)
+  render()
+  assert(ds.promptModel.first==1 and ds.promptModel.entries[6].selected)
+  ds:menuTouch("tap",120,39)
+  assert(answer==1)
+  ds.translate=function(key) return key=="CANCEL" and "ABBRECHEN" or key end
+  s.rows={"A","B","C","D","E","F","G","H","I","J","Abbrechen"}
+  s.index,answer=11,nil
+  render()
+  assert(ds.promptModel.first==6 and ds.promptModel.entries[7].selected)
+  ds:menuTouch("tap",25,190)
+  assert(not answer and s.index==5)
+  s.index=1
+  s.rows={"Oshawott⑭","Snivy⑮"}
+  render()
+  assert(ds.promptModel.entries[1].label=="Oshawott♂" and ds.promptModel.entries[2].label=="Snivy♀")
+end
+
+-- Learning prompts are separate from the optional replacement picker.
+-- A stale Yes release cannot answer the next "give up" question.
+do
+  local ds=adapter(false)
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function() end)
+  local b={gearSplit=true,mode="ask",picks={{},{}}}
+  ds.game.mode,ds.splitAvailable="battle",true
+  ds.battleNative=function() return b end
+  local taps,checks=0,0
+  function b:tap(x,y,dual)
+    assert(dual and x==128 and y==48)
+    taps=taps+1
+  end
+  function ds.game:checkBattle() checks=checks+1 end
+  assert(ds:fieldMenu()==b)
+  ds:menuTouch("down",120,63)
+  b.picks={{},{}}
+  ds:menuTouch("up",120,63)
+  ds:menuTouch("down",120,92)
+  ds:menuTouch("up",120,94)
+  ds:menuTouch("tap",120,47)
+  assert(taps==0 and checks==0)
+  ds:menuTouch("tap",120,63)
+  assert(taps==1 and checks==1)
+  ds.game.battle=b
+  b.question="Should a move be deleted and\nreplaced with Fury Swipes?"
+  b.picks={{label="YES"},{label="NO"}}
+  b.cursor=2
+  local prompt=ds:fieldPrompt(b)
+  assert(prompt.answers==b.picks and prompt.prompt[2]=="replaced with Fury Swipes?")
+  assert(prompt.entries[2].selected and prompt.entries[2].label=="NO")
+  ds.promptModel=prompt
+  local answers={}
+  function b:tap(x,y,dual)
+    assert(dual and x==128)
+    answers[#answers+1]=y
+  end
+  ds:menuTouch("down",120,110)
+  b.picks={{label="YES"},{label="NO"}}
+  ds:menuTouch("up",120,110)
+  ds:menuTouch("tap",120,110)
+  ds.promptModel=ds:fieldPrompt(b)
+  ds:menuTouch("down",120,140)
+  ds:menuTouch("up",120,147)
+  assert(#answers==0)
+  ds:menuTouch("tap",120,110)
+  ds:menuTouch("tap",120,199)
+  assert(#answers==2 and answers[1]==56 and answers[2]==104 and checks==3)
+  ds.promptModel=nil
+  b.offered=true
+  assert(not ds:fieldMenu())
+  b.offered,b.mode,b.roster,b.candidate=nil,"learn",{page="forget",move=2},{}
+  ds:menuTouch("down",120,178)
+  b.roster.move=3
+  ds:menuTouch("up",120,178)
+  assert(taps==1)
+end
+
+-- The first stats page carries gains and the second carries totals.
+-- The recipient can be a benched party member holding Exp. Share.
+do
+  local ds=adapter(false)
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(ds,function() end)
+  dofile("mod/kanto_gear/adapters/ds/battle.lua")(ds)
+  local mon={level=16,id=495}
+  ds.save.party={{native={}},{native=mon}}
+  ds.records={name=function(_,kind,id) assert(kind=="species" and id==495);return "SNIVY" end}
+  local effect={kind="stats",page=16,values={2,1,1,3,2,1},mon=mon}
+  local b={gearSplit=true,mode="message",effect=effect,duration=0,
+    label=function(_,m) assert(m==mon);return "Snivy" end,
+    data={stat=function(_,m,i) assert(m==mon);return 20+i end}}
+  ds.battleNative=function() return b end
+  ds.game.mode,ds.game.battle="battle",b
+  local presses=0
+  function b:press(key) assert(key=="a");presses=presses+1 end
+  function ds.game:checkBattle() end
+  ds.splitAvailable=true
+  ds.promptModel=assert(ds:fieldPrompt(ds:fieldMenu()))
+  local result=ds.promptModel
+  assert(result.stats.source==ds.save.party[2] and result.stats.stats.speed==24)
+  assert(result.stats.stats.specialAttack==25 and result.gain.deltas.speed==3 and result.gain.from==15)
+  ds:menuTouch("down",120,180)
+  b.effect={kind="stats",page=17,values={30,31,32,33,34,35},mon=mon}
+  ds.promptModel=assert(ds:fieldPrompt(ds:fieldMenu()))
+  ds:menuTouch("up",120,180)
+  assert(presses==0 and not ds.promptModel.gain and ds.promptModel.stats.stats.specialDefense==35)
+  ds:menuTouch("tap",120,180)
+  assert(presses==1)
+  b.duration=1
+  assert(not ds:fieldMenu())
+  b.duration,b.duel=0,{}
+  assert(not ds:fieldMenu())
+end
+
+-- A bite must use touch-down. The same finger lifting after the
+-- native script changes modes must not dismiss a message or act in battle.
+do
+  local menus={}
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(menus,function() end)
+  local g={mode="fishing",fishing={bite=1},script={},menu={}}
+  local ds=setmetatable({generation=5,fieldAvailable=true,game=g},{__index=menus})
+  local presses=0
+  function g:press(key)
+    assert(key=="a")
+    presses=presses+1
+    self.mode="dialogue"
+  end
+  assert(ds:fieldMenu()==g.fishing)
+  assert(ds:menuTouch("down",120,158) and presses==1)
+  assert(ds:menuTouch("move",126,155) and ds:menuTouch("up",126,155) and presses==1)
+  assert(ds:menuTouch("tap",10,8) and presses==2)
+  assert(ds:menuTouch("down",-1,8) and ds:menuTouch("cancel") and presses==2)
+  g.mode="fishing"
+  ds:menuTouch("down",100,110)
+  g.mode,g.fishing,g.script="battle",nil,nil
+  assert(ds:menuTouch("up",100,110) and presses==3 and not ds.rodDown)
+  g.mode,g.fishing,g.script="fishing",{},{}
+  g.menu.recomp=true
+  assert(not ds:fieldMenu())
+  g.menu.recomp,ds.fieldAvailable=nil,false
+  assert(not ds:fieldMenu())
+end
+
+-- Unova's Bicycle is Ready number zero. Machines, letters and ordinary
+-- items have distinct native actions, including when a menu is already open.
+do
+  local menus={}
+  local player={party={{item=137,mail={}}},ready={21,0}}
+  local g={player=player,mode="field",text={get=function() return "Check" end},
+    quickSaveAllowed=function() return true end,event=function() error("unexpected event") end}
+  local member={draw=function() end,press=function() error("overwrote mail") end,
+    tap=function() error("overwrote mail") end}
+  local modules={
+    ["src.core.game5.menu.Ready"]={items={[450]=0},has=function(p) return p.ready~=nil end},
+    ["src.core.game5.Mail"]={is=function(n) return n==137 end},
+    ["src.core.game5.menu.Trash"]={allowed=function(_,n) return n==17 or n==137 end},
+    ["src.core.game5.menu.Member"]=member,
+  }
+  dofile("mod/kanto_gear/adapters/ds/menus.lua")(menus,function(name) return modules[name] end)
+  local ds=setmetatable({generation=5,fieldAvailable=true,game=g,mod={world={isBusy=function() return false end}},
+    number=function(_,_,id) return id end,contestActive=function() return false end,
+    inventory={info=function(_,n) return {pocket=n==450 and 4 or 0,machine=n==328} end,
+      count=function() return 1 end},usable={[450]=true,[17]=true,[328]=true}},{__index=menus})
+  assert(ds:registeredSlot(450)==2 and ds:itemActions(450)[2].id=="unregister")
+  assert(not ds:bagAction(450,"register") and not ds:bagAction(450,"give"))
+  assert(#ds:itemActions(328)==1 and not ds:bagAction(328,"toss"))
+  assert(ds:itemActions(137)[1].id=="check" and ds:itemActions(17)[3].id=="toss")
+  assert(not ds:heldMenu(1,{native={}}))
+  g.mode,g.script,g.service="services",{}, {prompt=12,index=1,screen=member}
+  g.battle={partyTap=function() return 1 end}
+  local refused=0
+  g.audio={effect=function() refused=refused+1 end}
+  assert(ds:fieldMenu()==g.service and g.service.screen~=member)
+  g.service.screen.press(g,"a")
+  g.service.screen.tap(g,10,20)
+  assert(refused==2 and player.party[1].mail)
+  ds:menuTouch("down",120,55)
+  g.service.step="sure"
+  ds:menuTouch("up",120,55)
+  assert(not ds.menuDown and not ds:bagAction(17,"give"))
+  local summary={draw=function() end,upper=function() end,tap=function() end}
+  modules["src.core.game5.menu.Summary"]=summary
+  g.service={screen=summary}
+  assert(not ds:fieldMenu() and g.service.screen==summary)
+  for _,id in ipairs({182,536,0}) do
+    g.service={screen=summary,learn=id,select={}}
+    assert(ds:fieldMenu()==g.service and ds:unovaItemTop()==summary.upper)
+    ds:menuTouch("down",65,180)
+    g.service.asking,g.service.select.picked=true,2
+    ds:menuTouch("up",65,180)
+    assert(not ds.menuDown)
+    assert(g.service.screen.gearLower==summary.draw and g.service.screen.tap==summary.tap)
+    g.dualScreen=true
+    assert(not ds:unovaItemTop() and ds:fieldMenu()==g.service)
+    g.dualScreen=false
+  end
+  assert(not summary.gearLower)
 end
 print("Kanto Gear DS adapter: OK")

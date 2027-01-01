@@ -273,6 +273,7 @@ return function(DS)
     for day = 0, 6 do model.days[day] = {} end
     if not okClock or type(clock) ~= "table" or not okRows or type(events) ~= "table" then return model end
     model.period = self.four and self:encounterPeriod(clock.hour)
+      or clock.period == "EVENING" and "EVENING"
       or clock.period == "MORNING" and "MORN"
       or (clock.period == "DAY" or clock.hour < 18 and clock.hour > 10) and "DAY" or "NITE"
     local seen = self.save.pokedex and self.save.pokedex.seen or {}
@@ -328,7 +329,7 @@ return function(DS)
                 row.state = "missed"
               elseif row.state == "later" then
                 row.right = span
-                if self.four and hours then
+                if hours then
                   row.inMinutes=((hours.from-clock.hour)*60-(clock.minute or 0))%1440
                 end
               end
@@ -396,7 +397,7 @@ return function(DS)
     end
     -- The Home widgets take the first upcoming event. An earlier
     -- harvest must precede a later visitor regardless of category.
-    local rank=self.four and {later=1,missed=2,done=3} or {done=1}
+    local rank={later=1,missed=2,done=3}
     local function sort(list)
       table.sort(list, function(a, b)
         local da, db = rank[a.state] or 0, rank[b.state] or 0

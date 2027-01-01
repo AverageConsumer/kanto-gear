@@ -206,7 +206,7 @@ return function(
         ready = session.radarFrame >= RADAR_FRAMES,
         signals = radarSignals(),
         gen3 = displayRuntime.gen3 ~= nil,
-        reach = displayRuntime.ds and displayRuntime.ds.four and displayRuntime.ds.dowsingReach,
+        reach = displayRuntime.ds and displayRuntime.ds:dowsingBounds(),
       })
       render.G.pop()
       return
@@ -215,9 +215,11 @@ return function(
     local gx, gy, cell, cols, rows = 25, 34, 10, 11, 9
     -- Game path [Gen 3]: radar scan covers the native 15x11 viewport; Gen 1/2 use the narrower asymmetric Itemfinder region.
     if displayRuntime.gen3 then gx, gy, cell, cols, rows = 20, 34, 8, 15, 11 end
-    if displayRuntime.ds and displayRuntime.ds.four then
-      cols=displayRuntime.ds.dowsingReach*2+1
-      rows,cell=cols,math.floor(100/cols)
+    local originY
+    if displayRuntime.ds then
+      local width,north,south=displayRuntime.ds:dowsingBounds()
+      cols,rows,originY=width*2+1,north+south+1,north
+      cell=math.floor(96/rows)
       gx,gy=math.floor((160-cols*cell)/2),34
     end
     box("fill", gx, gy, cols * cell, rows * cell, render.PAPER)
@@ -229,7 +231,7 @@ return function(
     end
 
     local reachX, reachY = math.floor(cols / 2), math.floor(rows / 2)
-    local cx, cy = gx + reachX * cell + cell / 2, gy + reachY * cell + cell / 2
+    local cx, cy = gx + reachX * cell + cell / 2, gy + (originY or reachY) * cell + cell / 2
     local progress = math.min(1, session.radarFrame / RADAR_FRAMES)
     local radius = math.sqrt((reachX * cell) ^ 2 + (reachY * cell) ^ 2) * progress
     if radius > 0 then

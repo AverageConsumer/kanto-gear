@@ -135,10 +135,15 @@ return function(
     -- A release can arrive between two Field Kit polls.
     if displayRuntime.toolTargetChanged(action) then session.dirty = true return end
     local world = displayRuntime.gen3Field or mod.world
-    local ok, err = world:useFieldAction(action.id, opts)
-    -- Game4 Field Kit actions bypass the native item.use hook. Record only
+    local ok, err
+    if action.partyMove then
+      ok, err = displayRuntime.ds:useUnovaFieldMove(action.id)
+    else
+      ok, err = world:useFieldAction(action.id, opts)
+    end
+    -- DS Field Kit actions bypass the native item.use hook. Record only
     -- deliberate tool use here, leaving automatic journey changes alone.
-    if ok and displayRuntime.ds and displayRuntime.ds.four then
+    if ok and displayRuntime.ds then
       local item=action.id=="bicycle" and "BICYCLE" or action.id=="fish" and opts and opts.rod
       if item then displayRuntime.recentItem:remember(session.game.save,item) end
     end
@@ -163,7 +168,7 @@ return function(
     elseif action.id == "fish" then
       useTool(action, { rod = action.rods[1].id })
     elseif action.id == "softboiled" or action.id == "milk_drink" then
-      if displayRuntime.ds and displayRuntime.ds.four then
+      if displayRuntime.ds and displayRuntime.ds.healingAction then
         action = displayRuntime.ds:healingAction(action.id)
         if not action then return false end
       end

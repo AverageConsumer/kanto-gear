@@ -221,11 +221,20 @@ return function(
         else
           THEME.hgss:battleMoves(mon, playerTeam, enemyTeam)
         end
+        if session.battle.formation then THEME.hgss:formationBar(session.battle.formation,mon.name) end
       end
       render.G.pop()
       return
     end
-    header(THEME:translate("MOVES"), true)
+    local form=session.battle.formation
+    header(form and "" or THEME:translate("MOVES"), true)
+    if form then
+      if form.shift then button(92,1,64,17,THEME:translate("SHIFT"))
+      else
+        if form[2] then button(25,1,44,17,fit("<"..form[2].label,7)) end
+        if form[3] then button(112,1,44,17,fit(form[3].label,6)..">") end
+      end
+    end
     local action = session.battle.actionButtons and session.battle.actionButtons[1]
     if action then button(104, 1, 54, 17, action.label, action.armed) end
     local grid = companionMoveGrid(battleState())

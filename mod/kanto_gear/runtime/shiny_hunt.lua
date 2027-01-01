@@ -116,9 +116,9 @@ return function(
   end
   displayRuntime.shinyReadMon = readMon
 
-  local function enemyMon(battle)
+  local function enemyMon(battle, snapshot)
     if displayRuntime.ds then
-      return displayRuntime.ds:enemy()
+      return displayRuntime.ds:enemy(snapshot)
     end
     if type(battle) ~= "table" then return nil end
     local source = battle.enemy or type(battle.battle) == "table" and battle.battle.enemy or nil
@@ -126,7 +126,7 @@ return function(
     return type(source.mon) == "table" and source.mon or source
   end
 
-  local function record(event)
+  local function record(event, deferSave)
     if event.shiny and session.mapId then
       local ok, place = pcall(areaName, session.mapId)
       event.place = ok and type(place) == "string" and place or nil
@@ -147,20 +147,26 @@ return function(
       -- First shiny, first try, exactly 1 in 8192: kept in the Stamp Book.
       if displayRuntime.momentsFromShiny then displayRuntime.momentsFromShiny(out.shiny) end
     end
-    changed()
+    if not deferSave then changed() end
     return out
   end
 
-  local function observeWild(mon)
+  local function observeWild(mon, partner)
     if not displayRuntime.shinyHuntSupported() then return nil end
     -- A fight can be announced twice with detached records, and the host can
     -- reuse an enemy table next fight. Deduplicate by battle lifecycle.
     if state.battleCounted then return nil end
     local seen = readMon(mon)
     if not seen then return nil end
+    local other = partner and readMon(partner)
     state.battleCounted = true
     seen.via = "battle"
-    return record(seen)
+    local outcome = record(seen, other ~= nil)
+    if other then
+      other.via = "battle"
+      record(other)
+    end
+    return outcome
   end
   displayRuntime.shinyObserveWild = observeWild
 
@@ -169,8 +175,8 @@ return function(
     if not payload or payload.kind ~= "wild" then return end
     if not state.battleOpen then state.battleOpen, state.battleCounted = true, false end
     if state.battleCounted then return end
-    local mon = enemyMon(payload.battle)
-    if mon and observeWild(mon) then state.pendingBattle = nil; return end
+    local mon, partner = enemyMon(payload.battle)
+    if mon and observeWild(mon, partner) then state.pendingBattle = nil; return end
     state.pendingBattle = state.pendingBattle or { at = love.timer.getTime() }
   end)
 
@@ -184,14 +190,15 @@ return function(
       return
     end
     local raw = battleState()
-    local mon = enemyMon(raw) or snapshot.enemy and (snapshot.enemy.source or snapshot.enemy)
-    if mon and observeWild(mon) then state.pendingBattle = nil end
+    local mon, partner = enemyMon(raw, snapshot)
+    mon = mon or snapshot.enemy and (snapshot.enemy.source or snapshot.enemy)
+    if mon and observeWild(mon, partner) then state.pendingBattle = nil end
   end
 
   mod.events:on("battle.ended", function(payload)
     if state.pendingBattle and payload then
-      local mon = enemyMon(payload.battle)
-      if mon then observeWild(mon) end
+      local mon, partner = enemyMon(payload.battle)
+      if mon then observeWild(mon, partner) end
     end
     state.pendingBattle, state.battleOpen, state.battleCounted = nil, false, false
   end)
@@ -245,7 +252,7 @@ return function(
 
   mod.events:on("breeding.egg_created",function(payload)
     local ds=displayRuntime.ds
-    if not (ds and ds.four and payload and payload.mother and payload.father) then return end
+    if not (ds and payload and payload.mother and payload.father) then return end
     local key=ds:eggHuntKey()
     if not key then return end
     local eggs=state.data.internationalEggs
@@ -277,10 +284,11 @@ return function(
     seen.via = "egg"
     seen.boosted = gen2Boosted(mon)
     local ds=displayRuntime.ds
-    if ds and ds.four and slot then
+    if ds and slot then
       local index=eggIndex(ds:eggHuntKey(slot))
       if index then
         seen.international=true
+        seen.generation=ds.generation
         table.remove(state.data.internationalEggs,index)
       end
     end
@@ -391,6 +399,9 @@ return function(
   -- Safari zone boundary. Invalidate the list and the active hunt together.
   function displayRuntime.shinyEncounterKey()
     local ds = displayRuntime.ds
+    if ds and ds.generation==5 then
+      return table.concat({session.mapId or "",ds:season() or "",ds.forestKey or "",ds:visitorMask(),session.discoveryPolicy.signature or ""},":")
+    end
     if not (ds and ds.four) then return end
     return table.concat({ session.mapId or "", ds:encounterPeriod(), ds:swarmIndex() or "",
       ds:regionalSound() or "", ds:visitorMask(), ds:safariArea() or "", ds.safariRevision or 0,
@@ -432,8 +443,8 @@ return function(
       view.here = hereFor(view)
       view.boost = displayRuntime.shinyBreedingBoost()
       local ds=displayRuntime.ds
-      if ds and ds.four and (ds:internationalBreeding() or view.hunt and view.hunt.international>0) then
-        view.internationalRolls=Hunt.INTERNATIONAL_ROLLS
+      if ds and (ds:internationalBreeding() or view.hunt and view.hunt.international>0) then
+        view.internationalRolls=ds.four and Hunt.INTERNATIONAL_ROLLS or Hunt.UNOVA_ROLLS
       end
     elseif state.view == nil then
       view.here = hereFor(view)

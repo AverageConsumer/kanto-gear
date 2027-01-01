@@ -128,6 +128,10 @@ return function(H, ui, K)
     self:partyInfo(self:fitPartyInfo(mon.weight or translate("WEIGHT --"), 64), 160, 70, colors.ink)
     local status = mon.caught and "CAUGHT" or "NOT CAUGHT"
     if model.lookLabel then
+      if not model.measure then
+        local w=model.voice and 48 or 92
+        self:v4Pill(status,model.voice and 122 or 78,86,mon.caught and colors.hp or hex("d05040"),{maxW=w,w=w})
+      end
       if model.voice then formKey(self,77,82,43,21,translate("CRY")) end
       if model.measure then formKey(self,122,82,48,21,translate("SIZE")) end
       formKey(self,172,82,55,21,model.lookLabel)
@@ -484,10 +488,11 @@ return function(H, ui, K)
   function H:pokedexArea(model)
     local colors = self.colors
     if model.dsArea then
-      self:v4Window(29,25,182,135)
+      local width=model.areaWidth or 176
+      self:v4Window(117-width/2,25,width+6,135)
       local G=ui.graphics
       G.setColor(1,1,1,1)
-      G.draw(model.dsArea,32,27,0,176/256,176/256)
+      G.draw(model.dsArea,120-width/2,27,0,width/256,width/256)
       pagerKey(self,7,161,42,22,true,model.previous,true)
       pagerKey(self,191,161,42,22,false,model.following,true)
       self:partyInfo(self:fitPartyInfo(model.caption,136),52,166,colors.ink,136,"center")
@@ -582,6 +587,30 @@ return function(H, ui, K)
 
   -- Size: a measuring wall with a ruler, floor line and the caption plate.
   function H:pokedexSize(model)
+    if model.reference then
+      local dim,colors=model.dimension,self.colors
+      local peak=max(1,model.subject[dim],model.reference[dim])
+      for i,row in ipairs({model.subject,model.reference}) do
+        local y=29+(i-1)*62
+        self:v4Window(7,y,226,59)
+        self:v4Seat(12,y+5,49)
+        model.drawPokemon(row,12,y+5,49)
+        self:partyInfo(self:fitPartyInfo(row.name,151),69,y+5,colors.ink)
+        local label=translate(dim:upper())
+        local value=row[dim.."Text"]
+        self:partyInfo(self:fitPartyInfo(label,70),69,y+21,colors.green)
+        self:partyInfo(value,224-self:partyInfoWidth(value),y+21,colors.ink)
+        R(69,y+40,155,8,colors.bandLight)
+        R(69,y+40,max(1,floor(155*row[dim]/peak+.5)),8,i==1 and colors.green or hex("4888e0"))
+      end
+      if model.teamCount>1 then
+        pagerKey(self,7,153,48,28,true,true,true)
+        pagerKey(self,185,153,48,28,false,true,true)
+      end
+      local label=translate("PARTY").." "..model.teamIndex.."/"..model.teamCount
+      self:partyInfoCentered(self:fitPartyInfo(label,124),58,153,124,28,colors.ink)
+      return self:pokedexActions(model)
+    end
     if model.dsSize then
       self:v4Window(16,28,208,156)
       local G=ui.graphics
@@ -679,20 +708,25 @@ return function(H, ui, K)
     {field="mode",row=1,index=5,x=123,y=73,w=105},
     departureKeys[5],departureKeys[6],departureKeys[7],
   }
+  local function unovaKeys(bike)
+    local keys={departureKeys[1],departureKeys[2]}
+    if bike then keys[3]=departureKeys[3] end
+    for i=5,7 do keys[#keys+1]=departureKeys[i] end
+    return keys
+  end
+  local onFoot,withBike=unovaKeys(false),unovaKeys(true)
   local function keysFor(view)
-    return view and view.departure and view.departure.ds and view.controls[3] and hgKeys or departureKeys
+    if view and view.departure and view.departure.ds then
+      local count=#view.controls[1].choices
+      if count<=3 then return count==3 and withBike or onFoot end
+      return hgKeys
+    end
+    return departureKeys
   end
   function H:departureHit(x,y,view)
     if y>=182 and y<210 then
       if x>=6 and x<72 then return "back" end
       if x>=78 and x<234 then return "start" end
-    end
-    if view and view.departure and view.departure.ds and not view.controls[3] then
-      for i=1,2 do
-        local b=departureKeys[i]
-        if x>=b.x and x<b.x+b.w and y>=b.y and y<b.y+22 then return b end
-      end
-      return
     end
     if view and view.allowRail~=nil and not view.menu and y>=29 and y<47 and x>=6 and x<234 then return "rail" end
     if y>=153 and y<176 and x>=6 and x<234 then return "encounters" end
@@ -737,15 +771,6 @@ return function(H, ui, K)
     end
   end
   function H:departure(view)
-    if view.departure and view.departure.ds and not view.controls[3] then
-      departureModes(self,view)
-      self:v4Window(6,105,228,70,{shadow=false})
-      self:partyInfoCentered(translate("ENCOUNTERS"),12,113,216,22,self.colors.ink)
-      self:partyInfoCentered(translate("MANUAL"),12,137,216,22,self.colors.ink)
-      travelButton(self,6,66,"BACK",true,false)
-      travelButton(self,78,156,"START",true,true)
-      return
-    end
     local open=view.menu==3
     if open then self:encounterPanel(view,148) else departureModes(self,view) end
     local pressed=self:beginPress(6,153,228,23,true)
@@ -776,7 +801,7 @@ return function(H, ui, K)
     self:v4Window(6,29,228,147)
     if view.overview then
       local l=self:mapOverview(view.overview,6,29,228,147,{
-        focus=view.focus,full=true,cellSize=view.size,borderless=true,
+        focus=view.focus,full=not view.room,cellSize=view.size,borderless=true,
         player=view.player,drawPlayer=view.drawPlayer,drawTrainer=view.drawTrainer,markers=view.markers})
       view.frame=l
       if l and view.sites then

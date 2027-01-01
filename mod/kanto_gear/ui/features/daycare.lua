@@ -179,10 +179,10 @@ return function(H, G, translate, format)
       local forgotten = parent.forgotten or {}
       local row = y + 52
       if #forgotten > 0 then
-        local label = translate("WILL FORGET")
+        local label = translate(model.generation == 5 and "FORGOTTEN" or "WILL FORGET")
         small(self, label, 12, row, 216, c.red)
         wrapped(self, table.concat(forgotten, ", "), 12, row + 6, 216, c.ink)
-      elseif #parent.learned == 0 then
+      elseif #parent.learned == 0 and not parent.unknownMoves then
         wrapped(self, translate("NO NEW MOVES YET"), 12, row - 2, 216, quiet)
       end
     end
@@ -240,6 +240,12 @@ return function(H, G, translate, format)
       if model.hatchBoost and #eggs <= 4 then
         small(self, translate("HATCHING BOOST ACTIVE"), 6, top + #eggs * 31 + 2, 228, accent)
       end
+      return
+    end
+
+    if model.singleSlot and model.parents[1] then
+      boarderCard(model.parents[1], top, translate("ONE POKEMON FOR NOW"))
+      moveLists(model.parents[1], top + 64, 76)
       return
     end
 
@@ -305,13 +311,13 @@ return function(H, G, translate, format)
       wrapped(self, translate("PICK IT UP FROM THE DAY-CARE MAN"), x, 166, w, quiet)
       if model.partyFull then
         self:v4Pill(translate("PARTY FULL"), x, 192, c.red, { raw = true, maxW = 120 })
-      elseif model.generation == 4 and egg.speciesName then
+      elseif model.generation >= 4 and egg.speciesName then
         self:partyInfo(fitted(self, egg.speciesName, w), x, 192, c.ink)
       end
     elseif egg then
       local title = egg.stepsToCheck and format("NEXT EGG CHECK IN %d STEPS", egg.stepsToCheck)
         or translate("AN EGG CAN APPEAR")
-      local grid = model.generation == 4 and egg.moves and #egg.moves > 2
+      local grid = model.generation >= 4 and egg.moves and #egg.moves > 2
       local lines = wrapped(self, title, x, grid and 151 or 153, w, c.ink)
       local nameY = grid and (lines == 1 and 168 or 172) or 176
       if egg.speciesName then

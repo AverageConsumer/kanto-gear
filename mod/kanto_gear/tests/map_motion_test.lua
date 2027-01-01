@@ -92,6 +92,17 @@ do
   opts.player=nil
   now=.2
   T.eq(hit(19),nil,"the old cell returns to normal walking")
+  opts.markers={{kind="person",x=20,y=17,boulder={width=2,depth=2}}}
+  T.eq(hit(20),1,"upper left of a Strength rock")
+  T.eq(hit(21),1,"upper right of a Strength rock")
+  T.eq(hit(22),nil,"a rock leaves the next cell walkable")
+  opts.markers={{kind="filled",x=20,y=16}}
+  T.eq(hit(20),nil,"sunken rocks never intercept a walk")
+  opts.cellSize=8
+  layout=H.mapLayout(overview,0,0,frame.w,frame.h,opts)
+  opts.markers={{kind="person",x=20,y=16,crystal=true}}
+  T.eq(hit(20),1,"a floating stone accepts a direct tap")
+  T.eq(hit(21),nil,"approaching a crystal must not push it")
   now=0
 end
 do

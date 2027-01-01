@@ -97,7 +97,7 @@ end
 function M.build(input, policy)
   input, policy = input or {}, policy or {}
   local out = {
-    generation = input.generation, place = input.place,
+    generation = input.generation, place = input.place, singleSlot = input.singleSlot,
     parents = {}, eggs = {}, odds = policy.odds == true,
     partyFull = (input.partyCount or 0) >= (input.partyMax or 6),
   }
@@ -109,7 +109,7 @@ function M.build(input, policy)
       key = parent.key, mon = parent.mon, name = parent.name, gender = parent.gender,
       levelFrom = from, levelNow = now, grown = now - from, fee = M.fee(now - from),
       learned = parent.learned or {}, forgotten = parent.forgotten or {},
-      after = parent.after or {},
+      after = parent.after or {}, unknownMoves = parent.unknownMoves,
     }
     fees = fees + row.fee
     out.parents[#out.parents + 1] = row

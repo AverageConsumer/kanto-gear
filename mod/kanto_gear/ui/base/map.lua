@@ -4,6 +4,8 @@ return function(H, ui, draw)
   local fontWidth = draw.fontWidth
   local partyInfoFont, partyTypeFont, translate =
     draw.partyInfoFont, draw.partyTypeFont, draw.translate
+  local crystalEdge,crystalFace,crystalGlow={.03,.12,.35,1},{.12,.47,1,1},{.48,1,1,1}
+  local stoneEdge,stoneFace,stoneLight={.30,.24,.21,1},{.59,.48,.39,1},{.76,.66,.54,1}
   local mapRamps = {
     light = {
       [" "] = {
@@ -436,6 +438,46 @@ return function(H, ui, draw)
           box("fill",x+1,y+1,6,6,colors.white)
           box("fill",x+2,y+2,4,5,colors.outline)
           box("fill",x+4,y+4,1,1,colors.white)
+        elseif marker.kind=="filled" then
+          local w,h=marker.width*tileSize,marker.depth*tileSize
+          local top=my+tileSize-h
+          box("fill",mx,top,w,h,stoneEdge)
+          if w>=6 and h>=6 then
+            box("fill",mx+1,top+1,w-2,h-2,stoneFace)
+            box("fill",mx+2,top+1,w-4,1,stoneLight)
+            box("fill",mx+1,top+2,1,h-5,stoneLight)
+            box("fill",mx+2,top+h-3,2,1,stoneEdge)
+            box("fill",mx+w-5,top+3,2,1,stoneLight)
+          end
+        elseif marker.iceRock then
+          local u=math.max(1,math.floor(tileSize/4))
+          local x,y=anchorX-5*u,anchorY-5*u
+          box("fill",x,y+3*u,10*u,5*u,crystalEdge)
+          box("fill",x+u,y+u,8*u,8*u,crystalEdge)
+          box("fill",x+3*u,y,4*u,10*u,crystalEdge)
+          box("fill",x+u,y+3*u,8*u,5*u,crystalFace)
+          box("fill",x+2*u,y+2*u,6*u,5*u,crystalGlow)
+          box("fill",x+3*u,y+u,4*u,8*u,crystalGlow)
+          box("fill",x+2*u,y+4*u,2*u,2*u,colors.white)
+          box("fill",x+4*u,y+2*u,u,2*u,colors.white)
+        elseif marker.crystal then
+          -- A floating crystal occupies one cell even on the upper ledge.
+          local u=math.max(1,math.floor(tileSize/8))
+          local x,y=anchorX-3*u,anchorY-4*u
+          box("fill",x+2*u,y,2*u,8*u,crystalEdge)
+          box("fill",x+u,y+u,4*u,6*u,crystalEdge)
+          box("fill",x,y+2*u,6*u,4*u,crystalEdge)
+          box("fill",x+u,y+2*u,4*u,4*u,crystalFace)
+          box("fill",x+2*u,y+u,2*u,6*u,crystalFace)
+          box("fill",x+2*u,y+u,u,3*u,crystalGlow)
+          box("fill",x+u,y+3*u,u,2*u,crystalGlow)
+        elseif marker.boulder then
+          -- Solid actors are anchored at the lower left of their footprint.
+          G.push()
+          G.translate(mx,my+tileSize-marker.boulder.depth*tileSize)
+          G.scale(marker.boulder.width*tileSize/24,marker.boulder.depth*tileSize/24)
+          self:v4Icon("strength",0,0)
+          G.pop()
         elseif marker.kind == "trainer" or marker.kind == "person" or marker.gift then
           if opts.drawTrainer then
             opts.drawTrainer(marker, anchorX, my + tileSize, tileSize)
@@ -501,6 +543,16 @@ return function(H, ui, draw)
               shine)
             box("fill", ballX + 3 * unit, ballY + 3 * unit, unit, unit,
               shine)
+          end
+        elseif marker.kind=="cannon" then
+          local dx=marker.dir=="right" and 1 or marker.dir=="left" and -1 or 0
+          local dy=marker.dir=="down" and 1 or marker.dir=="up" and -1 or 0
+          box("fill",anchorX-4,anchorY-4,9,9,colors.outline)
+          for i=-2,2 do
+            local width=i<0 and 1 or 2-i
+            for j=-width,width do
+              box("fill",anchorX+i*dx-j*dy,anchorY+i*dy+j*dx,1,1,colors.amberLight)
+            end
           end
         elseif marker.kind=="sign" then
           box("fill",anchorX-1,anchorY,3,5,colors.outline)
@@ -569,17 +621,23 @@ return function(H, ui, draw)
         or overview.markers or {}) do
       -- A neighboring sprite is a travel target. Only live local IDs
       -- may claim a conversation or an entry in the local item guide.
-      if not marker.neighbor and mapMarkerVisible(marker, opts and opts.visible) then
+      if marker.kind~="filled" and not marker.neighbor and mapMarkerVisible(marker, opts and opts.visible) then
         local mx = layout.left + (marker.x + 0.5) * layout.tileSize
         local my = layout.top + (marker.y + 0.5) * layout.tileSize
         local d = (x - mx) ^ 2 + (y - my) ^ 2
         local radius = opts and opts.full and math.max(5, layout.tileSize * 0.6) or math.max(12, layout.tileSize)
         local person = opts and opts.walking and marker.kind=="person"
-        if person and not marker.partner then radius = math.max(11, layout.tileSize*.8) end
+        if person and marker.crystal then
+          radius=math.max(4,layout.tileSize*.55)
+        elseif person and marker.boulder then
+          local dx,dy=(x-layout.left)/layout.tileSize-marker.x,(y-layout.top)/layout.tileSize-marker.y
+          if dx>=0 and dx<marker.boulder.width and dy>=(1-marker.boulder.depth) and dy<1 then return index end
+          radius=nil
+        elseif person and not marker.partner then radius = math.max(11, layout.tileSize*.8) end
         if mx>=layout.innerX and mx<layout.innerX+layout.innerW
             and my>=layout.innerY and my<layout.innerY+layout.innerH
             and (not cave or cave.visible(layout, opts and opts.player, mx, my)) then
-          if d <= radius ^ 2 and (not distance or d < distance or d==distance and marker.entrance)
+          if radius and d <= radius ^ 2 and (not distance or d < distance or d==distance and marker.entrance)
               and (not person or not playerDistance or d < playerDistance) then
             best, distance = index, d
           elseif person and not best then
@@ -910,7 +968,7 @@ return function(H, ui, draw)
       box("fill", 120, 147, 1, 56, colors.band)
       self:partyType(self:fitPartyType(translate("TRAINER"), 100),
         126, 158, colors.green, 100)
-      local trainerDetail = selected.missed and "UNAVAILABLE"
+      local trainerDetail = selected.offDeck and "OTHER FLOOR" or selected.missed and "UNAVAILABLE"
         or selected.status == "LATER" and "STORY EVENT"
         or selected.status or "ON THIS MAP"
       self:partyInfo(self:fitPartyInfo(translate(trainerDetail), 100),

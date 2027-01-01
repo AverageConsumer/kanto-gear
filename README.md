@@ -7,9 +7,8 @@
 A DS-inspired Pokégear and C-Gear companion mod for **Pokémon Gen 1–3** in
 [Gen1Recomp](https://github.com/bryanthaboi/gen1recomp): Red, Blue, Yellow,
 Gold, Silver, Crystal, Ruby, Sapphire, FireRed, LeafGreen and Emerald.
-Version 5.1.1 includes **experimental HeartGold and SoulSilver support**.
-We tested HeartGold US on PC and AYN Thor and SoulSilver US on PC.
-Black and White are still in development.
+Version 5.2.0 adds **experimental Black and White support** alongside HeartGold and SoulSilver.
+We tested Black and White (English USA/Europe) and HeartGold US on PC and AYN Thor, and SoulSilver US on PC.
 Play on Android, Windows or Linux, with an optional phone browser display.
 
 <p>
@@ -51,8 +50,8 @@ The clock can follow the game or your device.
 ## Get started
 
 1. Install [Gen1Recomp](https://github.com/bryanthaboi/gen1recomp/releases/latest)
-   and import your own supported ROM. We recommend 0.4.35 or newer for HeartGold and SoulSilver.
-2. Import `kanto_gear-5.1.1.zip` from the [GitHub release](https://github.com/AverageConsumer/kanto-gear/releases/tag/v5.1.1)
+   and import your own supported ROM. We recommend 0.4.35 or newer for the four DS games.
+2. Import `kanto_gear-5.2.0.zip` from the [GitHub release](https://github.com/AverageConsumer/kanto-gear/releases/tag/v5.2.0)
    in Recomp's **Mods** menu, or use the [Mod Index](https://bryanthaboi.github.io/gen1recomp-mod-index/)
    once the update appears there.
 3. Enable the mod and start your game. The first-use display setup starts on one
@@ -60,7 +59,7 @@ The clock can follow the game or your device.
    language and discovery level. **System → Display Setup** reopens the setup.
 
 The same ZIP works on Android, Windows and Linux. It includes no ROM or save.
-Kanto Gear 5.1.1 requires **Recomp 0.4.22 or newer** with mod API 3. Older
+Kanto Gear 5.2.0 requires **Recomp 0.4.22 or newer** with mod API 3. Older
 loaders reject DS game IDs even when starting a Gen 1–3 game. On 0.3.93
 through 0.4.21, keep [Kanto Gear 5.0.1](https://github.com/AverageConsumer/kanto-gear/releases/tag/v5.0.1)
 until you update Recomp. On 0.3.92 or earlier, keep Kanto Gear 4.3.1.
@@ -318,6 +317,7 @@ item or hold R and press Y for the second. In Arrange, each pair moves together.
 
 To return without connecting a phone, tap **Use One Screen** on the pairing
 card. This saves **Combined Screen / Auto** and closes the phone connection.
+In Black and White, open **Options → More → Kanto Gear → Use One Screen**.
 In HeartGold and SoulSilver, open **Recomp → More → Kanto Gear → Use One Screen** with
 touch or select the Kanto Gear row with the D-pad and press A. The row appears
 in Phone mode. Games with an in-game mod manager also offer

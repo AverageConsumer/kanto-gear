@@ -139,10 +139,14 @@ return function(
       if action=="cry" then panel:play() end
       if action=="area" then panel.mode,panel.map=model.mode,session.mapId end
     elseif model.dsArea and action and action~="back" then
-      state.research:select(action)
+      state.research:select(action,index)
       session.dirty=true
     elseif action=="play" then
       state.research:play()
+      session.dirty=true
+    elseif action=="team_prev" or action=="team_next" then
+      local panel=state.research
+      panel.at=(panel.at-1+(action=="team_next" and 1 or -1))%#panel.team+1
       session.dirty=true
     elseif action=="height" or action=="weight" then
       state.research:start(action=="weight")

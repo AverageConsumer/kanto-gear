@@ -26,6 +26,22 @@ function Page.heartGoldGrid(grid, page, layout)
   return grid
 end
 
+-- Unova also has dedicated lower and upper QWERTY pages. Keep the
+-- game's spacing, punctuation and nonstandard keyboards intact.
+function Page.unovaGrid(grid, page, layout)
+  if page == 1 or page == 2 then return Page.heartGoldGrid(grid, page, layout) end
+  if layout ~= "qwertz" or (page ~= 4 and page ~= 5) or type(grid) ~= "table" then return grid end
+  for i, letters in ipairs(letterRows.qwerty) do
+    if type(grid[i]) ~= "table" then return grid end
+    if page == 5 then letters = letters:upper() end
+    for j = 1, #letters do
+      if grid[i][j] ~= letters:sub(j,j) then return grid end
+    end
+  end
+  grid[1][6], grid[3][1] = grid[3][1], grid[1][6]
+  return grid
+end
+
 local function touchRows(items, layout)
   local letters, extras, rows = {}, {}, {}
   for index, item in ipairs(items) do

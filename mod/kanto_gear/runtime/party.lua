@@ -110,7 +110,7 @@ return function(
     end
     local choices = session.fieldChoice.kind == "soft_source"
       and session.fieldChoice.action.sources or session.fieldChoice.source.targets
-    if displayRuntime.ds and displayRuntime.ds.four then
+    if displayRuntime.ds then
       -- Field action rows only carry slots and HP. Fill the cards from the
       -- corresponding party records, retaining the action's exact slot order.
       local party,cards=partyData(),{}
