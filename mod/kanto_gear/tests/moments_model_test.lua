@@ -22,6 +22,16 @@ check(M.available("safari_catch",true,M.family(4,"heartgold")) and not M.availab
 check(M.available("red_gyarados",true,M.family(4,"heartgold")), "HGSS retains Johto stories")
 check(M.available("hollow_shell",true,"hgss") and not M.available("hollow_shell",true,"johto"), "Nincada in HGSS")
 check(M.legendary("GIRATINA") and not M.legendary("GARCHOMP"), "Sinnoh legendary catches")
+for _,edition in ipairs({"black","white"}) do
+  local family=M.family(5,edition)
+  check(family=="unova","Gen 5 game family")
+  for _,id in ipairs({"first_hatch","pokerus","roamer_caught","hollow_shell","rarest_fish"}) do
+    check(M.available(id,true,family),edition.." supports "..id)
+  end
+  for _,id in ipairs({"tower_ghost","snorlax_awake","safari_catch","red_gyarados"}) do
+    check(not M.available(id,true,family),edition.." excludes "..id)
+  end
+end
 local forms={26,27}
 for i=0,24 do forms[#forms+1]=i end
 check(not M.alphabet(forms), "punctuation is not a letter")

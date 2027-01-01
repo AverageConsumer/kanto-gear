@@ -165,20 +165,24 @@ return function(THEME, areaName, compat, displayRuntime, mod, render, session)
 
   -- Game4 does not emit Gen 2's unown.unlocked or bug_contest.scored.
   -- Observe the saved letters and the short-lived judging result instead.
-  function displayRuntime.observeJohtoMoments()
+  function displayRuntime.observeDSMoments()
     local ds=displayRuntime.ds
-    local p=ds and ds.four and ds:player()
+    local p=ds and (ds.four or state.shell) and ds:player()
     if not p or not state.data then return end
+    -- Both hosts emit the evolution before adding Shedinja. Game5
+    -- appends it synchronously, Game4 waits for the move prompts.
+    if state.shell then
+      local added=p.party and p.party[state.shell]
+      if added and (ds.four and added.species or added.id)==292 then
+        award({{id="hollow_shell",species="SHEDINJA"}})
+      end
+      if added or not ds.four or not (ds.game.battle and ds.game.battle.evolution) then state.shell=nil end
+    end
+    if not ds.four then return end
     if not state.alphabet then
       local initial=state.alphabet==nil
       state.alphabet=Moments.alphabet(p.caughtForms and p.caughtForms["201"])
       if state.alphabet then award({{id="unown_alphabet",species="UNOWN",retro=initial}}) end
-    end
-    -- EvolutionScene adds the extra party member after the move prompts.
-    if state.shell then
-      local added=p.party and p.party[state.shell]
-      if added and added.species==292 then award({{id="hollow_shell",species="SHEDINJA"}}) end
-      if added or not (ds.game.battle and ds.game.battle.evolution) then state.shell=nil end
     end
     local c=p.contest
     if not state.champion and c and c.placement==0 and c.ranking and c.ranking[1]==5 and c.caught then
@@ -312,7 +316,7 @@ return function(THEME, areaName, compat, displayRuntime, mod, render, session)
       return false
     end
     local ds=displayRuntime.ds
-    if ds and ds.four and Moments.is(payload.fromSpecies,"NINCADA") then
+    if ds and Moments.is(payload.fromSpecies,"NINCADA") then
       local p=ds:player()
       state.shell=p and p.party and #p.party<6 and #p.party+1 or nil
       return

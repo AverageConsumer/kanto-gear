@@ -246,7 +246,7 @@ return function(
     local raw = battleState()
     local enemy = session.battle and session.battle.enemy
     local source = raw and (raw.enemy or (raw.battle and raw.battle.enemy))
-    if session.battle and session.battle.double and displayRuntime.enemyInfoSelection ~= nil then
+    if session.battle and displayRuntime.enemyInfoSelection ~= nil then
       for _, row in ipairs(session.battle.battlers or {}) do
         if row.id == displayRuntime.enemyInfoSelection and row.side == "enemy" and not row.absent then
           enemy = row
@@ -264,7 +264,8 @@ return function(
   local function drawBattle()
     if session.battle.nativeUnsupported then drawUnavailableMenu(); return end
     if currentBattleUIMode() == "info" then
-      if session.battle.double and displayRuntime.enemyInfoSelection == nil then
+      local wide = displayRuntime.ds and displayRuntime.ds:wideFormation(session.battle)
+      if (session.battle.double or wide) and displayRuntime.enemyInfoSelection == nil then
         header(THEME:translate("ENEMY INFO"))
         if THEME.style == "hgss" then
           render.G.push(); render.G.scale(1 / THEME.hgssScale, 1 / THEME.hgssScale)
@@ -273,7 +274,7 @@ return function(
           local rows = hgssRuntime.battleStatuses() or {}
           for _, row in ipairs(rows) do
             if row.side == "enemy" and not row.absent then
-              local foe = displayRuntime.ds and displayRuntime.ds.four and row.source or row
+              local foe = displayRuntime.ds and row.source or row
               local ok, info = pcall(compat.enemyInfo, foe, session.game.data, session.game.save)
               if ok and info and info.types[1] and assist("enemy_details") then
                 row.type, row.type2 = info.types[1], info.types[2] or info.types[1]
@@ -281,7 +282,7 @@ return function(
                 row.type2Label = THEME:typeName(row.type2, mod.content)
                 row.weak = {}
                 for index, weak in ipairs(assist("type_hints") and info.weak or {}) do
-                  if index > 4 then break end
+                  if not wide and index > 4 then break end
                   row.weak[index] = { type = weak.type, typeLabel = THEME:typeName(weak.type, mod.content),
                     effectLabel = effectLabel(weak.multiplier), multiplier = weak.multiplier }
                 end
@@ -293,7 +294,7 @@ return function(
         else
           for _, mon in ipairs(session.battle.battlers or {}) do
             if mon.side == "enemy" then
-              button(6, 26 + math.floor(mon.id / 2) * 58, 148, 52,
+              button(6, 26 + math.floor(mon.id / 2) * (wide and 38 or 58), 148, wide and 34 or 52,
                 fit(mon.absent and "--" or mon.name or mon.species, 22), false)
             end
           end
@@ -481,14 +482,15 @@ return function(
       drawMoveInfo(session.moveInfo)
     elseif session.battle.prompt == "forget" then
       displayRuntime.drawForgetMoves()
-    elseif displayRuntime.ds and displayRuntime.ds.four and session.battle.prompt == "target" then
+    elseif displayRuntime.ds and session.battle.prompt == "target" then
       local rows,title=displayRuntime.ds:targetRows(session.battle,assist("type_hints"))
       if THEME.style~="hgss" and title=="CHOOSE TARGET" then title="TARGET" end
       header(THEME:translate(title), true)
       if THEME.style=="hgss" then
         render.G.push()
         render.G.scale(1/THEME.hgssScale,1/THEME.hgssScale)
-        THEME.hgss:startMenu({entries=rows,fixedLayout=true})
+        if displayRuntime.ds.four then THEME.hgss:startMenu({entries=rows,fixedLayout=true})
+        else THEME.hgss:unovaTargets(rows) end
         render.G.pop()
       else
         for i,row in ipairs(rows) do
@@ -496,7 +498,11 @@ return function(
           if row.targetPower then stats[#stats+1]=THEME:translate("PWR").." "..row.targetPower end
           if row.targetAccuracy then stats[#stats+1]=THEME:translate("ACC").." "..row.targetAccuracy.."%" end
           if row.effectiveness then stats[#stats+1]=effectLabel(row.effectiveness) end
-          button(4,18+(i-1)*31,152,28,row.label.."  "..THEME:translate(row.right),row.selected,
+          local x,y,w,h=4,18+(i-1)*31,152,28
+          if not displayRuntime.ds.four then
+            x,y,w,h=math.floor(row.x/1.5),math.floor(row.y/1.5),math.floor(row.w/1.5),54
+          end
+          button(x,y,w,h,row.label.."  "..THEME:translate(row.right),row.selected,
             #stats>0 and fit(table.concat(stats,"  "),24) or nil)
         end
       end

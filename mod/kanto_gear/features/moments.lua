@@ -34,7 +34,8 @@ M.CATALOG = {
     glyph = "dice", tone = "blue" },
   -- Game packs: each family of games has its own small stories. games lists
   -- the families (kanto: Red/Blue/Yellow, johto: Gold/Silver/Crystal,
-  -- frlg: FireRed/LeafGreen, hoenn: Ruby/Sapphire/Emerald).
+  -- frlg: FireRed/LeafGreen, hoenn: Ruby/Sapphire/Emerald,
+  -- hgss: HeartGold/SoulSilver, unova: Black/White).
   { id = "gyarados_rise", title = "FROM CARP TO DRAGON", line = "A MAGIKARP EVOLVED INTO GYARADOS",
     glyph = "wave", tone = "blue" },
   { id = "snorlax_awake", title = "THE SLEEPER WAKES", line = "FACED THE SNORLAX THAT BLOCKED THE ROAD",
@@ -52,15 +53,15 @@ M.CATALOG = {
   { id = "unown_alphabet", title = "THE WHOLE ALPHABET", line = "FOUND ALL 26 UNOWN FORMS",
     glyph = "letter", tone = "gold", games = { johto = true } },
   { id = "roamer_caught", title = "CAUGHT AT LAST", line = "CAUGHT A ROAMING POKEMON",
-    glyph = "bolt", tone = "gold", games = { johto = true, frlg = true, hoenn = true } },
+    glyph = "bolt", tone = "gold", games = { johto = true, frlg = true, hoenn = true, unova = true } },
   { id = "first_hatch", title = "FIRST HATCH", line = "AN EGG HATCHED IN YOUR HANDS",
-    glyph = "egg", tone = "green", games = { johto = true, frlg = true, hoenn = true } },
+    glyph = "egg", tone = "green", games = { johto = true, frlg = true, hoenn = true, unova = true } },
   { id = "pokerus", title = "A LUCKY VIRUS", line = "YOUR POKEMON CAUGHT POKERUS",
-    glyph = "virus", tone = "purple", games = { johto = true, frlg = true, hoenn = true } },
+    glyph = "virus", tone = "purple", games = { johto = true, frlg = true, hoenn = true, unova = true } },
   { id = "hollow_shell", title = "THE HOLLOW SHELL", line = "A SHEDINJA APPEARED AS NINCADA EVOLVED",
-    glyph = "ghost", tone = "purple", games = { hoenn = true, hgss = true } },
+    glyph = "ghost", tone = "purple", games = { hoenn = true, hgss = true, unova = true } },
   { id = "rarest_fish", title = "THE RAREST FISH", line = "CAUGHT A FEEBAS",
-    glyph = "fish", tone = "blue", games = { hoenn = true } },
+    glyph = "fish", tone = "blue", games = { hoenn = true, unova = true } },
 }
 M.byId = {}
 for index, entry in ipairs(M.CATALOG) do entry.order = index; M.byId[entry.id] = entry end
@@ -70,7 +71,8 @@ M.THRESHOLDS = { gap = 10, turns = 20, throws = 10, party = 3 }
 local LEGENDS = {}
 for name in ([[ARTICUNO ZAPDOS MOLTRES MEWTWO MEW RAIKOU ENTEI SUICUNE LUGIA HOOH CELEBI
     REGIROCK REGICE REGISTEEL LATIAS LATIOS KYOGRE GROUDON RAYQUAZA JIRACHI DEOXYS
-    UXIE MESPRIT AZELF DIALGA PALKIA HEATRAN REGIGIGAS GIRATINA CRESSELIA PHIONE MANAPHY DARKRAI SHAYMIN ARCEUS]]):gmatch("%S+") do
+    UXIE MESPRIT AZELF DIALGA PALKIA HEATRAN REGIGIGAS GIRATINA CRESSELIA PHIONE MANAPHY DARKRAI SHAYMIN ARCEUS
+    VICTINI COBALION TERRAKION VIRIZION TORNADUS THUNDURUS RESHIRAM ZEKROM LANDORUS KYUREM KELDEO MELOETTA GENESECT]]):gmatch("%S+") do
   LEGENDS[name] = true
 end
 
@@ -89,6 +91,7 @@ function M.family(generation, edition)
     return (edition == "firered" or edition == "leafgreen") and "frlg" or "hoenn"
   end
   if generation==4 then return "hgss" end
+  if generation==5 then return "unova" end
   return generation==2 and "johto" or "kanto"
 end
 

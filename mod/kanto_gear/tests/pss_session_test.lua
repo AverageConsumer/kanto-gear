@@ -56,6 +56,15 @@ local function world()
   end
   return w
 end
+for _,gen in ipairs({4,5}) do
+  local game={player={gender="girl"}}
+  local service=Session.new(game,function() return {generation=gen,gender=1} end,require("src.online.Client"))
+  check(service:context().gender==1,"DS profile uses the normalized portrait")
+  game.unionRoom={}
+  check(service:blocked() and not service:enable(true),"native DS plaza owns pending connection")
+  game.unionRoom,game.unionUi=nil,{}
+  check(service:blocked(),"native DS dialog keeps control")
+end
 local originalOpen,originalTrade = package.loaded["src.ui.union.prep.Open"],package.loaded["src.ui.union.prep.OpenTrade"]
 local opened = {}
 package.loaded["src.ui.union.prep.Open"]={screen=function(act) opened[#opened+1]=act end}

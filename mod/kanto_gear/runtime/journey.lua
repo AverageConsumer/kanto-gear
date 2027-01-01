@@ -42,6 +42,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     if display.ds then
       local ds=display.ds
       local number=ds.four and ds.ids and point and ds.ids.mapNumber(point.id)
+      if ds.generation==5 and point and mod.world.canStep then number=point.id end
       if number and assist("area_map") then
         local detail=display.travelTargets.allowed(point.id)
         if point.id==session.mapId and not detail then return end
@@ -68,9 +69,14 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
   local function reset(t)
     release(t)
     t.node,t.goal,t.job,t.enter,t.wait,t.onward=nil,nil,nil,nil,0,nil
+    t.flightJob=nil
     session.dirty=true
   end
   function display.endJourney(reason)
+    local game=display.sourceGame
+    if walk.trip and walk.trip.pickupRoute and game and game.route==walk.trip.pickupRoute then
+      display.ds.unovaRoute.cancel(game)
+    end
     if walk.trip then reset(walk.trip) end
     walk.trip=nil
     walk.message=reason and translate(reason)
@@ -87,9 +93,24 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     {label="TRAVEL MODE",choices={{"WALKING","walk"},{"RUNNING","run"},{"USE BIKE","bike"}}},
     controls[2],controls[3],
   }
-  local dsControls={{label="TRAVEL MODE",choices={{"WALKING","walk"},{"RUNNING","run"}}}}
+  local dsControls={{label="TRAVEL MODE",choices={{"WALKING","walk"},{"RUNNING","run"}}},controls[2],controls[3]}
+  local function unovaControls()
+    return display.ds:ownsUnovaBike() and localControls or dsControls
+  end
   local dsTravel={{label="TRAVEL MODE",choices={{"WALKING","walk"},{"RUNNING","run"},
     {"USE BIKE","bike"},{"FLY + WALK","fly"},{"FLY + BIKE","both"}}},controls[2],controls[3]}
+  local flyWalk={{label="TRAVEL MODE",choices={{"WALKING","walk"},{"RUNNING","run"},
+    {"FLY + WALK","fly"}}},controls[2],controls[3]}
+  local function regionalControls()
+    local ds=display.ds
+    if ds.four then return dsTravel end
+    local services=ds.unovaServices
+    if mod.world.flyTo and mod.world.canFly and services and services.canUse
+        and services.canUse(ds.game.player,19) then
+      return ds:ownsUnovaBike() and dsTravel or flyWalk
+    end
+    return unovaControls()
+  end
   -- Like Home, store UI preferences per playthrough without requiring a
   -- game save. Never persist destinations, actors, routes or input state.
   local function remember(t)
@@ -107,14 +128,24 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     return row.choices[1][2]
   end
   function display.explorerControls()
-    if walk.options then return walk.options end
+    if walk.options then
+      if display.ds and display.ds.generation==5 then
+        local choices=unovaControls()
+        if walk.options.controls~=choices then
+          walk.options.controls=choices
+          walk.options.mode=validChoice(choices[1],walk.options.mode)
+          walk.options.menu=nil
+        end
+      end
+      return walk.options
+    end
     local saved
     if session.game and mod.storage and mod.storage.read then
       saved=mod.storage:read(display.sourceGame or session.game,"explorer/preferences")
     end
     if type(saved)~="table" then saved=mod.save:get("explorer_preferences") end
     if type(saved)~="table" then saved={} end
-    local choices=display.ds and not display.ds.four and dsControls or localControls
+    local choices=display.ds and not display.ds.four and unovaControls() or localControls
     walk.options={explorer=true,controls=choices,
       encounters=not choices[3] and "manual" or validChoice(controls[3],saved.encounters),stopUncaught=saved.stopUncaught==true,
       mode=validChoice(choices[1],saved.mode),textSpeed=validChoice(localControls[2],saved.textSpeed)}
@@ -137,7 +168,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     local previous=type(saved)=="table" and saved or nil
     saved=previous or {mode=mod.options:get("travel_mode"),textSpeed=mod.options:get("travel_text")}
     if display.ds then
-      local modes=display.ds.four and dsTravel or dsControls
+      local modes=regionalControls()
       return {controls=modes,mode=validChoice(modes[1],saved.mode),
         encounters=modes[3] and validChoice(modes[3],saved.encounters) or "manual",
         stopUncaught=saved.stopUncaught==true,
@@ -210,7 +241,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     display.explorer.locationPreview,display.explorer.view=nil,nil
     display.explorer.mapFull,session.page=true,"LOCAL"
     walk.trip={target={id=dest.id,gym=gym and dest.gym,point=dest.point,interaction=dest.interaction},name=gym and translate("GYM").." "..dest.name or dest.name,
-      destination=dest.ds,allowRail=selection.allowRail,blocked={},controls=dest.ds and dsTravel or controls,mode=selection.mode,textSpeed=selection.textSpeed,
+      destination=dest.ds,allowRail=selection.allowRail,blocked={},controls=dest.ds and regionalControls() or controls,mode=selection.mode,textSpeed=selection.textSpeed,
       encounters=validChoice(controls[3],selection.encounters),stopUncaught=selection.stopUncaught==true,
       visits={},skip={},idle=0,wait=0,failures=0,hops=0}
     local last=selection.previousChoices
@@ -248,6 +279,7 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     field.startEncounter(payload)
     local t=walk.trip
     if t then
+      if t.pickupRoute then t.pickupBattle=true end
       reset(t)
       t.idle,t.scope,t.expected,t.armedGate,t.gatePath=0,nil,nil,nil,nil
     end
@@ -404,12 +436,20 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     if p.cellX==t.node.x and p.cellY==t.node.y and not session.touchDown then transport.pedal(t,p) end
   end
 
-  local dsStep,dsPreview
+  local dsStep,dsPreview,unovaStep,unovaPreview
+  local function loadUnova()
+    if unovaStep then return end
+    unovaStep,unovaPreview=assert(load(mod:read("adapters/ds/unova_journey.lua"),"@kanto_gear/adapters/ds/unova_journey.lua"))()(display,mod,session)
+  end
   local function loadTravel()
     if dsStep then return end
     dsStep,dsPreview=assert(load(mod:read("adapters/ds/journey.lua"),"@kanto_gear/adapters/ds/journey.lua"))()(display,mod,session,reset)
   end
   function display.previewFieldTrip(game,x,y,target,approach)
+    if display.ds.generation==5 then
+      loadUnova()
+      return unovaPreview(game,x,y,target)
+    end
     loadTravel()
     return dsPreview(game,x,y,target,approach)
   end
@@ -418,16 +458,23 @@ return function(assist,compat,display,mod,screenState,session,THEME,textTouch,lo
     if walk.untilTime and love.timer.getTime()>=walk.untilTime then display.endJourney() end
     local t=walk.trip
     if not t then return end
+    -- Game5 keeps its battle engine allocated even on the overworld.
+    local unova=display.ds and display.ds.generation==5
+    local fighting=session.battle or (not unova and game.battle) or (unova and game.adopted and game.adopted.battle)
     -- Game4 gives a new B press priority over direction input. Keep B
     -- held across steps, releasing it on every pause or cancellation.
     release(t,display.ds and t.destination and t.mode=="run" and not t.menu and not session.touchDown
-      and not session.battle and not game.battle and not display.noticeShadeActive()
+      and not fighting and not display.noticeShadeActive()
       and not display.nativeHandoff and not display.ds:busy())
     if not session.active or game.arena or game.linkSession or not assist("area_map")
         or display.overlayHidden then return display.endJourney() end
-    if session.battle or game.battle or display.gen3 and game.phase~="field" then t.menu=nil;return end
+    if fighting or display.gen3 and game.phase~="field" then t.menu=nil;return end
     if session.page~="LOCAL" or not display.explorer.mapFull then return display.endJourney() end
     if t.destination then
+      if unova then
+        loadUnova()
+        return unovaStep(t,game)
+      end
       loadTravel()
       return dsStep(t,game)
     end

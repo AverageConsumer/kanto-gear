@@ -181,8 +181,12 @@ return function(ART, CH, CIRC, H, K, P, R, RR, WHITE, cg, floor, hex, min, mix, 
       local ink = focused and WHITE or colors.ink
       local glyph = POSITIVE[label] and { "......#", ".....##", "#...##.", "##.##..", ".###...", "..#...." }
         or NEGATIVE[label] and { "#...#", ".#.#.", "..#..", ".#.#.", "#...#" } or nil
-      local text = self:fitPartyInfo(entry.label, w - 44)
-      if glyph then
+      local text = self:fitPartyInfo(entry.label, w - (glyph and 44 or 16))
+      if label=="<" or label==">" then
+        local arrow=label=="<" and {"...##","..##.",".##..","##...",".##..","..##.","...##"}
+          or {"##...",".##..","..##.","...##","..##.",".##..","##..."}
+        ART(arrow,x+floor((w-5)/2),y+floor((h-10)/2),{["#"]=ink})
+      elseif glyph then
         local gw = #glyph[1] + 5
         local tw = self:partyInfoWidth(text)
         local gx = x + floor((w - gw - tw) / 2)

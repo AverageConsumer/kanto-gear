@@ -706,7 +706,9 @@ return function(H, ui, K)
     local levelWidth = self:partyInfoWidth(level)
     local markWidth = not facts and self:battleMarkWidth(mon.mark) or 0
     local nameWidth = w - levelWidth - 19 - (mon.caught and 10 or 0) - (markWidth > 0 and markWidth + 3 or 0)
-    self:partyName(mon.name or translate("POKEMON"), x + 7, y + 4, WHITE, nameWidth)
+    local inset = mon.shiny and 10 or 0
+    if mon.shiny then self:shinySparkle(x+10, y+10, true) end
+    self:partyName(mon.name or translate("POKEMON"), x + 7 + inset, y + 4, WHITE, nameWidth - inset)
     if mon.caught then self:v4MiniBall(x + w - levelWidth - 17, y + 6, "ok") end
     if markWidth > 0 then
       self:battleMarkPill(mon.mark, x + w - levelWidth - (mon.caught and 20 or 10) - markWidth, y + 5)
@@ -786,25 +788,29 @@ return function(H, ui, K)
 
   -- What the picker is opened for: the foe's types beside its status, and
   -- the strongest types against it under the HP bar.
-  function H:opponentFacts(mon, x, y)
+  function H:opponentFacts(mon, x, y, compact)
     local colors = self.colors
     if not mon.type then return end
     local fainted = mon.statusId == "FNT" or (mon.hp or 0) <= 0
     local tx = x + (mon.statusId and 26 or 0)
     local dual = mon.type2 and mon.type2 ~= mon.type
-    self:v4TypePill(mon.type, mon.typeLabel, tx, y + 24, 30, fainted)
-    if dual then self:v4TypePill(mon.type2, mon.type2Label, tx + 32, y + 24, 30, fainted) end
+    self:v4TypePill(mon.type, mon.typeLabel, tx, y + (compact and 19 or 24), 30, fainted)
+    if dual then self:v4TypePill(mon.type2, mon.type2Label, tx + 32, y + (compact and 19 or 24), 30, fainted) end
     local weak = mon.weak or {}
     if #weak == 0 then return end
+    local wy = y + (compact and 35 or 57)
     local label = translate("WEAK")
-    self:partyInfo(label, x, y + 57, colors.mutedInk)
+    self:partyInfo(label, x, wy, colors.mutedInk)
     local px = x + self:partyInfoWidth(label) + 6
-    for _, row in ipairs(weak) do
+    for index, row in ipairs(weak) do
       local style = self:matchupStyle(row.multiplier or 20)
       local ew = self:partyInfoWidth(row.effectLabel or "")
-      if px + 28 + ew + 2 > 214 then break end
-      self:v4TypePill(row.type, row.typeLabel, px, y + 60, 26, fainted)
-      self:partyInfo(row.effectLabel or "", px + 28, y + 57, style.pill)
+      if compact and px + 28 + ew > (index < #weak and 207 or 225) then
+        self:partyInfo("+" .. (#weak - index + 1), px, wy, colors.mutedInk)
+        break
+      elseif not compact and px + 28 + ew + 2 > 214 then break end
+      self:v4TypePill(row.type, row.typeLabel, px, wy + 3, 26, fainted)
+      self:partyInfo(row.effectLabel or "", px + 28, wy, style.pill)
       px = px + 28 + ew + 7
     end
   end
@@ -812,11 +818,19 @@ return function(H, ui, K)
   function H:enemyInfoOpponents(battlers, drawPortrait)
     for _, mon in ipairs(battlers or {}) do
       if mon.side == "enemy" then
-        local y = mon.id == 1 and 40 or 125
-        local pressed = self:beginPress(6, y, 228, 78, not mon.absent)
+        local y, h = self:enemyInfoOpponentBounds(mon.id, battlers.formation)
+        local pressed = self:beginPress(6, y, 228, h, not mon.absent)
         if mon.absent then
-          self:v4Window(6, y, 228, 78, { fill = self.colors.bandLight })
-          self:partyInfo("--", 6, y + 33, self.colors.disabledInk, 228, "center")
+          self:v4Window(6, y, 228, h, { fill = self.colors.bandLight })
+          self:partyInfo("--", 6, y + h / 2 - 6, self.colors.disabledInk, 228, "center")
+        elseif battlers.formation then
+          self:v4Window(6, y, 228, h)
+          drawPortrait(mon, 12, y + 8, 39, false)
+          self:partyInfo(self:fitPartyInfo(mon.name, 73), 55, y + 2, self.colors.ink, 73)
+          self:partyInfo(mon.levelText, 129, y + 2, self.colors.ink, 33, "right")
+          self:v4HpBar(167, y + 6, 58, mon.hp, mon.maxHp)
+          if mon.statusId then self:v4StatusPill(mon.statusId, 55, y + 19, mon.statusLabel) end
+          self:opponentFacts(mon, 55, y, true)
         else
           self:battleStatusCard(mon, 6, y, 228, false, drawPortrait, mon.type ~= nil)
           self:opponentFacts(mon, 68, y)
@@ -843,6 +857,85 @@ return function(H, ui, K)
       self:withoutShadow(function() self:partyInfo(label, x, y - 2, fg, cw, "center") end)
     else
       self:partyInfo(label, x, y - 2, fg, cw, "center")
+    end
+  end
+
+  -- Keep the same columns as the target picker. A rotation previews
+  -- the chosen lead in the middle even before the field begins to turn.
+  function H:formationStatuses(rows,drawPortrait)
+    local c=self.colors
+    for _,mon in ipairs(rows) do
+      local own=mon.side=="player"
+      local lane=floor(mon.id/2)
+      if rows.formation=="rotation" then lane=(lane+1)%3 end
+      local x,y=6+(own and lane or 2-lane)*77,own and 74 or 33
+      local accent=own and c.blue or c.red
+      local lit=mon.active and not mon.absent
+      self:v4Window(x,y,74,37,{radius=4,edge=lit and c.selected or nil,
+        fill=mix(c.surface,accent,lit and .28 or .11)})
+      if not mon.absent then
+        drawPortrait(mon,x+3,y+8,19,false)
+        self:partyInfo(self:fitPartyInfo(mon.name,48),x+23,y+1,c.ink,48)
+        self:v4HpBar(x+23,y+15,47,mon.hp,mon.maxHp)
+        local text=mon.statusId and mon.statusLabel~="" and mon.statusLabel
+          or own and mon.hpText or mon.levelText
+        self:partyInfo(self:fitPartyInfo(text,48),x+23,y+23,c.ink,48,"center")
+      else
+        self:partyInfoCentered("--",x,y,74,37,c.mutedInk)
+      end
+      if lit then self:focusFrame(x,y,74,37,true) end
+    end
+  end
+
+  function H:formationBar(form,name)
+    local c=self.colors
+    self:panel(4,2,232,27,false)
+    self:v4BackKey(7,4,23,23)
+    local function key(x,w,label,right)
+      local pressed=self:beginPress(x,3,w,25,true)
+      self:v4Button(x,3,w,25,ramp(self,"blue"),{radius=4,lip=3})
+      local pad=right==nil and 6 or 16
+      if right~=nil then
+        ART(right and {"#..","##.","###","##.","#.."} or {"..#",".##","###",".##","..#"},
+          right and x+w-9 or x+5,12,{["#"]=WHITE})
+      end
+      self:partyInfoCentered(self:fitPartyInfo(label,w-pad),x+(right==false and 4 or right and -4 or 0),3,w,22,WHITE)
+      self:endPress(pressed)
+    end
+    if form.shift then
+      self:partyInfoCentered(self:fitPartyInfo(name,94),36,3,98,25,c.ink)
+      key(137,97,translate("SHIFT"))
+    else
+      if form[2] then key(37,66,form[2].label,false) end
+      if form[3] then key(168,66,form[3].label,true) end
+      self:partyInfoCentered(self:fitPartyInfo(name,59),104,3,63,25,c.ink)
+    end
+  end
+
+  function H:unovaTargets(rows)
+    local c=self.colors
+    for _,row in ipairs(rows) do
+      local x,y,w,h=row.x,row.y,row.w,row.h
+      local pressed=self:beginPress(x,y,w,h,true)
+      local accent=row.targetSide=="player" and c.blue or c.red
+      self:v4Window(x,y,w,h,{radius=5,fill=mix(c.surface,accent,self.dark and .26 or .14)})
+      if row.shiny then self:shinySparkle(x+8,y+12,true) end
+      self:partyInfoCentered(self:fitPartyInfo(translate(row.right),w-(row.shiny and 26 or 10)),x,y+5,w,15,accent)
+      self:partyInfoCentered(self:fitPartyInfo(row.label,w-8),x,y+22,w,16,c.ink)
+      local level="Lv. "..tostring(row.level)
+      if row.effectiveness then
+        local label=self:battleEffectLabel(row)
+        local style=self:matchupStyle(row.effectiveness)
+        local cw=max(22,self:partyInfoWidth(label)+6)
+        self:partyInfoCentered(level,x+2,y+39,w-cw-7,15,c.mutedInk)
+        RR(x+w-cw-5,y+41,cw,11,2,style.pill)
+        self:partyInfo(label,x+w-cw-5,y+40,WHITE,cw,"center")
+      else
+        self:partyInfoCentered(level,x,y+39,w,15,c.mutedInk)
+      end
+      self:v4HpBar(x+7,y+60,w-14,row.hp,row.maxHp)
+      if row.selected then self:focusFrame(x,y,w,h,true) end
+      self:endPress(pressed)
     end
   end
 

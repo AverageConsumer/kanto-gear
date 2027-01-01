@@ -1,6 +1,12 @@
 -- Lobby and invitations over Recomp's shared online client. The host pumps it.
 local Pss = {}
 Pss.__index = Pss
+-- Match Union Room Host4:ctx and Host5:ctx for the portrait and profile.
+function Pss.trainerGender(player, generation)
+  if generation==4 and player.sprite~=nil then return player.sprite==97 and 1 or 0 end
+  local gender=player.gender
+  return (gender==1 or gender=="female" or gender=="F" or gender=="girl") and 1 or 0
+end
 local events = { "state", "lobby", "room", "plaza", "upgrade_required",
   "invite_in", "invite_sent", "invite_closed" }
 local function clean(value)
@@ -129,7 +135,7 @@ function Pss:refresh()
 end
 function Pss:action(action, value)
   self:refresh()
-  if action == "connect" and self.client and self.state ~= "online"
+  if action == "connect" and self.client and not self.inUse and self.state ~= "online"
       and self.state ~= "connecting" and self.state ~= "reconnecting" and self.state ~= "ticket" then
     local identity = self.ctx.identity()
     -- No battle profile is advertised by a read-only browser. Preserve any

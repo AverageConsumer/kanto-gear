@@ -335,6 +335,32 @@ return function(H, ui, K)
     end
   end
 
+  function H:fishingPrompt(bite,message)
+    self.v4Page=nil
+    self:setTouch(nil,nil,false)
+    self:v4Backdrop(1)
+    self:headerBar(translate("FISH"))
+    local accent=hex(bite and "df5637" or "307bb8")
+    local rim=self.colors.outline
+    self:v4Window(12,38,216,94,{radius=6})
+    local y=bite and 90 or 83
+    for i=-2,2 do
+      local x=120+36*i
+      R(x-13,103,26,2,accent)
+      R(x-9,105,18,2,accent)
+      R(x-5,107,10,2,accent)
+    end
+    CIRC(109,y,22,rim)
+    CIRC(111,y+2,18,WHITE)
+    K.CIRCrows(111,y+2,18,0,9,hex("df5637"))
+    R(118,y-8,4,10,rim)
+    self:partyInfo(bite and "!" or "...",20,49,accent,200,"center")
+    local label=(bite or message) and "TAP ANYWHERE / A" or "WAIT"
+    local ramp=K.rampOf((bite or message) and accent or hex("5a6c88"))
+    self:v4Button(12,144,216,54,ramp,{radius=6,lip=4})
+    self:partyInfo(self:fitPartyInfo(translate(label),202),19,159,WHITE,202,"center")
+  end
+
   local ROD_TIER = { OLD_ROD = { "a07040", 1 }, GOOD_ROD = { "3878d0", 2 }, SUPER_ROD = { "e04838", 3 } }
   local STAR = { "..#..", ".###.", "#####", ".###.", ".#.#." }
   function H:rodPicker(rods)

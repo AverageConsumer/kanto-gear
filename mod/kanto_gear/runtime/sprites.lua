@@ -9,7 +9,7 @@ return function(
 
   -- Game path [Gen 1/2/3]: hidden-item sources differ; Gen 3 uses its native scanner, Gen 2 event proofs, Gen 1 hiddenTaken records.
   local function radarSignals()
-    if displayRuntime.ds then return displayRuntime.ds:radarSignals(Area.itemfinderNear) end
+    if displayRuntime.ds then return displayRuntime.ds:radarSignals() end
     if displayRuntime.gen3 then return displayRuntime.gen3:itemfinderSignals() end
     local world = session.game and (session.game.overworld or session.game.world)
     local player = world and world.player

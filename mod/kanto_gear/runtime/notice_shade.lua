@@ -155,7 +155,8 @@ return function(THEME, display, header, render, screenState, session)
       end
       return true
     end
-    if action ~= "down" or not x or not y or x < 27 or y >= 29 or not allowed()
+    if action ~= "down" or not x or not y or x < 27
+        or y >= (session.page=="LOCAL" and 24 or 29) or not allowed()
         or session.touchDown or display.noticeOwnsTouch("canvas") then return false end
     local guard = display.syncTouchGuard()
     if not guard:allow(now()) then return false end

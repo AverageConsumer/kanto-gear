@@ -36,6 +36,18 @@ return function(THEME, displayRuntime, mod, render, resetSwapState, session)
       local tick = math.floor((game.time - title.since) * flight.rate + 1e-6) - 1
       return tick >= flight.delay and tick <= flight.delay + flight.duration
     end
+    -- Game5 exposes its title timings on the opening instance. Leave
+    -- the movie, Start transition and save-menu fades uninterrupted.
+    if displayRuntime.ds and displayRuntime.ds.generation == 5
+        and (game.mode == "title" or game.mode == "titlesave") then
+      if game.cover or game.reveal or game.titleStart or game.leaving
+          or game.menu and game.menu.recomp then return false end
+      if game.mode == "titlesave" then return true end
+      local opening = game.opening
+      if not (game.time and game.since and opening and opening.titleReady and opening.titleFade) then return false end
+      local elapsed = game.time - game.since
+      return elapsed >= opening.titleReady and elapsed < opening.titleFade
+    end
     -- Public eligibility includes menus, moving players, scripts, warps and
     -- battles in all generations. Unknown/busy states defer the modal.
     if not (mod.world and mod.world.availableFieldActions) then return false end
@@ -93,6 +105,24 @@ return function(THEME, displayRuntime, mod, render, resetSwapState, session)
     applyOverride()
   end
 
+  -- Game5 defaults to drawing both LCDs on the main surface. On a
+  -- confirmed second display Gear already presents the lower controls.
+  -- Change only the live layout, never the player's saved F6 preference.
+  local singleTop
+  local function unovaLayout(game)
+    if not displayRuntime.ds or displayRuntime.ds.generation ~= 5
+        or not game.host or not game.applyDisplay then return end
+    local prefs = game.host.game5
+    if type(prefs) == "table" and prefs.dualScreen ~= nil then singleTop = nil; return end
+    if state.mode == "separate" and not state.fallback then
+      if not state.healthy or not game.dualScreen or state.stage then return end
+      game.dualScreen, singleTop = false, game
+    elseif singleTop == game then
+      game.dualScreen, singleTop = true, nil
+    else return end
+    game:applyDisplay()
+  end
+
   function displayRuntime.updateDisplaySetup(game)
     if game ~= displayRuntime.sourceGame or not session.active then return false end
     if online(game) or displayRuntime.gearModules.anyShown() then
@@ -106,6 +136,7 @@ return function(THEME, displayRuntime, mod, render, resetSwapState, session)
     local time = now()
     local previousStage = state.stage
     state:tick(time, requested(), state.healthy == true, false)
+    unovaLayout(game)
     if previousStage == "recovery" and not state.stage then layout, pointers = nil, {} end
     -- Eligibility builds native field-action records. Query it only while a
     -- choice is waiting, at a bounded rate, never throughout normal gameplay.
@@ -234,6 +265,7 @@ return function(THEME, displayRuntime, mod, render, resetSwapState, session)
   end
 
   mod.events:on("game.ready", function()
+    singleTop = nil
     if testImage then testImage:release(); testImage = nil end
     state:bind(now(),requested())
     bridge, layout, pointers, nextProbe, nextPush, nextSafety = nil, nil, {}, 0, 0, 0

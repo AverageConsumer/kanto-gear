@@ -1,9 +1,16 @@
 return function(H, ui, draw)
 
-  function H:enemyInfoOpponentHit(x, y)
+  function H:enemyInfoOpponentBounds(id, wide)
+    if wide then return 30 + math.floor(id / 2) * 61, 56 end
+    return id == 1 and 40 or 125, 78
+  end
+
+  function H:enemyInfoOpponentHit(x, y, wide)
     if x < 6 or x >= 234 then return end
-    if y >= 40 and y < 118 then return 1 end
-    if y >= 125 and y < 203 then return 3 end
+    for id = 1, wide and 5 or 3, 2 do
+      local top, height = self:enemyInfoOpponentBounds(id, wide)
+      if y >= top and y < top + height then return id end
+    end
   end
 
   function H:enemyInfoHit(x, y, hasDvs, info)

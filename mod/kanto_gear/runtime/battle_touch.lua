@@ -15,19 +15,34 @@ return function(
 
   function displayRuntime.dsTargetAt(x, y)
     local ds,battle=displayRuntime.ds,session.battle
-    if not (ds and ds.four and battle and battle.prompt=="target")
+    if not (ds and battle and battle.prompt=="target")
         or currentBattleUIMode()=="info" then return end
     local native=ds:battleNative()
-    if not native or native.menu~="target" then return end
-    if y<HEADER and x<24 then return "back",native.pendingMove,native.ally end
+    if not native or ds:battlePrompt()~="target" then return end
+    local move,user=native.pendingMove,native.ally
+    if not ds.four then move,user=native.picks,battle.active end
+    if y<HEADER and x<24 then return "back",move,user end
     local scale=THEME.style=="hgss" and THEME.hgssScale or 1
     for i,row in ipairs(ds:targetRows(battle)) do
       local bx,by,bw,bh=row.x,row.y,row.w,row.h
-      if THEME.style~="hgss" then bx,by,bw,bh=4,18+(i-1)*31,152,28 end
+      if THEME.style~="hgss" then
+        if ds.four then bx,by,bw,bh=4,18+(i-1)*31,152,28
+        else bx,by,bw,bh=math.floor(bx/1.5),math.floor(by/1.5),math.floor(bw/1.5),54 end
+      end
       if inside(x*scale,y*scale,bx,by,bw,bh) then
-        return row.id,native.pendingMove,native.ally
+        return row.id,move,user
       end
     end
+  end
+
+  local function formationAt(form,x,y)
+    local scale=THEME.style=="hgss" and THEME.hgssScale or 1.5
+    x,y=x*scale,y*scale
+    if y<2 or y>=29 then return end
+    if form.shift then
+      if x>=137 and x<234 then return 2 end
+    elseif form[2] and x>=37 and x<103 then return 2
+    elseif form[3] and x>=168 and x<234 then return 3 end
   end
 
   local function moveAt(x,y)
@@ -102,11 +117,17 @@ return function(
 
   -- The native menu stays open behind Gear panels. Bind touches to the
   -- displayed row and its recipient before checking the underlying menu.
+  -- When a free switch is offered, the title beside Back is the
+  -- native Keep Battling answer. Stop before the clock and battery.
+  local function partyBack(menu,x,y)
+    return y<HEADER and (x<24 or menu.keepLabel and not menu.notice and x<92)
+  end
+
   local function panelAt(ds,panel,x,y)
     if panel.kind=="bag" and THEME.style=="hgss" then
       local key=bagHeaderAt(x*THEME.hgssScale,y*THEME.hgssScale)
       if key then return panel,key end
-    elseif y < HEADER and x < 24 then return panel,"back" end
+    elseif partyBack(panel,x,y) then return panel,"back",panel.keepLabel end
     if panel.kind=="party" then
       local slot=partyAt(x,y)
       local index=panel.battleOrder and panel.battleOrder[slot] or slot
@@ -140,10 +161,13 @@ return function(
   local function infoAt(x,y)
     local selected=displayRuntime.enemyInfoSelection
     if y<HEADER and x<24 and (session.battleInfoDetail or selected~=nil) then return "back" end
-    if session.battle.double and selected==nil then
+    local wide=displayRuntime.ds and displayRuntime.ds:wideFormation(session.battle)
+    if (session.battle.double or wide) and selected==nil then
       local slot
       if THEME.style=="hgss" then
-        slot=THEME.hgss:enemyInfoOpponentHit(x*THEME.hgssScale,y*THEME.hgssScale)
+        slot=THEME.hgss:enemyInfoOpponentHit(x*THEME.hgssScale,y*THEME.hgssScale,wide)
+      elseif wide and x>=6 and x<154 and y>=26 and y<136 then
+        if (y-26)%38<34 then slot=1+2*math.floor((y-26)/38) end
       elseif x>=6 and x<154 and y>=26 and y<136 then
         slot=y<84 and 1 or 3
       end
@@ -161,31 +185,46 @@ return function(
     elseif y>=90 and assist("type_hints") then return x<80 and "weak" or "resist" end
   end
 
+  function displayRuntime.checkBattleTouch()
+    local ds,battle=displayRuntime.ds,session.battle
+    return ds and battle and (ds.four or ds.panel and (ds.panel.kind=="bag" or ds.generation==5 and (ds.panel.item or ds.panel.keepLabel)) or battle.prompt=="target" or battle.formation
+      or battle.backToFirst or currentBattleUIMode()=="info")
+  end
+
   -- A detail arrow and the move beneath it are distinct actions, even
   -- when the finger travels only a few pixels.
   function displayRuntime.dsCommandAt(x,y)
     local ds,battle=displayRuntime.ds,session.battle
-    if not (ds and ds.four and battle) or session.moveInfo then return end
+    if not displayRuntime.checkBattleTouch() or session.moveInfo then return end
     local native=ds:battleNative()
     if not native then return end
     if currentBattleUIMode()=="info" then
       local action=infoAt(x,y)
       local slot=type(action)=="number" and action or displayRuntime.enemyInfoSelection
       local foe=native.foe
-      if slot and native.foes then foe=native.foes[(slot+1)/2] end
+      if slot and ds.generation==5 then
+        foe=nil
+        for i,mon in ipairs(native.enemies or {native.foe}) do
+          if 2*(native.lanes and native.lanes[mon] or i)-1==slot then foe=mon; break end
+        end
+      elseif slot and native.foes then foe=native.foes[(slot+1)/2] end
       return "enemyInfo",action,foe,session.battleInfoDetail
     end
     if ds.panel then return panelAt(ds,ds.panel,x,y) end
     if battle.prompt=="target" then return displayRuntime.dsTargetAt(x,y) end
     if battle.prompt=="menu" or battle.prompt=="safari" then
       local choice=choiceAt(x,y,battle.prompt=="safari")
-      return battle.prompt,choice,native.ally
+      return battle.prompt,choice,native.ally or native.hero,battle.backToFirst
     end
     if battle.prompt=="moves" then
+      if battle.formation then
+        local key=formationAt(battle.formation,x,y)
+        if key then return "formation",key,battle.formation.actor,battle.formation.turns end
+      end
       local slot,info=moveAt(x,y)
       local move=battle.moves and battle.moves[slot]
       return (info and assist("move_details") and "info:" or "move:")..tostring(slot),
-        move and move.id,native.ally
+        move and move.id,battle.formation and battle.formation.actor or native.ally
     end
   end
 
@@ -212,7 +251,7 @@ return function(
     end
     local party = screenContract(top, "party")
     if party then
-      if y < HEADER and x < 24 then
+      if partyBack(party,x,y) then
         press("b")
       elseif party.submenu then
         if THEME.style == "hgss" then
@@ -362,7 +401,7 @@ return function(
     end
     if not session.moveInfo and session.battle.nativeCanReveal then press("a"); return end
     if session.moveInfo or session.battle.prompt == "locked" then return end
-    if displayRuntime.ds and displayRuntime.ds.four and session.battle.prompt=="target" then
+    if displayRuntime.ds and session.battle.prompt=="target" then
       local target=displayRuntime.dsTargetAt(x,y)
       if target=="back" then return submit("back") end
       if target~=nil then return submit("target",{target=target}) end
@@ -379,6 +418,15 @@ return function(
     if session.battle.prompt == "moves" then
       -- Mod path [Gen 3]: a battle extension (a Dynamax scene...) holds the move menu.
       if session.battle.inputHold then return end
+      local form=session.battle.formation
+      local key=form and formationAt(form,x,y)
+      if key then
+        if displayRuntime.ds:pressFormation(session.battle,key) then
+          displayRuntime.haptic("snap")
+          session.dirty=true
+        end
+        return
+      end
       local action = session.battle.actionButtons and session.battle.actionButtons[1]
       if action then
         local hit
@@ -415,7 +463,7 @@ return function(
     if displayRuntime.gen3 or displayRuntime.ds then
       choice = ({ "fight", "party", "item", "run" })[choice]
       if choice=="run" and session.battle.itemUsed then return end
-      if choice == "run" and displayRuntime.ds and session.battle.backToFirst then
+      if choice == "run" and displayRuntime.ds and displayRuntime.ds.four and session.battle.backToFirst then
         if displayRuntime.ds:undoDouble(session.battle) then
           if displayRuntime.touchDispatch then displayRuntime.touchGuard.pending = true end
           displayRuntime.haptic("snap")

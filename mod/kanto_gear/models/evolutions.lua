@@ -19,14 +19,15 @@ function Evolutions.rows(def, generation, options)
       local function item() return options.itemName(generation == 3 and param or evo.item) end
       if method == "LEVEL" or method == "NINJASK" then level()
       elseif method == "ITEM" then add("USE %s", item())
+      elseif method=="TRADE_PARTNER" then add("TRADE FOR %s",options.speciesName(evo.partner))
       elseif method == "TRADE" or method == "TRADE_ITEM" then
         add("TRADE")
         if method == "TRADE_ITEM" or evo.item then add("HOLDING %s", item()) end
       -- Game path [Gen 2/3]: friendship time gates use their native clocks; FireRed/LeafGreen cannot satisfy day/night evolution conditions.
       elseif method == "HAPPINESS" or method == "FRIENDSHIP" or method == "FRIENDSHIP_DAY" or method == "FRIENDSHIP_NIGHT" then
         add("LEVEL UP: FRIENDSHIP %d+", 220)
-        if generation==4 and method=="FRIENDSHIP_DAY" then add("MORNING / DAY")
-        elseif generation==4 and method=="FRIENDSHIP_NIGHT" then add("NIGHT")
+        if generation>=4 and method=="FRIENDSHIP_DAY" then add("MORNING / DAY")
+        elseif generation>=4 and method=="FRIENDSHIP_NIGHT" then add("NIGHT")
         elseif method == "FRIENDSHIP_DAY" then add("GAME CLOCK: 12:00-23:59")
         elseif method == "FRIENDSHIP_NIGHT" then add("GAME CLOCK: 00:00-11:59")
         elseif evo.time == "MORNDAY" then add("MORNING / DAY")
@@ -55,11 +56,12 @@ function Evolutions.rows(def, generation, options)
       elseif method=="PARTY_SPECIES" then add("LEVEL UP"); add("%s IN PARTY",options.speciesName(evo.partner))
       elseif method=="MAGNETIC" or method=="MOSS_ROCK" or method=="ICE_ROCK" then
         add(({MAGNETIC="MAGNETIC FIELD",MOSS_ROCK="MOSS ROCK",ICE_ROCK="ICE ROCK"})[method])
-        add("NOT AVAILABLE IN JOHTO OR KANTO"); blocked=true
+        if generation==4 then add("NOT AVAILABLE IN JOHTO OR KANTO"); blocked=true
+        else add("LEVEL UP") end
       else add("CONDITION NOT AVAILABLE"); known = false end
       -- Game path [Gen 2 vs Gen 3]: Everstone blocks different evolution methods; retain the existing item/trade exceptions of each engine.
-      if generation==4 and method=="SHEDINJA" then add("POKé BALL REQUIRED") end
-      local skipStone=generation==4 and (def.index==64 or method=="ITEM_MALE" or method=="ITEM_FEMALE"
+      if generation>=4 and method=="SHEDINJA" then add("POKé BALL REQUIRED") end
+      local skipStone=generation>=4 and (def.index==64 or method=="ITEM_MALE" or method=="ITEM_FEMALE"
         or method=="HOLD_DAY" or method=="HOLD_NIGHT" or blocked)
       if known and not skipStone and generation > 1 and (method ~= "ITEM" or generation == 3)
           and method ~= "TRADE_ITEM" and not (method == "TRADE" and evo.item) then

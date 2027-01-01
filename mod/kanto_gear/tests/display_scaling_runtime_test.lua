@@ -73,4 +73,27 @@ T.check(not display.cycleSetting({key="image_filter",source={type="choice"}},1),
 up(output,"swapped",true)
 display.optionsChanged({mod="kanto_gear",key="image_filter",value="bilinear"})
 T.eq(up(output,"swapped"),true,"changing only sampling preserves the user's screen swap")
+local reset=up(hook("input.step"),"resetSwapState")
+local session=up(reset,"session")
+for _,gen in ipairs({4,5}) do
+  local cancelled=0
+  display.ds={generation=gen,four=gen==4,menuTouch=function(_,action)
+    if action=="cancel" then cancelled=cancelled+1 end
+  end}
+  options.display_mode="combined"
+  session.displayReady,session.primaryBottomRect,session.touchDown=true,{},{}
+  reset(true)
+  T.check(session.displayReady,"swapping two visible DS views retains command ownership")
+  T.check(not session.primaryBottomRect and not session.touchDown and cancelled==1,
+    "swapping discards the old rectangle and cancels the gesture")
+  display.overlayHidden=true
+  reset(true)
+  T.check(not session.displayReady,"a hidden overlay releases command ownership")
+  display.overlayHidden=false
+  options.display_mode="fullscreen"
+  session.displayReady=true
+  reset(true)
+  T.check(not session.displayReady,"a fullscreen swap must wait for presentation")
+end
+display.ds=nil
 run.release();T.finish("Gear scaling output and touch")

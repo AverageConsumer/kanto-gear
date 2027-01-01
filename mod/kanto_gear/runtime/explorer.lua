@@ -66,9 +66,10 @@ return function(
     if displayRuntime.ds then
       if type(session.localMap) ~= "table" or session.localMap.mapId ~= session.mapId then
         session.localMap = displayRuntime.perf:call("map_overview", displayRuntime.ds.overview, displayRuntime.ds) or false
-        if session.localMap and displayRuntime.ds.four then
+        if session.localMap then
           local ds = displayRuntime.ds
-          ds.attachTerrain = ds.attachTerrain or assert(load(mod:read("adapters/ds/terrain.lua"), "@kanto_gear/adapters/ds/terrain.lua"))()
+          local path=ds.four and "adapters/ds/terrain.lua" or "adapters/ds/unova_terrain.lua"
+          ds.attachTerrain = ds.attachTerrain or assert(load(mod:read(path), "@kanto_gear/"..path))()
           ds.attachTerrain(ds, session.localMap)
         end
       end
@@ -107,7 +108,14 @@ return function(
     if displayRuntime.ds then
       local ds = displayRuntime.ds
       local methods = { WALK = true, SURF = ds:toolUnlocked({ move = "SURF" }) }
-      if ds.four then
+      if ds.generation==5 then
+        local p=ds.game.player
+        local phenomena=p.badges and p.badges[1] or false
+        local rod=ds.inventory and ds.inventory.count(p,447)>0 or false
+        methods["DARK GRASS"],methods.PHENOMENON=true,phenomena
+        methods["SURF RIPPLE"]=phenomena and methods.SURF
+        methods.FISH,methods["FISH RIPPLE"]=rod,phenomena and rod
+      elseif ds.four then
         local moves = ds:routeMoves()
         methods.SURF = moves.surf or ds.game.player.travel == "surf"
         methods["ROCK SMASH"] = moves[85] ~= nil
@@ -134,7 +142,9 @@ return function(
 
   function displayRuntime.explorerWildRows(guide, currentMapId, scope, methods)
     local out, hereOnly = {}, scope ~= "ROUTE"
-    local effort = { WALK = 1, CONTEST = 1, SURF = 2, OLD = 3, GOOD = 3,
+    local effort = { WALK = 1, ["DARK GRASS"] = 1, PHENOMENON = 4,
+      ["SURF RIPPLE"] = 4, FISH = 3, ["FISH RIPPLE"] = 4,
+      CONTEST = 1, SURF = 2, OLD = 3, GOOD = 3,
       SUPER = 3, HEADBUTT = 4, ["RARE TREE"] = 5, ["SECRET TREE"] = 5, ["ROCK SMASH"] = 5, ROAMING = 6 }
     local function easier(a, b)
       if a.rank ~= b.rank then return a.rank < b.rank end
@@ -382,20 +392,21 @@ return function(
     local ds = displayRuntime.ds
     local safari = ds and ds.safariArea and ds:safariArea() or nil
     local safariRevision = safari and ds.safariRevision
-    local period = ds and ds.four and not mapOnly and ds:encounterPeriod() or nil
+    local period = ds and not mapOnly and (ds.four and ds:encounterPeriod() or ds.generation==5 and (ds:season() or "")..":"..(ds.forestKey or "")) or nil
     local sound = ds and ds.four and not mapOnly and ds:regionalSound() or nil
     local swarm = ds and ds.four and not mapOnly and ds:swarmIndex() or nil
-    local visitors = ds and ds.four and not mapOnly and ds:visitorMask() or nil
+    local visitors = ds and (ds.four or ds.generation==5) and not mapOnly and ds:visitorMask() or nil
     local finds = ds and ds.four and not mapOnly and areaEnabled and session.page == "LOCAL"
+    local fieldRevision = ds and ds.fieldRevision
     local cached = explorer.data
     -- ponytail: a half-second snapshot avoids rebuilding encounter tables on
     -- every player step; invalidate immediately if live mutation needs it.
     if not cached or cached.finds ~= finds or cached.mapId ~= id or cached.safari ~= safari or cached.period ~= period or now - cached.at >= 0.5
-        or cached.safariRevision ~= safariRevision or cached.swarm ~= swarm or cached.sound ~= sound or cached.visitors ~= visitors
+        or cached.fieldRevision ~= fieldRevision or cached.safariRevision ~= safariRevision or cached.swarm ~= swarm or cached.sound ~= sound or cached.visitors ~= visitors
         or cached.guideEnabled ~= guideEnabled
         or cached.areaEnabled ~= areaEnabled
         or (cached.mapOnly == true) ~= (mapOnly == true) then
-      cached = { mapId = id, at = now, finds = finds, safari = safari, safariRevision = safariRevision, period = period, sound = sound, visitors = visitors, swarm = swarm,
+      cached = { mapId = id, at = now, fieldRevision = fieldRevision, finds = finds, safari = safari, safariRevision = safariRevision, period = period, sound = sound, visitors = visitors, swarm = swarm,
         region = safari and ds:text(429, 16 + safari),
         mapOnly = mapOnly == true,
         guideEnabled = guideEnabled, areaEnabled = areaEnabled,
@@ -490,7 +501,7 @@ return function(
     end
     for _, row in ipairs(allTrainers) do
       local actor = mapActor(row, row.id, "trainer")
-      row.mapVisible = not actor or actor.visible ~= false
+      row.mapVisible = not row.absent and not (row.storyTrainer and row.done) and (not actor or actor.visible ~= false)
       if actor then
         row.actor = actor
         row.x, row.y, row.facing = actor.x, actor.y, actor.facing
@@ -498,6 +509,7 @@ return function(
       end
       row.key = "trainer:" .. tostring(row.id or row.label)
     end
+    local trainers = ds and ds.generation==5 and ds:trainerEntries(allTrainers) or allTrainers
     local enhanced = assist("hidden_items")
     local canScan = not enhanced and assist("item_radar") and hasItemfinder()
     if explorer.scanMapId ~= id then
@@ -505,14 +517,17 @@ return function(
         id, nil, {}
     end
     local hg=displayRuntime.ds and displayRuntime.ds.four and displayRuntime.ds
-    local pos = hg and explorer.scanOrigin or player
+    local pos = ds and explorer.scanOrigin or player
     local scanProgress = explorer.scanFrame
       and math.min(1, explorer.scanFrame / RADAR_FRAMES) or nil
     for _, row in ipairs(allItems) do
-      if row.gift and (row.mapId == nil or row.mapId == id) then
+      -- A recorded DS story gift may have no actor. Falling back to the
+      -- receipt itself makes a hidden pin intercept taps at its old tile.
+      if row.gift and not row.stepGift and not (ds and row.mapVisible == false)
+          and (row.mapId == nil or row.mapId == id) then
         -- Offer rows have a unique receipt id. The walking layer groups
         -- them by the live actor id, even when a single NPC offers several.
-        if hg and row.actorId then
+        if ds and row.actorId then
           row.actor = { id=row.actorId, x=row.x, y=row.y, visible=row.mapVisible, sprite=row.sprite }
         else
           row.actor = mapActor(row, row.actorId, "gift")
@@ -528,8 +543,8 @@ return function(
           and row.available ~= false
           and row.x and row.y and pos and pos.mapId == id and (row.mapId == nil or row.mapId == id)
           and (displayRuntime.gen3 and displayRuntime.gen3:itemfinderReached(pos.x, pos.y, row, scanProgress)
-            or hg and hg:dowsingReached(pos.x,pos.y,row.x,row.y,scanProgress)
-            or not hg and not displayRuntime.gen3 and Area.itemfinderScanReached(pos.x, pos.y, row.x, row.y, scanProgress)) then
+            or ds and ds:dowsingReached(pos.x,pos.y,row.x,row.y,scanProgress)
+            or not ds and not displayRuntime.gen3 and Area.itemfinderScanReached(pos.x, pos.y, row.x, row.y, scanProgress)) then
         explorer.scanRevealed[row.key] = true
       end
       row.scanned = canScan and row.available ~= false
@@ -540,7 +555,7 @@ return function(
       row.displayLabel = row.kind == "hidden" and not enhanced and not row.done
           and not row.scanned
         and THEME:translate("HIDDEN SIGNAL") or row.label
-      row.location = row.giver or row.repeatable and "RENEWABLE" or row.status == "LATER" and "STORY EVENT"
+      row.location = row.stepGift and "STORY EVENT" or row.giver or row.repeatable and "RENEWABLE" or row.status == "LATER" and "STORY EVENT"
         or row.status == "NOT TRACKED" and "NOT TRACKED"
         or (row.kind == "hidden" and not enhanced and not row.done
           and not row.scanned
@@ -615,7 +630,7 @@ return function(
     local source = view == "wild" and wild
       or view == "items" and allItems
       or view == "fruit" and cached.fruits
-      or view == "trainers" and allTrainers or {}
+      or view == "trainers" and trainers or {}
     local perPage = THEME.style == "hgss" and THEME.hgss.explorerPerPage
       and THEME.hgss:explorerPerPage(view, #source) or (view == "wild" and 4 or math.max(1, #source))
     local pages = math.max(1, math.ceil(#source / perPage))
@@ -629,10 +644,22 @@ return function(
       if row.key == explorer.selected then selected = row break end
     end
     if not mapOnly and explorer.selected and not selected then explorer.selected = nil end
+    -- Use the bag's cached artwork only for visible cards. In particular
+    -- never expose a hidden pickup through its sprite before discovery.
+    if ds and ds.itemIcon and view=="items" and not mapOnly and not explorer.mapFull then
+      local function artwork(row)
+        if row.kind=="item" and row.itemId and ds.data.items[row.itemId] then
+          row.itemSprite=ds:itemIcon(row.itemId)
+        end
+      end
+      if selected then artwork(selected) else
+        for _,row in ipairs(rows) do artwork(row) end
+      end
+    end
 
     local markers, selectedMarker, escalators = {}, nil, {}
     for _, marker in ipairs(overview.markers or {}) do
-      if marker.kind=="sign" and displayRuntime.ds and explorer.mapFull then
+      if (marker.kind=="sign" or marker.kind=="cannon") and displayRuntime.ds and explorer.mapFull and not marker.hitOnly then
         markers[#markers+1]=marker
       elseif marker.kind == "warp" then
         local exit, _, escalator
@@ -658,7 +685,10 @@ return function(
     end
     for _, row in ipairs(mapItems) do
       local point = row.entrance or row
-      if (row.remote or row.mapVisible ~= false) and point.x ~= nil and point.y ~= nil then
+      -- A battle and its reward share a trigger. Show the alert by
+      -- default and the reward pin when its card is selected.
+      if (row.remote or row.mapVisible ~= false and (not row.battleId or row == selected))
+          and point.x ~= nil and point.y ~= nil then
         local marker = { kind = row.kind, x = point.x, y = point.y, entrance = row.entrance ~= nil,
           found = row.done, scanned = row.scanned, source = row,
           gift = not row.remote and row.gift, actor = not row.remote and (row.actor or row), state = row.done and "beaten" or "open" }
@@ -675,13 +705,17 @@ return function(
       end
     end
     for _, row in ipairs(allTrainers) do
-      if row.mapVisible ~= false and row.x ~= nil and row.y ~= nil then
+      local rewardSelected = selectedMarker and selectedMarker.source.battleId and selectedMarker.source.battleId == row.id
+      if not rewardSelected and row.mapVisible ~= false and row.x ~= nil and row.y ~= nil then
         local marker = { kind = "trainer", x = row.x, y = row.y,
           actor = row.actor or row, battleReady = battleReady(row),
           state = row.rematch and "open" or row.missed and "missed" or row.done and "beaten" or "open",
           source = row }
         markers[#markers + 1] = marker
-        if row == selected then selectedMarker = marker end
+        -- Consecutive story battles share the first opponent's map pin.
+        if row == selected or (selected and selected.triggerId and selected.triggerId == row.id) then
+          selectedMarker = marker
+        end
       end
     end
 
@@ -742,7 +776,11 @@ return function(
     end
     local route = cached.region or displayRuntime.explorerLocationName(id)
     local model = {
-      canPickUp = hg and hg.route and selected and not overview.disabled and not overview.cave
+      canPickUp = displayRuntime.ds and displayRuntime.ds.unovaRoute and selected and selectedMarker and not selected.remote
+        and (view=="items" and (selected.kind=="item" or selected.kind=="hidden"
+          and displayRuntime.travelTargets.pickup(selected)~=nil) or view=="wild" and selected.kind=="pokemon" and selected.dsGift)
+        and not selected.done and selected.available~=false and not overview.disabled and not overview.cave and assist("area_map")
+        or hg and hg.route and selected and not overview.disabled and not overview.cave
         and assist("area_map") and (view=="fruit" and selected.apricorn and selectedMarker
         and selected.status=="READY TO PICK" or view == "items"
         and (selected.remote and displayRuntime.travelTargets.pickup(selected)~=nil
@@ -769,10 +807,11 @@ return function(
       detailPages = assist("encounter_details") and selected and selected.detailPages or 1,
       enhanced = enhanced,
       canScan = canScan and assist("area_map"), encounterDetails = assist("encounter_details"),
+      coasterReady = overview.mapId=="ZONE_63" and explorer.mapFull and displayRuntime.coasterReady,
       scanHint = canScan and not explorer.scanHintSeen,
       scanProgress = scanProgress,
-      scanReach = hg and hg.dowsingReach,
-      scanOrigin = hg and explorer.scanOrigin,
+      scanRadius = ds and ds:dowsingRadius(),
+      scanOrigin = ds and explorer.scanOrigin,
       showMapStats = areaEnabled,
       guideEnabled = guideEnabled, areaEnabled = areaEnabled,
       emptyHint = displayRuntime.discoveryMode() == "vanilla" and "NO KNOWN POKEMON HERE" or nil,
@@ -782,7 +821,7 @@ return function(
         or displayRuntime.discoveryMode() == "vanilla" and tostring(itemProgress.done)
         or THEME:format("%d/%d", itemProgress.done, itemProgress.total)),
       itemProgress = itemProgress,
-      trainersText = progress(allTrainers),
+      trainersText = progress(trainers),
       wildText = (function()
         local caught = 0
         for _, row in ipairs(wild) do if row.caught then caught = caught + 1 end end
@@ -798,6 +837,9 @@ return function(
         compat.drawMapMarker(x, y, tileSize / 16, true, player.facing)
       end,
       drawTrainer = function(marker, x, y, tileSize)
+        -- Keep the alert over the walkable event tile without inventing
+        -- a live actor. The trainer card still shows the opponent.
+        if marker.source and marker.source.storyTrainer and explorer.mapFull then return end
         if displayRuntime.gen3 and not mapOnly and marker.actor and displayRuntime.gen3:drawExplorerSprite(
             render.G,marker.actor,marker.actor.facing,x,y-tileSize/2,tileSize,
             marker.state~="open" and {0.45,0.45,0.45,1} or nil) then return end
@@ -827,6 +869,11 @@ return function(
           uncaught and { 0.52, 0.52, 0.52, 1 } or nil)
       end,
     }
+    if not mapOnly and ds and ds.unovaRoute and displayRuntime.unovaPickupSteps then
+      local item=model.canPickUp and not model.mapFull and session.page=="LOCAL" and selected
+      model.pickupSteps,model.pickupReason=displayRuntime.unovaPickupSteps(item)
+      if model.pickupSteps==false then model.canPickUp=false end
+    end
     -- A rebuilt model has no painted layout yet. Resolve the visible
     -- border now so its actors do not disappear for one refresh cycle.
     if not mapOnly and model.mapFull and overview.connectedLand and THEME.hgss.explorerWalkLayout then

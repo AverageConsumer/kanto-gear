@@ -12,6 +12,39 @@ return function(compat, display, session)
 
   Targets.visible = visible
 
+  -- Project a live or detached actor through the same visibility rules.
+  function Targets.unovaActor(ds,p,zone,obj)
+    if not obj.script or obj.script<=0 or obj.passable then return end
+    local game,px,py=ds.game,obj.x,obj.y
+    local sprite,boulder,talk
+    -- Story actors can inherit their model from the zone. Skip
+    -- hidden actors, items and scenery already handled by the guide.
+    local original = zone and zone.actors and zone.actors[obj.id]
+    sprite = obj.look or obj.model or original and original.model
+    if obj.rail then
+      local rails=ds.unovaRails
+      if rails and rails.spot then px,py=rails.spot(game.field,p,obj.x,obj.y,obj.rail)
+      else px=nil end
+    end
+    if obj.script==10000 and (obj.model==8195 or obj.model==8197) and not obj.rail then
+      boulder=game.field.solids and game.field.solids[obj.model]
+    end
+    -- Opelucid stores its version-specific leader in a textureless slot.
+    local leader=p.map=="zone:121" and obj.id==4 and obj.script==1 and obj.model==162
+    if leader then sprite=game.version=="white" and 92 or 180 end
+    -- The castle dragons use event billboards instead of actor textures.
+    -- The player's dragon is actor 4 in either edition.
+    local dragon=p.map=="zone:278" and (obj.id==4 and obj.script==8 and obj.model==163
+      or obj.id==5 and obj.script==7 and obj.model==162)
+    if dragon then
+      sprite=(obj.id==4)==(game.version=="black") and "RESHIRAM" or "ZEKROM"
+    end
+    talk = px and py and not obj.hidden and obj.kind~="stone"
+      and obj.kind~="gift" and (obj.script<7000 or obj.script>7305)
+      and sprite and (boulder or obj.look or leader or dragon or (obj.texture or 0)>0)
+    if talk then return px,py,sprite,boulder end
+  end
+
   local function field()
     return session.game.overworld or session.game.world
   end
@@ -104,7 +137,7 @@ return function(compat, display, session)
         tostring(npc.graphicsId or actor.spriteId),ready and "!" or ""},":")
     end
     local ds = display.ds
-    if ds and ds.four and ds.origin and ds.origin.mapId == session.mapId then
+    if ds and (ds.four or ds.unovaRoute) and ds.origin and ds.origin.mapId == session.mapId then
       local game = ds.game
       local p = game.player
       -- DSWorldAPI keys the guide by map and object ID. Follow the live
@@ -114,10 +147,29 @@ return function(compat, display, session)
         if (m.kind=="trainer" or m.gift) and m.actor and type(m.actor.id)=="string"
             and m.actor.id:sub(1,#prefix)==prefix then replaced[model.groups[i]]=true end
       end
-      for _,obj in ipairs(game.world:objects(p.map)) do
-        if obj.script and obj.script > 0 and not obj.passable
-            and game.world:level(p.map,obj,p.y) then
-          local x,y = obj.x-ds.origin.x,obj.z-ds.origin.y
+      local objects = ds.four and game.world:objects(p.map) or game.field:actors(p)
+      local zone = not ds.four and game.field:zone(p.map)
+      if not ds.four and ds.filledRocks then
+        for _,rock in ipairs(ds:filledRocks(session.mapId) or {}) do
+          people[#people+1]=rock
+          keys[#keys+1]="filled:"..rock.x..":"..rock.y
+        end
+      end
+      for _,obj in ipairs(objects) do
+        local talk = obj.script and obj.script > 0 and not obj.passable
+        local sprite, boulder = obj.sprite
+        local px,py=obj.x,ds.four and obj.z or obj.y
+        local crystal=not ds.four and obj.kind=="stone" and obj.stone~=nil and not obj.hidden
+        if crystal then
+          talk=true
+        elseif talk and ds.four then
+          talk = game.world:level(p.map,obj,p.y)
+        elseif talk then
+          px,py,sprite,boulder=Targets.unovaActor(ds,p,zone,obj)
+          talk=px and py
+        end
+        if talk then
+          local x,y = px-ds.origin.x,py-ds.origin.y
           local cell = y*model.overview.width+x
           if x>=0 and y>=0 and x<model.overview.width and y<model.overview.height
               and not model.taken[cell] and not model.peopleAtCell[cell] then
@@ -127,8 +179,23 @@ return function(compat, display, session)
             local ready=entry and entry.kind=="trainer" and entry.battleReady
             local state=entry and entry.state or "open"
             people[#people+1] = {kind="person",state=state,npc=obj,script=obj.script,x=x,y=y,battleReady=ready,
-              previous=previousCell(obj,x,y),source={sprite=obj.sprite,facing=obj.dir}}
-            keys[#keys+1] = table.concat({tostring(obj.id),tostring(obj),obj.script,x,y,tostring(obj.sprite),tostring(obj.dir),state,ready and "!" or ""},":")
+              crystal=crystal,boulder=boulder,previous=not crystal and not boulder and previousCell(obj,x,y),source={sprite=sprite,facing=obj.dir}}
+            -- Game5 rebuilds moved actor records on every read.
+            local identity = ds.four and tostring(obj) or tostring(obj.kind)
+            keys[#keys+1] = table.concat({tostring(obj.id),identity,obj.script,x,y,tostring(sprite),tostring(obj.dir),state,ready and "!" or ""},":")
+          end
+        end
+      end
+      -- A Castelia walker only accepts A while stopped beside the
+      -- player. Passing background pedestrians must not intercept taps.
+      local street=not ds.four and game.field.street
+      if street and street.id==game.field.activeStreet and p.map==game.field:mapName(street.id) then
+        for i,a in ipairs(street.slots or {}) do
+          if a.active and a.script and math.abs(a.x-p.x)+math.abs(a.y-p.y)==1 then
+            local x,y=a.x-ds.origin.x,a.y-ds.origin.y
+            people[#people+1]={kind="person",state="open",npc=a,script=a.script,streetSlot=i,
+              x=x,y=y,source={sprite=a.model,facing=a.dir}}
+            keys[#keys+1]=table.concat({"street",i,a.id,a.script,x,y,a.model,a.dir},":")
           end
         end
       end

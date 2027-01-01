@@ -75,14 +75,16 @@ function Session:context()
   local player = ds and self.game.player or self.game.session or self.game.save and self.game.save.player or {}
   return { game = self.game, data = not ds and self.game.data or nil, version = id.version,
     name = id.name, trainerId = player.trainerId or player.id,
-    gender = player.gender, gen = id.generation }
+    gender = id.gender or player.gender, gen = id.generation }
 end
 function Session:foreign()
   local c, game = self.client, self.game
   local union = package.loaded["src.core.game3.link.union_room"]
   local link = package.loaded["src.core.game3.link"]
   -- Game path [Gen 3]: a native Union Room/link session already owns the connection; Gear must not start a competing activity.
-  if game.unionPresence or (self.identity().generation == 3
+  -- The DS hosts own the connection as soon as the Union Room opens,
+  -- before a plaza join is visible to the shared client.
+  if game.unionRoom or game.unionUi or game.unionPresence or (self.identity().generation == 3
       and ((union and union.isActive()) or (link and link.link))) then return true end
   if c.tournament() or c.group() or c.direct() then return true end
   local join = c.plazaJoinInfo("union")

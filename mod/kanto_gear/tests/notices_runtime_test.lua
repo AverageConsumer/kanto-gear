@@ -240,6 +240,13 @@ end
 local function send(action, x, y) touch(action .. "," .. x .. "," .. y, 240, 216) end
 local function settleDrawer() now = now + 0.3; display.tickNotices(now) end
 drawerReady(true)
+session.page="LOCAL"
+T.check(not display.noticeShadeTouch("down",120,24), "Explorer owns the first pixel of the map")
+T.check(not display.noticeShadeTouch("down",120,28), "Explorer owns the center of the first tile")
+T.check(display.noticeShadeTouch("down",120,23), "the header above the map can open notices")
+display.noticeShadeTouch("cancel")
+settleDrawer()
+drawerReady(true)
 send("down", 120, 10); send("move", 120, 110)
 T.eq(display.notices.shade.height, 100, "the drawer follows the finger before release")
 send("up", 120, 110)

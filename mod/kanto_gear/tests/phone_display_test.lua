@@ -1,5 +1,40 @@
 -- Protocol, pairing, bounded transport and disconnect behavior without a ROM.
 local root = os.getenv("KANTO_GEAR_MOD_PATH") or "mod/kanto_gear"
+-- A disconnected viewer must not obscure the native DS recovery path.
+for _,gen in ipairs({4,5}) do
+  local setup=assert(loadfile(root.."/runtime/display_control.lua"))()
+  local hooks,game={}, {mode="field"}
+  if gen==5 then game.menu={} end
+  local settings={display_mode="phone",combined_layout="vertical"}
+  function settings:set(key,value) self[key]=value end
+  local host={generation=gen,options=settings,events={on=function()end},
+    hooks={wrap=function(_,key,fn) hooks[key]=fn end}}
+  local theme={displayMode=function()return settings.display_mode end}
+  local display={ds={generation=gen,four=gen==4},sourceGame=game,phoneStatus={},
+    Phone={drawStatus=function()return {} end},gearModules={anyShown=function()return false end}}
+  setup(nil,theme,nil,nil,nil,nil,nil,display,nil,nil,nil,nil,host,nil,nil,nil,{},nil,{active=true})
+  local function card()
+    hooks["render.hud"](function()end,game,{})
+    return display.phoneStatusLayout
+  end
+  assert(card())
+  if gen==5 then game.mode="menu" else game.menu={} end
+  assert(not card())
+  game.mode="options"
+  game.menu.recomp={}
+  assert(not card())
+  local function options(g)
+    return hooks["ui.options.rows"](function(_,rows)return rows end,g,{})
+  end
+  assert(#options({})==0)
+  local row=assert(options(game)[1])
+  assert(row.id=="kanto_gear.one_screen" and row.value()=="USE ONE SCREEN")
+  local updates=0
+  display.updatePhone=function() updates=updates+1 end
+  row.activate()
+  assert(settings.display_mode=="combined" and settings.combined_layout=="auto")
+  assert(row.value()=="COMBINED" and #options(game)==0 and updates==1)
+end
 local Phone = assert(loadfile(root .. "/phone/display.lua"))()
 local bit = require("bit")
 local now, incoming = 0, {}

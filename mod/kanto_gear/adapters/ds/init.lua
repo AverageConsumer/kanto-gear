@@ -17,6 +17,48 @@ local function optional(name)
   return ok and value or nil
 end
 
+-- In 0.4.35 the Route 18 ranger sets his introduction flag between the
+-- question and the choice. Recover the last displayed page only at this
+-- choice. The native handler still asks, branches and awards the egg.
+local eggGames=setmetatable({}, {__mode="k"})
+local eggChoice
+function DS:guardEggChoice(commands)
+  local choose=commands and commands[0x47]
+  if type(choose)~="function" then return end
+  eggGames[self.game]=true
+  if choose==eggChoice then return end
+  eggChoice=function(s)
+    local g=s.g
+    if not s.prompt and eggGames[g] and s.zone and s.zone.id==388 and s.member==776
+        and s.entry==1 and s.at==0x6a and s.r and s.r.u16(0x66)==0x23
+        and s.r.u16(0x68)==314 and g.page and g.page[1] then
+      s.prompt=table.concat(g.page," ")
+      s.asker={speaker=g.balloon,top=g.balloonTop}
+    end
+    return choose(s)
+  end
+  commands[0x47]=eggChoice
+end
+
+-- Marvelous Bridge stores the facing in a temporary variable. 0.4.35
+-- reads that operand as a literal. Reuse its native placement routine.
+local bridgeGames=setmetatable({}, {__mode="k"})
+local bridgeCommand
+function DS:guardBridgeFacing(commands,stop)
+  local original=commands and commands[0x6d]
+  if type(original)~="function" or not stop or type(stop.place)~="function" then return end
+  bridgeGames[self.game]=true
+  if original==bridgeCommand then return end
+  bridgeCommand=function(s)
+    if bridgeGames[s.g] and s.zone and s.zone.id==263 and s.member==526
+        and s.entry==1 and s.r.u16(s.at+10)>=0x8000 then
+      return stop.place(s,s:value(),s:value(),s:value(),s:value(),s:value())
+    end
+    return original(s)
+  end
+  commands[0x6d]=bridgeCommand
+end
+
 local function clear(value) for key in pairs(value) do value[key] = nil end end
 
 local function replace(target, source)
@@ -66,6 +108,26 @@ function DS.new(game, mod, version, translate)
     end
   else
     self.lifecycle = optional("src.core.game5.Lifecycle")
+    self.unovaItems = optional("src.core.game5.battle.Items")
+    self.unovaRules = optional("src.core.game5.battle.Rules")
+    self.unovaRails = optional("src.core.game5.field.Rails")
+    self.unovaRide = optional("src.core.game5.field.Ride")
+    self.unovaMoves = optional("src.core.game5.field.Moves")
+    self.unovaDive = optional("src.core.game5.field.Dive")
+    self.unovaDark = optional("src.core.game5.field.Dark")
+    self.unovaServices = optional("src.core.game5.Services")
+    self.unovaWorld = optional("src.world.game5.WorldAPI")
+    self.unovaStory = optional("src.core.game5.Story")
+    self.unovaRewards = optional("src.core.game5.script.Rewards")
+    self.unovaCity = optional("src.core.game5.field.BlackCity")
+    local commands=optional("src.core.game5.script.Commands")
+    self:guardEggChoice(commands)
+    self:guardBridgeFacing(commands,optional("src.core.game5.script.SubwayStop"))
+    self.unovaCannons = optional("src.core.game5.field.Cannons")
+    self.unovaLifts = optional("src.core.game5.field.Lifts")
+    self.unovaIce = optional("src.core.game5.field.IceGym")
+    self.unovaSand = optional("src.core.game5.field.RelicCastle")
+    self.unovaRoute = optional("src.core.game5.field.Route")
   end
   self.save = { generation = self.generation, version = version, party = {}, inventory = {}, bagOrder = {},
     player = {}, pokedex = { seen = {}, owned = {} }, visited = self.visited, flags = {} }
@@ -143,7 +205,7 @@ function DS:buildData()
     else move = self.game.battle.data:move(number) end
     local power, accuracy = tonumber(move.power) or 0, tonumber(move.accuracy) or 0
     return { id = id, index = number, name = move.name, type = self.records.types[move.type or move.kind],
-      description = self.four and self:text(749, number) or nil,
+      description = self:text(self.four and 749 or 202, number),
       category = self.records.categories[move.category], power = power > 1 and power or 0,
       accuracy = accuracy > 0 and accuracy <= 100 and accuracy or nil, pp = move.maxPP or move.pp }
   end)
@@ -156,9 +218,11 @@ function DS:buildData()
       pocket = info and info.pocket
     end
     local kind = POCKETS[self.generation][pocket] or "ITEM"
-    if not self.four and id:match("_BALL$") and kind == "ITEM" then kind = "BALL" end
+    -- Unova keeps capture balls in Items. Held items like Smoke Ball
+    -- share the suffix, but only capture balls have item kind 4.
+    if info and info.kind == 4 and kind == "ITEM" then kind = "BALL" end
     local text = self:text(self.four and 221 or 53, number)
-    local machine = self.four and self.inventory.move and self.inventory.move(number)
+    local machine = self.four and self.inventory.move and self.inventory.move(number) or info and info.machine
     return { id = id, index = number, name = name, pocket = kind,
       teaches = machine and self.records.name(self.game,"move",machine) or nil, keyItem = kind == "KEY_ITEM",
       description = text and text:gsub("%s+", " ") or nil }
@@ -170,7 +234,7 @@ function DS:buildData()
   self.data = data
 end
 
-function DS:levelMoves(number)
+function DS:levelMoves(number,form)
   local out = {}
   local function add(level, move)
     local name = self.records.name(self.game, "move", move)
@@ -184,7 +248,7 @@ function DS:levelMoves(number)
       add(math.floor(entry / 512), entry % 512)
     end
   else
-    for _, entry in ipairs(self.game.battle.data:personal(number).learn) do add(entry.level, entry.id) end
+    for _, entry in ipairs(self.game.battle.data:personal(number,form).learn) do add(entry.level, entry.id) end
   end
   return out
 end
@@ -193,10 +257,19 @@ end
 -- learnsets. Their names, pictures and Dex numbers still use species IDs.
 function DS:formData(species, form)
   local base = self.data.pokemon[species]
-  if not (self.four and base and base.index and type(form) == "number" and form > 0 and self.buildForm) then return base end
+  if not self.four and self.generation~=5 then return base end
+  if not (base and base.index and type(form) == "number" and form > 0 and self.buildForm) then return base end
   local number = base.index
   local cached = self.formRows[number]
   if cached and cached[form] then return cached[form] end
+  if self.generation==5 then
+    local data=self.game.battle.data
+    if form%1~=0 or form>=(data:personal(number).forms or 1) then return base end
+    cached=cached or {}
+    cached[form]=self.buildForm(species,number,form)
+    self.formRows[number]=cached
+    return cached[form]
+  end
   local Forms = optional("src.core.game4.Forms")
   if not Forms or Forms.valid(number, form) ~= form then return base end
   local index = Forms.index(number, form)
@@ -218,8 +291,14 @@ end
 function DS:research(number, row, form, index)
   local banks = self.four and { kind = 816, height = 815, weight = 813,
     text = self.game.cart.version=="soulsilver" and 804 or 803 }
-    or { kind = 260, height = 245, weight = 268, text = 235 }
+    or { kind = 260, height = 245, weight = 268, text = self.game.cart.version=="white" and 235 or 236 }
   local function clean(bank)
+    if self.generation==5 and form and form>0 and (bank==banks.height or bank==banks.weight) then
+      local info=optional("src.core.game5.menu.DexInfo")
+      local at=info and info.metric and info.metric(self.game,number,form)
+      local value=at and self:text(bank,at)
+      if value and not value:find("?",1,true) then return value end
+    end
     local value = self:text(bank, number)
     return value and value:gsub("%s+", " "):gsub("^ ", "") or nil
   end
@@ -229,7 +308,24 @@ function DS:research(number, row, form, index)
       return { dex = number, kind = kind and kind:gsub(" Pok.+mon$", ""), heightText = clean(banks.height),
         weightText = clean(banks.weight), text = clean(banks.text) }
     end,
-    tmhm = self.four and function()
+    tmhm = function()
+      if self.generation==5 then
+        local out,cart={},self.game.cart
+        -- TM93–95 follow the other key items in the bag. Show them
+        -- before the six HMs and use the game's own compatibility bits.
+        local function machines(first,last)
+          for item=first,last do
+            if self.inventory.learns(cart,number,item) then
+              local move=self.inventory.info(cart,item).machine
+              out[#out+1]=self.records.name(self.game,"move",move)
+            end
+          end
+        end
+        machines(328,419)
+        machines(618,620)
+        machines(420,425)
+        return out
+      end
       local out, record = {}, { species = number, form = form, moves = {} }
       for item = 328, 427 do
         if self.inventory.canTeach(self.game.cart, item, record) then
@@ -239,12 +335,12 @@ function DS:research(number, row, form, index)
       end
       return out
     end,
-    evolutions = self.four and function()
+    evolutions = function()
       self.readEvolutions = self.readEvolutions or assert(load(self.mod:read("adapters/ds/evolutions.lua"),
         "@kanto_gear/adapters/ds/evolutions.lua"))()
       return self.readEvolutions(self,number)
     end,
-    learnset = function() return self:levelMoves(index or number) end,
+    learnset = function() return self:levelMoves(index or number,form) end,
   }
   return setmetatable(row, { __index = function(owner, key)
     if not build[key] then return nil end
@@ -312,7 +408,20 @@ function DS:describe(kind, id)
   return self.described[key] or {}
 end
 
+-- Game5 Records reports base PP even when PP Ups are present.
+local function unovaPP(self,moves,mon)
+  local data=self.generation==5 and self.game.battle and self.game.battle.data
+  if not (data and data.pp and mon and mon.moves) then return end
+  for i,row in ipairs(moves or {}) do
+    local move=mon.moves[i]
+    if move and ((move.ppUps or 0)>0 or self.ppBattle) and move.id==self:number("move",row.id) then
+      row.maxPp,row.ppUps=data:pp(move),move.ppUps
+    end
+  end
+end
+
 function DS:mon(native, row)
+  unovaPP(self,row.moves,native)
   local mon = self.mons[native]
   if not mon then mon = {}; self.mons[native] = mon end
   local egg = row.isEgg == true
@@ -356,7 +465,7 @@ function DS:refreshParty(player)
   for slot, native in ipairs(player.party or {}) do
     if rows[slot] then
       local mon = self:mon(native, rows[slot])
-      if self.four and mon.isEgg then
+      if mon.isEgg then
         estimates = estimates or {}
         mon.eggCycles, mon.hatchSteps = self:eggProgress(player, native, estimates)
       end
@@ -400,7 +509,50 @@ function DS:dexReader()
   return self.dexBook
 end
 
+local SEASONS = { "SPRING", "SUMMER", "AUTUMN", "WINTER" }
+
+-- The English BW form-name table ends before the new Unova variants.
+local unovaAlternate = { [550]="Blue-Striped Form", [555]="Zen Mode", [648]="Pirouette Forme" }
+
+local function unovaLooks(ds,species)
+  local p=ds:player()
+  local id=p and ds:number("species",species)
+  local key=tostring(id)
+  if not id or not (p.seen and p.seen[key] or p.caught and p.caught[key]) then return end
+  local forms=optional("src.core.game5.menu.DexForms")
+  local info=optional("src.core.game5.menu.DexInfo")
+  if not (forms and forms.entries and info and info.metric) then return end
+  if ds.dexOwner~=p then ds.dexOwner,ds.dexLooks=p,{} end
+  local shown=p.dexShown and p.dexShown[key]
+  local plain=p.seenForms and p.seenForms[key]
+  local shiny=p.seenShinyForms and p.seenShinyForms[key]
+  local looks=p.seenLooks and p.seenLooks[key]
+  local cached=ds.dexLooks[id]
+  if cached and cached.plain==plain and cached.shiny==shiny and cached.looks==looks
+      and cached.form==(shown and shown.form) and cached.look==(shown and shown.look) then return cached.rows end
+  local entries,first=forms.entries(ds.game,id)
+  local rows={}
+  -- Start with the host's displayed look without changing the saved preference.
+  for i=1,#entries do
+    local e=entries[(first+i-2)%#entries+1]
+    local label
+    if e.kind=="form" then
+      label=ds:text(244,info.metric(ds.game,id,e.form))
+      if id==585 or id==586 then label=SEASONS[e.form+1]
+      elseif id==201 then label=e.form==26 and "!" or e.form==27 and "?" or string.char(65+e.form) end
+      if not label and e.form==1 then label=unovaAlternate[id] end
+      if not label or label=="One form" then label=species.." "..(e.form+1) end
+    elseif e.kind=="gender" then label=ds:text(234,114+e.gender) end
+    rows[i]={species=species,form=e.form,gender=e.gender==1 and "F" or "M",shiny=e.shiny,
+      label=(e.shiny and "* " or "")..(label or ds:text(70,id) or species)}
+  end
+  if #rows==0 then return end
+  ds.dexLooks[id]={rows=rows,plain=plain,shiny=shiny,looks=looks,form=shown and shown.form,look=shown and shown.look}
+  return rows
+end
+
 function DS:dexForms(species)
+  if self.generation==5 then return unovaLooks(self,species) end
   local book=self:dexReader()
   local id=book and self:number("species",species)
   if not id or not book:seen(id) then return end
@@ -428,6 +580,19 @@ end
 -- and all other filters, substituting a single matching recorded form.
 local changingTypes = { [351]=true, [413]=true, [492]=true }
 function DS:dexMatches(national, query, numbered)
+  if self.generation==5 then
+    local search=self:unovaSearch()
+    if not search then return {} end
+    local regional={}
+    for id in pairs(numbered) do regional[#regional+1]=id end
+    local ctx={player=self:player(),cart=self.game.cart,battle=self.game.battle,
+      regional=regional,national=national,dex={filters=query},dexOrders=self.dexOrders}
+    -- Search.find also returns a scan length. Gear's second return value
+    -- is a form override table, so return just the ordered species.
+    local ids=search.find(ctx)
+    self.dexOrders=ctx.dexOrders
+    return ids
+  end
   local book = self:dexReader()
   local found = book:search(national, query)
   if query.type1 == 17 and query.type2 == 17 then return found end
@@ -463,9 +628,15 @@ end
 
 -- Use the host audio mixer so mute, SFX gain and replacement cries
 -- apply just as in the game's Pokédex. Never trigger a recorded Chatot.
-function DS:dexCry(id)
+function DS:canPlayCry(id)
   local audio=self.game.audio
-  if not audio or not audio.archive or not audio.cry or not audio.cryPlaying then return end
+  return audio and audio.archive and audio.cry and audio.cryPlaying
+    and id and id>0 and id<=(audio.maxSpecies or 493) or false
+end
+
+function DS:dexCry(id)
+  if not self:canPlayCry(id) then return end
+  local audio=self.game.audio
   local voice={id=id,audio=audio}
   local ok,bytes=pcall(function() return require("src.mods.DSAudio").cry(audio,id) end)
   if ok and type(bytes)=="string" and #bytes>=16 then voice.bytes=bytes end
@@ -505,15 +676,59 @@ local function paintDex(view,draw)
     G.reset()
     G.setCanvas(view.image)
     G.clear(0,0,0,0)
-    draw(view,view:kit())
+    draw(view,view.kit and view:kit())
   end)
   G.pop()
   if not ok then error(err) end
 end
 
+function DS:unovaSearch()
+  local p=self.generation==5 and self:player()
+  if not p or not p.dexUpgrade then return end
+  if self.searchModule==nil then
+    self.searchModule=optional("src.core.game5.menu.DexSearch") or false
+  end
+  return self.searchModule
+end
+
+local function unovaEditor(ds,criteria)
+  local search=ds:unovaSearch()
+  if not search then return end
+  local g=ds.game
+  local view={player=ds:player(),cart=g.cart,font=g.font,text=g.text,time=0,
+    audio={effect=function() end},want={order=0}}
+  for k,v in pairs(criteria or {}) do view.want[k]=v end
+  search.open(view,view.want)
+  search.enter(view)
+  view.time=0.3
+  function view:scrollable()
+    local list=self.dex.list
+    return list and list.kind.count>list.kind.shown
+  end
+  view.image=love.graphics.newCanvas(256,192,{dpiscale=1})
+  view.image:setFilter("nearest","nearest")
+  function view:input(x,y)
+    if x then
+      if self.dex.page=="main" then
+        if y>=168 and x>=208 then return "cancel" end
+        if y>=144 and y<168 and x>=113 then return "apply" end
+      end
+      search.tap(self,x,y)
+      search.lift(self)
+      -- Finish the native button flash before the next Gear touch.
+      self.time=self.time+0.3
+      search.update(self)
+    end
+    paintDex(self,search.draw)
+  end
+  view:input()
+  return view
+end
+
 -- Run only the native criteria editor. Gear owns the result grid and profile
 -- navigation, so the real Dex, its resume position and the field stay untouched.
 function DS:dexSearch(criteria)
+  if self.generation==5 then return unovaEditor(self,criteria) end
   local Search=require("src.core.game4.dex.Search")
   local book=self:dexReader()
   if not book then return end
@@ -549,7 +764,80 @@ function DS:dexSearch(criteria)
   return view
 end
 
+function DS:unovaArea()
+  if self.generation~=5 then return end
+  return optional("src.core.game5.menu.DexArea")
+end
+
+-- Keep the cartridge encounter masks separate from the filtered copy
+-- rendered on the companion. Rebuild only when opening or changing season.
+function DS:unovaAreaRows(source,season,known)
+  local town=optional("src.core.game5.menu.TownMap")
+  local g=self.game
+  local places,rows={},{}
+  local current=source[season]
+  for i,place in ipairs(town.places(g.cart)) do
+    places[i]=0
+    local mask=current.known and current.places[i]
+    if mask and mask~=0 and not town.hidden(g.player,place) then
+      local map=self.lifecycle.mapId(g,g.field:mapName(place.zone))
+      if map and known(map) then
+        places[i]=mask
+        rows[#rows+1]={place=place,name=town.name(g,place),map=map}
+      end
+    end
+  end
+  return rows,{known=#rows>0,places=places}
+end
+
+local function unovaAreaView(ds,id,known)
+  local area=ds:unovaArea()
+  local detail=optional("src.core.game5.menu.DexDetail")
+  if not area or not detail then return end
+  local g=ds.game
+  local source=area.read(g.cart,id)
+  local view={player=ds:player(),species=id,season=g.season or g.player.season or 1,seasonal=source.seasonal}
+  local ctx={cart=g.cart,player=view.player,text=g.text,font=g.font,time=0}
+  local art=detail.art(ctx)
+  local state={since=-32/60,area={seasonal=source.seasonal}}
+  function view:select(key,point)
+    if not key or key=="l" or key=="r" then
+      if key then self.season=(self.season-1+(key=="r" and 1 or -1))%4+1 end
+      state.season=self.season
+      self.rows,state.area[self.season]=ds:unovaAreaRows(source,self.season,known)
+      self.at=1
+    elseif key=="place" and point then
+      local nearest,dist,places=nil,12^2,{}
+      for i,r in ipairs(self.rows) do
+        local place=r.place
+        places[i]=place
+        local d=(place.x-point.x)^2+(place.y-point.y)^2
+        if d<dist then nearest,dist=i,d end
+      end
+      if not nearest then
+        local hit=optional("src.core.game5.menu.TownMap").under(
+          {places=places,zoom=1,x=0,y=0,cx=point.x,cy=point.y},self.player)
+        for i,place in ipairs(places) do if place==hit then nearest=i break end end
+      end
+      if not nearest then return end
+      self.at=nearest
+    elseif key=="up" then self.at=math.max(1,self.at-1)
+    elseif key=="down" then self.at=math.max(1,math.min(#self.rows,self.at+1)) end
+    local row=self.rows[self.at]
+    state.map=row and {place=row.place,cx=row.place.x,cy=row.place.y,since=-1} or nil
+    paintDex(self,function()
+      area.ground(ctx,state,art,false)
+      area.draw(ctx,state,art,false)
+    end)
+  end
+  view.image=love.graphics.newCanvas(256,168,{dpiscale=1})
+  view.image:setFilter("nearest","nearest")
+  view:select()
+  return view
+end
+
 function DS:dexArea(id,known)
+  if self.generation==5 then return unovaAreaView(self,id,known) end
   local Area=require("src.core.game4.dex.Area")
   local book=self:dexReader()
   if not book then return end
@@ -592,9 +880,59 @@ function DS:dexArea(id,known)
   return view
 end
 
+-- BW supplies form measurements but no trainer comparison table.
+-- Compare the exact displayed Dex values with a non-egg party member.
+function DS:unovaMeasure(mon)
+  if not mon or mon.isEgg or not mon.species then return end
+  local def=self:formData(mon.species,mon.form)
+  local entry=def and def.dexEntry
+  if not entry or not entry.heightText or not entry.weightText then return end
+  local feet,inches=entry.heightText:match("^(%d+)'(%d+)")
+  local pounds=tonumber(entry.weightText:match("^([%d.]+)"))
+  if not feet or not pounds then return end
+  return {species=mon.species,name=mon.name or def.name,look=mon,form=mon.form,seen=true,caught=true,
+    height=tonumber(feet)*12+tonumber(inches),weight=pounds,
+    heightText=entry.heightText,weightText=entry.weightText}
+end
+
+function DS:canCompareSize(look)
+  if not self:unovaMeasure(look) then return false end
+  for _,mon in ipairs(self.save.party) do
+    if self:unovaMeasure(mon) then return true end
+  end
+  return false
+end
+
+local function unovaSize(ds,id,look)
+  local p=ds:player()
+  if not (p and p.caught and p.caught[tostring(id)]) then return end
+  local subject=ds:unovaMeasure(look)
+  if not subject then return end
+  local view={player=p,species=id,subject=subject,team={},at=1}
+  for _,mon in ipairs(ds.save.party) do
+    local row=ds:unovaMeasure(mon)
+    if row then view.team[#view.team+1]=row end
+  end
+  if #view.team==0 then return end
+  function view:start(weigh) self.weigh=weigh end
+  function view:current(selected)
+    if selected~=look then return false end
+    local i=0
+    for _,mon in ipairs(ds.save.party) do
+      if not mon.isEgg then
+        i=i+1
+        if not self.team[i] or self.team[i].look~=mon or self.team[i].form~=mon.form then return false end
+      end
+    end
+    return i==#self.team
+  end
+  return view
+end
+
 -- A detached Dex view uses the original scale and balance tables.
 -- Do not open a native menu or touch the player's Dex resume position.
 function DS:dexSize(id, look)
+  if self.generation==5 then return unovaSize(self,id,look) end
   local Dex=require("src.core.game4.Dex")
   local Size=require("src.core.game4.dex.Size")
   local book=self:dexReader()
@@ -636,6 +974,24 @@ end
 
 -- Keep species IDs national for sprites, moves and encounters. Only the
 -- index and its progress counters follow the ROM's regional ordering.
+function DS:unovaNumbers()
+  if self.generation~=5 then return end
+  if self.unova==nil then
+    local ok,numbers=pcall(function()
+      local species=assert(optional("src.core.game5.Species"))
+      local out={}
+      for number=1,649 do
+        local dex=species.unova(self.game.cart,number)
+        -- Victini is #000. Only 999 means outside the regional Dex.
+        if dex~=999 then out[number]=dex end
+      end
+      return out
+    end)
+    self.unova=ok and numbers or false
+  end
+  return self.unova or nil
+end
+
 function DS:johtoNumbers()
   if not self.four then return end
   if self.johto==nil then
@@ -654,7 +1010,19 @@ function DS:johtoNumbers()
 end
 
 function DS:refreshDex(player)
-  if self.four then
+  if self.generation==5 then
+    -- White Forest can change without a season change or a new catch.
+    local city=player.services and player.services.city
+    local residents={}
+    if city and city.forest then
+      for i,row in ipairs(city.residents) do residents[i]=row.id end
+    end
+    local key=table.concat(residents,",")
+    if self.forestKey~=key then
+      self.forestKey=key
+      self.dexRevision=(self.dexRevision or 0)+1
+    end
+  elseif self.four then
     -- A new cloak or Sky Forme does not change the species count.
     local forms = player.seenForms or {}
     local coats, sky = #(forms["413"] or {}), #(forms["492"] or {})
@@ -705,6 +1073,16 @@ end
 -- Game4 draws its cave light from weather and FLAG_SYS_FLASH. A
 -- detached preview must not inherit the light from another cave.
 function DS:darkCave(id)
+  if self.generation==5 then
+    local game,dark=self.game,self.unovaDark
+    local player=game.player
+    if not (player and game.field and dark and dark.uses and dark.lit) then return false end
+    local map=player.map
+    if id then map=self.lifecycle and self.lifecycle.mapNumber(game,id) end
+    if not map then return false end
+    if map==player.map then return not dark.lit(player) and dark.uses(game.field,player) end
+    return dark.uses(game.field,{map=map})
+  end
   local world = self.four and self.game.world
   local p = world and self.game.player
   if not p or not world.weather then return false end
@@ -715,15 +1093,33 @@ function DS:darkCave(id)
   return (kind == 11 or kind == 12) and not (map == p.map and p.flags and p.flags["2419"])
 end
 
+-- A completed pose can keep a collected White Forest ball visible
+-- even after the field has removed it from collision and interaction.
+function DS:hideForestFinds(player)
+  local pose=self.game.field and self.game.field.animation
+  if not pose or pose.map~="zone:424" or not pose.commit or self.game.script then return end
+  local city=player.services and player.services.city
+  if not city or not city.forest or not city.finds then return end
+  for _,actor in ipairs(pose.list or {}) do
+    if actor.model==110 and type(actor.id)=="number" and not actor.hidden then
+      local slot=actor.id-0x9f
+      if city.finds[slot] and player.flags[0xa9f+slot] then actor.hidden=true end
+    end
+  end
+end
+
 function DS:refreshPosition()
   local position = self:current()
   if not position then return end
   if not self.origin or self.origin.mapId ~= position.mapId then
-    self:overview()
+    self:overview(true)
     position = self:current() or position
   end
   self:location(position.mapId)
-  self.visited[position.mapId] = true
+  if not self.visited[position.mapId] then
+    self.visited[position.mapId] = true
+    self.dexRevision=(self.dexRevision or 0)+1
+  end
   self.world.map.id, self.save.player.map = position.mapId, position.mapId
   self.world.dark = self:darkCave()
   local walker = self.world.player
@@ -744,8 +1140,46 @@ local function guardZoom(scene)
   scene.gearZoomGuard = true
 end
 
+-- Recomp 0.4.35 renders the ownerless cliff north of Route 10 with
+-- the route's bank, which lacks house models 5 and 6. Keep the cliff,
+-- seasonal textures and valid props. Only retry this particular failure.
+function DS:guardRouteTen()
+  local field=self.game.field
+  if not field or not field.view or field.gearRouteTen then return end
+  local view=field.view
+  field.view=function(f,...)
+    local scene=view(f,...)
+    if not scene or not scene.block or scene.gearRouteTen then return scene end
+    local block=scene.block
+    scene.block=function(owner,index,zone,p)
+      if index~=254 or not zone or zone.id~=355 or zone.area~=54 or not owner.banks then
+        return block(owner,index,zone,p)
+      end
+      local ok,result=pcall(block,owner,index,zone,p)
+      if ok then return result end
+      if not tostring(result):find("Unknown Black building",1,true) then error(result,0) end
+      local area=zone.area+owner.season-1
+      local prop=owner.banks[area]
+      if not prop then error(result,0) end
+      -- A private lookup for this build leaves the shared bank intact.
+      local banks=setmetatable({}, {__index=owner.banks})
+      banks[area]=function(id)
+        if id~=5 and id~=6 then return prop(id) end
+        local found,entry=pcall(prop,id)
+        if found then return entry end
+        if not tostring(entry):find("Unknown Black building",1,true) then error(entry,0) end
+      end
+      return block(setmetatable({banks=banks},{__index=owner}),index,zone,p)
+    end
+    scene.gearRouteTen=true
+    return scene
+  end
+  field.gearRouteTen=true
+end
+
 function DS:refresh(all)
   if self.four then guardZoom(self.game.scene) end
+  if self.generation==5 then self:guardRouteTen() end
   local player = self:player()
   if not player then return false end
   local now = love.timer.getTime()
@@ -759,6 +1193,17 @@ function DS:refresh(all)
   save.player.name, save.player.id = player.name, player.trainerId
   save.player.trainerId, save.player.gender = player.trainerId, player.gender
   save.money, save.playTime = player.money, player.playtime
+  local city=self.generation==5 and player.services and player.services.city
+  if city and city.day~=self.cityDay then
+    self.cityDay=city.day
+    local id=city.forest and "ZONE_424" or "ZONE_0"
+    if self.readings[id] or not city.forest and self.readings.ZONE_5 then
+      self.readings[id]=nil
+      if not city.forest then self.readings.ZONE_5=nil end
+      self.progressKey=(self.progressKey or 0)+1
+      if self.origin and self.origin.mapId==id then self.origin=nil end
+    end
+  end
   self:refreshPosition()
   if all or not self.nextParty or now >= self.nextParty then
     self.nextParty = now + 0.25
@@ -766,6 +1211,9 @@ function DS:refresh(all)
     if self.four then
       self:updateOfferProgress(player)
       self:refreshSafari(player)
+    else
+      self:rememberCareMoves(player)
+      if player.map=="zone:424" then self:hideForestFinds(player) end
     end
   end
   if all or not self.nextBag or now >= self.nextBag then
@@ -837,15 +1285,213 @@ function DS:markExits(view, x0, y0, world, number)
   end
 end
 
-function DS:overview()
+-- Field:tile treats even rail=false as a rail. Do not inherit the
+-- current street's rail or deck when sampling a different zone.
+function DS:unovaProbe(map)
+  local p=self.game.player
+  if not map or map==p.map then return p end
+  local probe={}
+  for k,v in pairs(p) do probe[k]=v end
+  probe.map,probe.rail,probe.upper,probe.liftHeight=map,nil,nil,nil
+  return probe
+end
+
+-- One Victory Road doorway lies outside the sampled rail. The host
+-- puts its pin on the landing, directly under the player. Place it one
+-- square toward the doorway and keep the real rail target for movement.
+local function outsideRailDoor(ds,p,w)
+  local rails,field=ds.unovaRails,ds.game.field
+  local landing=rails.landing and rails.landing(field,p,p.map,w)
+  if not landing then return end
+  local x,y=rails.spot(field,p,landing.x,landing.y,landing.rail)
+  if not x then return end
+  local dx=w.dir=="right" and -1 or w.dir=="left" and 1 or 0
+  local dy=w.dir=="down" and -1 or w.dir=="up" and 1 or 0
+  return x+dx,y+dy,x,y
+end
+
+function DS:railDoorSpot(p,w,x,y)
+  local px,py=self.unovaRails.spot(self.game.field,p,x,y,w.rail)
+  if px then return px,py end
+  return outsideRailDoor(self,p,w)
+end
+
+local function alignRailDoors(ds,view,x0,y0)
+  local field,p=ds.game.field,ds.game.player
+  if not (p and p.rail and ds.unovaRails and ds.unovaRails.spot) then return end
+  local zone=field:zone(p.map)
+  for i=0,zone.warpCount-1 do
+    local w=zone.warps[i]
+    if w.rail then
+      local x,y,ox,oy=ds:railDoorSpot(p,w,w.x+math.floor(w.width/2),w.y+math.floor(w.height/2))
+      if ox and x>=x0 and y>=y0 and x<x0+view.width and y<y0+view.height then
+        for _,m in ipairs(view.markers) do
+          if m.kind=="warp" and m.x==ox-x0 and m.y==oy-y0 then m.x,m.y=x-x0,y-y0 end
+        end
+      end
+    end
+  end
+end
+
+-- A native warp marker describes just one corner. Keep one icon near
+-- the middle but let every active tile of the entrance open its room.
+-- Query the host for the landing so that closed and moved doors agree
+-- with the current story state and the edition's gate destinations.
+function DS:unovaDoors(v,p,zone)
+  local field,view=self.game.field,v.overview
+  local placed=p.services and p.services.warps and p.services.warps[p.map]
+  local opening=zone.id==194 and optional("src.core.game5.script.Opening")
+  local grid=p
+  if p.rail then
+    grid={}
+    for k,value in pairs(p) do grid[k]=value end
+    grid.rail=nil
+  end
+  for i=0,zone.warpCount-1 do
+    local w=opening and opening.warp(p,zone,i) or zone.warps[i]
+    local pos=placed and placed[i] or w
+    local marker,best
+    for dy=0,w.height-1 do
+      for dx=0,w.width-1 do
+        local x,y=pos.x+dx,pos.y+dy
+        local at=grid
+        if w.rail then
+          at=setmetatable({rail=w.rail,x=x,y=y+1,upper=false},{__index=p})
+        end
+        local to=field:tile(at,x,y,w.rail)
+        if type(to)=="table" and to.map and to.map~=p.map and not to.seamless then
+          if w.rail then x,y=self:railDoorSpot(at,w,x,y) end
+          if x and x>=v.x0 and y>=v.y0 and x<v.x0+view.width and y<v.y0+view.height then
+            x,y=x-v.x0,y-v.y0
+            local key=y*view.width+x
+            local id=self.lifecycle.mapId(self.game,to.map)
+            if id and not v.cells[key] and (not marker or marker.to==id) then
+              local distance=(dx-math.floor(w.width/2))^2+(dy-math.floor(w.height/2))^2
+              marker=marker or {kind="warp",to=id}
+              if not best or distance<best then marker.x,marker.y,best=x,y,distance end
+              v.cells[key]=marker
+            end
+          end
+        end
+      end
+    end
+    if marker then
+      v.markers[#v.markers+1]=marker
+      if not v.focus and marker.to==v.from then v.focus={x=marker.x,y=marker.y} end
+    end
+  end
+end
+
+-- Game5 mapOverview marks only attribute 63 as water. Currents
+-- appear as floor, and ponds and dive spots appear as walls. Resolve
+-- these once for the live Explorer, leaving rail and underwater tiles alone.
+function DS:unovaWater(view, x0, y0, map)
+  local field, p = self.game.field, self.game.player
+  if map and p and map~=p.map then
+    if field:isRailMap(map) then return end
+    p=self:unovaProbe(map)
+    p.services={city=p.services and p.services.city}
+  end
+  if not (field and field.surface and p) or p.rail or p.services and p.services.dive then return end
+  for y, row in ipairs(view.rows) do
+    local changes
+    for x = 1, #row do
+      local cell = row:byte(x)
+      if cell == 32 or cell == 46 then
+        local attr, flags = field:surface(p, x0 + x - 1, y0 + y - 1)
+        if flags and flags % 4 == 2 and (attr == 61 or attr == 67 or attr >= 148 and attr <= 151) then
+          changes = changes or {}
+          changes[x] = true
+        end
+      end
+    end
+    if changes then
+      local function water(x) if changes[x] then return "~" end end
+      view.rows[y] = row:gsub("()[ .]", water)
+      if view.detailRows then view.detailRows[y] = view.detailRows[y]:gsub("()[ .]", water) end
+    end
+  end
+end
+
+-- Sunken Strength rocks disappear from actors(), but their entire
+-- footprint is now walkable. Keep the cached base terrain untouched.
+function DS:filledRocks(mapId)
+  local p,field,origin=self.game.player,self.game.field,self.origin
+  local objects=p.services and p.services.objects and p.services.objects[p.map]
+  if not objects or not origin or mapId~=origin.mapId then return end
+  local zone=field:zone(p.map)
+  local rocks
+  for id,change in pairs(objects) do
+    local actor=change.sunk and zone and zone.actors and zone.actors[id]
+    local size=actor and field.solids and field.solids[actor.model]
+    if size and actor.script==10000 then
+      rocks=rocks or {}
+      rocks[#rocks+1]={kind="filled",x=change.x-origin.x,y=change.y-origin.y,
+        width=size.width,depth=size.depth}
+    end
+  end
+  return rocks
+end
+
+function DS:overview(markersOnly)
   local view, markers, x0, y0 = self:readMap()
   if not view then return nil end
+  if self.generation == 5 and not markersOnly then self:unovaWater(view, x0, y0) end
   self.origin = { mapId = view.mapId, x = x0, y = y0 }
   self.markers = { mapId = view.mapId, rows = view.markers }
   view.buildings = self:buildingDoors(view, x0, y0)
   self:markExits(view, x0, y0)
+  if self.generation==5 then alignRailDoors(self,view,x0,y0) end
   self:noteMarkers(view.mapId, markers)
   self:addSigns(view,x0,y0,view.markers)
+  if self.generation==5 and (view.mapId=="ZONE_18" or view.mapId=="ZONE_194") then
+    -- The overview lists the library stairs and cave entrance even
+    -- while locked. The latter masks the interactive web at the door.
+    local library=view.mapId=="ZONE_18"
+    local x,y=library and 12 or 107,library and 9 or 339
+    local variable,stage=library and 0x408a or 0x409a,library and 7 or 2
+    local p=self.game.player
+    local function opened() return ((p.vars or {})[variable] or 0)>=stage end
+    local wasOpen=opened()
+    if not wasOpen then
+      for i=#view.markers,1,-1 do
+        local m=view.markers[i]
+        if m.kind=="warp" and m.x+x0==x and m.y+y0==y then table.remove(view.markers,i) end
+      end
+    end
+    view.layoutChanged=function() return opened()~=wasOpen end
+  elseif self.generation==5 and (view.mapId=="ZONE_0" or view.mapId=="ZONE_424") then
+    local services=self.game.player.services
+    local city=services and services.city
+    if city then
+      local day=city.day
+      view.layoutChanged=function() return city.day~=day end
+    end
+  elseif self.generation==5 and view.mapId=="ZONE_278" then
+    -- The next story trigger moves up the aisle before either battle
+    -- counts as won. Drop the old pin as soon as the scene changes.
+    local p=self.game.player
+    local function stage() return p.vars and p.vars[0x40b6] or 0 end
+    local current=stage()
+    view.layoutChanged=function() return stage()~=current end
+  elseif self.generation==5 and view.mapId=="ZONE_144" and self.game.field.room then
+    -- Castle Rise replaces the Champion's hall without changing maps.
+    -- The new staircase occupies cells that were walls in the old room.
+    local field,p=self.game.field,self.game.player
+    local room=field:room(p)
+    if room~=617 then
+      for i=#view.markers,1,-1 do
+        local m=view.markers[i]
+        if m.kind=="warp" and m.x+x0==14 and m.y+y0==0 then table.remove(view.markers,i) end
+      end
+    end
+    view.layoutChanged=function() return p.map=="zone:144" and field:room(p)~=room end
+  elseif self.generation==5 and view.mapId=="ZONE_97" then
+    -- Several switches share coordinates but belong to different decks.
+    local p=self.game.player
+    local level=p.liftHeight
+    view.layoutChanged=function() return p.liftHeight~=level end
+  end
   -- Zone.arrange replaces every cell's covered table in a single pass.
   -- Re-read collision rows only on the next tap after a layout change.
   local p = self.four and self.game.player
@@ -870,7 +1516,121 @@ function DS:overview()
   return view
 end
 
+-- Game5 stores hidden pickups in the sign table as well. Only expose
+-- ordinary readable panels, and resolve moved panels at their live cell.
+function DS:unovaSign(p,sign)
+  if not sign or not sign.script or sign.script<=0 or sign.script>=8000
+      or (sign.type~=0 and sign.type~=1) then return end
+  local field=self.game.field
+  local moved=p.services and p.services.signs and p.services.signs[p.map]
+  local pos=moved and moved[sign.id] or sign
+  local obj=field:objectAt(p,pos.x,pos.y,sign.rail)
+  if not obj or obj.kind~="sign" or obj.id~=sign.id or obj.script~=sign.script then return end
+  local x,y=pos.x,pos.y
+  if sign.rail then
+    if not self.unovaRails or not self.unovaRails.spot then return end
+    x,y=self.unovaRails.spot(field,p,x,y,sign.rail)
+  elseif field:tile(p,x,y)~="sign" then return end
+  return x,y,obj
+end
+
+-- Each toy in N's room exposes the same interaction on multiple tiles.
+-- Prefer a reachable edge for its pin, keeping every tile tappable.
+local toyPins={[3]={9,4},[4]={2,9},[5]={7,9},[6]={12,2},[8]={11,16},[9]={16,11}}
+
 function DS:addSigns(view,x0,y0,markers,map)
+  if self.generation==5 and self.unovaRoute then
+    local field,p=self.game.field,self:unovaProbe(map)
+    local zone=field and field.zone and field:zone(p.map)
+    local cannons=self.unovaCannons
+    if cannons and p.map==cannons.map then
+      for _,shot in ipairs(cannons.launches) do
+        -- Leave the loading tile free for walking and scanning.
+        markers[#markers+1]={kind="cannon",x=shot.stepX-x0,y=shot.stepY-y0,dir=shot.dir}
+      end
+    end
+    -- The right lobby control is an invisible event actor. Expose it
+    -- as a sign like the other panels, without a second person sprite.
+    if p.map=="zone:98" and field.objectAt then
+      local a=field:objectAt(p,9,3)
+      if a and a.id==0 and a.model==0 and a.script==1 and not a.hidden then
+        markers[#markers+1]={kind="sign",x=9-x0,y=3-y0,mapId=view.mapId,id=-1,script=1,lobbyPanel=true}
+      end
+    end
+    local panels
+    if p.map=="zone:97" and self.unovaLifts and self.unovaLifts.platforms then
+      panels={}
+      for _,deck in ipairs(self.unovaLifts.platforms(field,p)) do
+        if deck.level==p.liftHeight then
+          local line=panels[deck.y] or {}
+          line[deck.x],line[deck.x+deck.width-1]=true,true
+          panels[deck.y]=line
+        end
+      end
+    end
+    local boards={}
+    local toys=p.map=="zone:274" and {} or nil
+    local ice=p.map=="zone:203" and {} or nil
+    for _,sign in ipairs(zone and zone.signs or {}) do
+      local x,y=self:unovaSign(p,sign)
+      if x and x>=x0 and y>=y0 and x<x0+view.width and y<y0+view.height
+          and (not panels or panels[y] and panels[y][x]) then
+        local marker={kind="sign",x=x-x0,y=y-y0,mapId=view.mapId,id=sign.id,script=sign.script}
+        markers[#markers+1]=marker
+        if toys and toyPins[sign.script] then
+          local anchor=toyPins[sign.script]
+          local old=toys[sign.script]
+          if not old or x==anchor[1] and y==anchor[2] then
+            if old then old.hitOnly=true end
+            toys[sign.script]=marker
+          else
+            marker.hitOnly=true
+          end
+        end
+        if ice and x>=12 and x<=14 and y>=11 and y<=13 then
+          local cell=(y-11)*3+x-12
+          if cell==4 or ice[cell] or sign.script~=1 or sign.rail then ice=nil
+          else ice[cell]=marker end
+        end
+        -- Castelia boards span consecutive distances along the same
+        -- rail. Keep all hit cells but draw one pin in the middle.
+        if p.map=="zone:28" and sign.rail then
+          local key=sign.rail..":"..sign.y..":"..sign.script
+          local group=boards[key] or {}
+          boards[key]=group
+          group[sign.x]=marker
+        end
+      end
+    end
+    -- The Ice Rock has eight readable edges. Keep each live sign for
+    -- direct taps and route the center through a real edge as well.
+    if ice then
+      local edge,dist
+      for i=0,8 do
+        if i~=4 then
+          local m=ice[i]
+          if not m then edge=nil;break end
+          local d=math.abs(m.x+x0-p.x)+math.abs(m.y+y0-p.y)
+          if not dist or d<dist then edge,dist=m,d end
+        end
+      end
+      if edge then
+        for _,m in pairs(ice) do m.hitOnly=true end
+        markers[#markers+1]={kind="sign",iceRock=true,mapId=view.mapId,x=13-x0,y=12-y0,id=edge.id,script=edge.script}
+      end
+    end
+    for _,group in pairs(boards) do
+      for start in pairs(group) do
+        if not group[start-1] and group[start+1] then
+          local last=start+1
+          while group[last+1] do last=last+1 end
+          local center=math.floor((start+last)/2)
+          for i=start,last do group[i].hitOnly=i~=center end
+        end
+      end
+    end
+    return
+  end
   if self.four and self.game.events and self.game.events.mapData then
     -- Scenery accepts exact taps without a marker. Hidden pickups stay
     -- subject to the radar policy, even when their script IDs overlap.
@@ -889,8 +1649,21 @@ function DS:addSigns(view,x0,y0,markers,map)
   end
 end
 
+-- Game5 WorldAPI reserves scripted world operations until stage 5.
+-- Local exploration can still use the game's ordinary movement controls
+-- in the playable gaps between Nuvema scenes.
+function DS:openingField()
+  local g=self.game
+  local p=self.generation==5 and g and g.player
+  return p and type(p.stage)=="number" and p.stage>=0 and p.stage<5
+    and g.mode=="field" and g.background=="field" and not g.script and not g.pending
+    and not g.motion and not g.route and not g.pendingTap and not g.cannonFlight
+    and g.quickSaveAllowed and g:quickSaveAllowed() and self:player()==p
+end
+
 function DS:busy()
   local busy, why = self.mod.world:isBusy()
+  if why=="script" and self:openingField() then return false end
   if why == "moving" then return false end
   return busy == true, why
 end
@@ -924,16 +1697,70 @@ end
 -- The Vs. Recorder also fills game.battle, but the tape supplies the
 -- commands. Keep its controls separate from a playable Frontier child.
 function DS:replaying()
+  if self.generation==5 then
+    local b=self.game.mode=="battle" and self.game.battle
+    return not not (b and b.tape and b.tape.playing)
+  end
   local game = self.four and self.game
   local child = game and game.pc and game.pc.child
   return child and child.deck and game.battle and child.battle == game.battle or false
+end
+
+-- Recomp 0.4.35 validates active moves against base PP, even on submit.
+-- Retry only the affected battle. Give the API a temporary lookup view,
+-- leaving cached move definitions, PP and the game's own Data:pp intact.
+local function withPPLimits(b,fn,api,...)
+  local limits
+  if b and b.move and b.data and b.data.pp then
+    local allies=b.allies and #b.allies>0 and b.allies or {b.hero}
+    for _,mon in ipairs(allies) do
+      for _,move in ipairs(mon.moves or {}) do
+        if (move.ppUps or 0)>0 and move.pp>b:move(move.id).pp then
+          local max=b.data:pp(move)
+          if move.pp>max then return nil,"invalid PP" end
+          limits=limits or {}
+          limits[move.id]=math.max(max,limits[move.id] or 0)
+        end
+      end
+    end
+  end
+  if not limits then return fn(api,...) end
+  local original,lookup=rawget(b,"move"),b.move
+  b.move=function(owner,id)
+    local def=lookup(owner,id)
+    if limits[id] then return setmetatable({pp=limits[id]},{__index=def}) end
+    return def
+  end
+  local ok,value,reason=pcall(fn,api,...)
+  b.move=original
+  if not ok then error(value,0) end
+  return value,reason
+end
+
+function DS:sendBattleIntent(intent)
+  local api=self.mod.battle
+  if self.ppBattle and self.ppBattle==self:battleNative() then
+    return withPPLimits(self.ppBattle,api.submit,api,intent)
+  end
+  return api:submit(intent)
 end
 
 function DS:battle()
   if not self:player() or self:replaying() then return nil end
   local room = self:frontierAPI()
   local api = room or self.mod.battle
-  local ok, snapshot = pcall(api.snapshot, api)
+  local ok,snapshot,reason
+  if self.ppBattle and self.ppBattle==self:battleNative() then
+    ok,snapshot=pcall(withPPLimits,self.ppBattle,api.snapshot,api)
+  else
+    self.ppBattle=nil
+    ok,snapshot,reason=pcall(api.snapshot,api)
+    if self.generation==5 and ok and not snapshot and reason=="battle snapshot unavailable" then
+      local b=self:battleNative()
+      ok,snapshot=pcall(withPPLimits,b,api.snapshot,api)
+      if ok and snapshot then self.ppBattle=b end
+    end
+  end
   if ok and room and snapshot then
     snapshot.revision = frontierBase + snapshot.revision
     snapshot.canUseItem, snapshot.items = false, {}
@@ -942,9 +1769,19 @@ function DS:battle()
   return snapshot
 end
 
-function DS:enemy()
-  local snapshot, native = self:battle(), self:battleNative()
-  local enemy = snapshot and snapshot.enemy
+function DS:enemy(snapshot)
+  snapshot = snapshot or self:battle()
+  if snapshot and snapshot.double and snapshot.kind=="wild" then
+    -- Count slots, even if both wild Pokémon have the same species.
+    local first,second
+    for _,row in ipairs(snapshot.battlers or {}) do
+      if row.side=="enemy" and not row.absent then
+        if row.id==1 then first=row elseif row.id==3 then second=row end
+      end
+    end
+    if first and second then return first,second end
+  end
+  local enemy,native = snapshot and snapshot.enemy,self:battleNative()
   if enemy and enemy.shiny == nil and native and native.foe then enemy.shiny = native.foe.shiny == true end
   return enemy
 end
@@ -1125,8 +1962,17 @@ end
 -- Game4 calculates catch odds before checking whether a throw is legal.
 -- Mirror its item checks without running a capture roll or submitting input.
 function DS:ballBlock(native)
-  if not self.four or not native then return end
+  if not native then return end
   if native.trainer then return "TRAINER BATTLE" end
+  if not self.four then
+    -- Game5 publishes catch odds even when Items.refused bars the throw.
+    -- Use the active list, not the roster which still includes fainted foes.
+    if native.enemies and #native.enemies>1 then return "TWO WILD POKEMON" end
+    if native.captureRoom and not native:captureRoom() then return "NO SPACE" end
+    local stages=native.stages and native.stages[native.foe]
+    if stages and stages.hidden then return "OUT OF SIGHT" end
+    return
+  end
   local foe=native.foe
   if foe and foe.volatile then
     local carry=optional("src.core.game4.battle.Carry")
@@ -1206,14 +2052,39 @@ local function ppTarget(self,moves,effect)
   return "OK"
 end
 
+local function unovaTarget(self,b,id,info,mon,slot)
+  if mon.egg then return "EGG" end
+  if not self.unovaItems.useful(b,id,mon) then return "NO EFFECT" end
+  if (info.pp or 0)>0 then
+    local row=self.battleParty and self.battleParty[slot]
+    return ppTarget(self,row and row.moves,{pp=info.pp,all=not info.singlePP}) or "OK"
+  end
+  if (info.hp or 0)>0 and (mon.hp==0)==info.revive and mon.hp<mon.maxHp then
+    local amount=info.hp
+    if amount==255 then amount=mon.maxHp
+    elseif amount>=253 then amount=math.max(1,math.floor(mon.maxHp/(amount==254 and 2 or 4))) end
+    return math.min(amount,mon.maxHp-mon.hp)
+  end
+  return "OK"
+end
+
 function DS:medicineTargets(native)
   local panel=self.panel
-  if not (self.four and native and panel and panel.kind=="party" and panel.item
-      and self.inventory and self.inventory.medicine and native.player and native.player.party) then return end
+  if not (native and panel and panel.kind=="party" and panel.item and self.inventory) then return end
   local id=self:number("item",panel.item.id)
   if not id then return end
   local mechanics=optional("src.mods.DSMechanics")
   if mechanics and mechanics.itemEffect and mechanics.itemEffect(id) then return end
+  if self.generation==5 then
+    if not (self.unovaItems and self.unovaItems.useful and self.inventory.info and native.p and native.p.party) then return end
+    local info=self.inventory.info(native.cart,id)
+    local targets={}
+    for i,mon in ipairs(native.p.party) do
+      targets[i]=unovaTarget(self,native,id,info,mon,i)
+    end
+    return targets
+  end
+  if not (self.four and self.inventory.medicine and native.player and native.player.party) then return end
   local effect=self.inventory.medicine(id)
   local medicine=optional("src.core.game4.battle.Medicine")
   local heals=medicine and medicine.heals and native.cart and medicine.heals(native.cart,id)
@@ -1234,13 +2105,17 @@ function DS:medicineTargets(native)
   return targets
 end
 
+function DS:wideFormation(snapshot)
+  return self.generation==5 and snapshot and (snapshot.format=="triple" or snapshot.format=="rotation")
+end
+
 function DS:prepareBattle(snapshot, policy)
   local native = self.four and self:battleNative()
   -- Game4 keeps the combined opposing roster on the trainer, outside
   -- the screen stack. Copy only ball states, never hidden party details.
   snapshot.ballBlock=nil
   for _,item in ipairs(snapshot.items or {}) do
-    if item.ball then snapshot.ballBlock=self:ballBlock(native); break end
+    if item.ball then snapshot.ballBlock=self:ballBlock(native or self:battleNative()); break end
   end
   snapshot.itemBlocks=nil
   for _,item in ipairs(snapshot.items or {}) do
@@ -1252,11 +2127,21 @@ function DS:prepareBattle(snapshot, policy)
   end
   snapshot.trainerBalls=nil
   local opponents=native and type(native.trainer)=="table" and native.trainer.party
+  if self.generation==5 and snapshot.kind=="trainer" then
+    local battle=self:battleNative()
+    opponents=battle and battle.foes
+  end
   if opponents and opponents[1] then
     snapshot.trainerBalls={}
     for slot=1,math.min(6,#opponents) do
       local mon=opponents[slot]
-      snapshot.trainerBalls[slot]={alive=(mon.hp or 0)>0,status=mon.status}
+      local status
+      if self.four then status=mon.status
+      elseif self.records and self.records.status then
+        -- Game5 stores numeric codes, including zero for a healthy Pokemon.
+        status=self.records.status(mon)
+      end
+      snapshot.trainerBalls[slot]={alive=(mon.hp or 0)>0,status=status}
     end
   end
   local names = native and self.records and self.records.types
@@ -1320,7 +2205,19 @@ function DS:prepareBattle(snapshot, policy)
   end
   battler(snapshot.player, snapshot.active or 0)
   battler(snapshot.enemy, 1)
+  local unova=self.generation==5 and self:battleNative()
+  if unova then
+    local allies=unova.allies and #unova.allies>0 and unova.allies or {unova.hero}
+    for i,mon in ipairs(allies) do
+      local id=2*((unova.lanes and unova.lanes[mon] or i)-1)
+      for _,row in ipairs(snapshot.battlers or {}) do
+        if row.id==id then unovaPP(self,row.moves,mon) end
+      end
+    end
+    unovaPP(self,snapshot.moves,unova.hero)
+  end
   local multiple = self.four and snapshot.double
+  snapshot.splitMatchups = self.generation==5 and (snapshot.double or snapshot.format=="triple")
   local abilities = native and native.ally and optional("src.core.game4.battle.Abilities")
   local accuracy = accuracyContext(native,abilities,policy)
   local normalize = abilities and policy and policy.move_details and abilities.of(native.ally) == abilities.NORMALIZE
@@ -1368,20 +2265,21 @@ function DS:prepareBattle(snapshot, policy)
           end
         end
       end
-    elseif damaging and enemy then
+    elseif not snapshot.splitMatchups and damaging and enemy then
       move.effectiveness = liveMatchup(native, source, move, native and native.foe, names, policy, abilities)
         or self:effectiveness(move.type, enemy)
     end
   end
+  if snapshot.splitMatchups then self:unovaMatchups(snapshot,policy) end
   local shown = snapshot.party or {}
   snapshot.party = {}
   local party = self.save.party
-  if self.four and native and not native.frontier and self.panel and self.panel.item
-      and native.player and native.player==self.game.player and native.player.party then
+  local player=native and not native.frontier and native.player or unova and unova.p
+  if self.panel and self.panel.item and player and player==self.game.player and player.party then
     -- A replacement at the same slot can even have identical moves.
-    for i=1,math.max(#party,#native.player.party) do
-      if not party[i] or party[i].native~=native.player.party[i] then
-        self:refreshParty(native.player)
+    for i=1,math.max(#party,#player.party) do
+      if not party[i] or party[i].native~=player.party[i] then
+        self:refreshParty(player)
         break
       end
     end
@@ -1396,7 +2294,10 @@ function DS:prepareBattle(snapshot, policy)
     local row, now = {}, shown[slot] or {}
     for key, value in pairs(mon) do row[key] = value end
     row.slot, row.active = slot, now.active == true
-    if self.four and now.moves then row.moves=now.moves end
+    if now.moves then
+      row.moves=now.moves
+      unovaPP(self,row.moves,mon.native)
+    end
     row.hp, row.maxHp, row.status = now.hp or mon.hp, now.maxHp or mon.maxHp, now.status
     row.canSwitch, row.switchReason = now.canSwitch, now.switchReason
     snapshot.party[slot] = row
@@ -1405,6 +2306,10 @@ function DS:prepareBattle(snapshot, policy)
   if self.four and snapshot.double and snapshot.active == 2 and snapshot.prompt == "menu" then
     snapshot.itemUsed = self:doubleItemUsed()
     snapshot.backToFirst = self:canUndoDouble()
+  elseif self.generation==5 and snapshot.prompt=="menu" then
+    -- Formation.command reuses menu choice 4 to edit the previous order.
+    local b=self:battleNative()
+    snapshot.backToFirst=b and b.mode=="commands" and b.canBack==true or false
   end
   if self.four and self.game and self.game.battle and self.game.battle.safari then
     snapshot.safariBalls = self.game.player.safari.balls
@@ -1423,8 +2328,9 @@ function DS:prepareBattle(snapshot, policy)
       and (snapshot.safariBalls or snapshot.sportBalls or 0) > 0 then
     snapshot.ballChance = specialBallChance(native, snapshot.safariBalls ~= nil)
   end
+  snapshot.formation=self:formation(snapshot)
   self:syncPanel(snapshot)
-  snapshot.itemTargets=self:medicineTargets(native)
+  snapshot.itemTargets=self:medicineTargets(native or unova)
   return snapshot
 end
 
@@ -1437,7 +2343,10 @@ function DS:battlePrompt()
     if native.menu == "target" then return "target" end
     return native.menu == "moves" and "moves" or (native.menu == "field" or native.menu == "command") and "menu" or nil
   end
-  if native.picks then return nil end
+  if native.picks then
+    if (native.mode=="target" or native.mode=="rotate") and #native.picks>0 then return "target" end
+    return nil
+  end
   return native.mode == "commands" and "menu" or native.mode == "moves" and "moves" or nil
 end
 
@@ -1467,10 +2376,11 @@ function DS:submitBattle(intent)
     end
     return self.mod.battle:submit({ kind="menu", choice=choice, id=intent.id, revision=intent.revision })
   end
+  if self.generation==5 and intent.kind=="move" then return self:submitUnovaMove(intent) end
   -- Game4 can replay a confirm through game:action inside submit.
-  if not self.panelKey or not self.panel then return self.mod.battle:submit(intent) end
+  if not self.panelKey or not self.panel then return self:sendBattleIntent(intent) end
   self.submitting = true
-  local called, ok, reason = pcall(self.mod.battle.submit, self.mod.battle, intent)
+  local called, ok, reason = pcall(self.sendBattleIntent,self,intent)
   self.submitting = nil
   if not called then error(ok, 0) end
   return ok, reason
@@ -1515,6 +2425,9 @@ function DS:gameView()
     self.panel = nil
     local busy, why = self:busy()
     if self.wasBusy and not busy then
+      -- The victory flag can arrive after battle.ended, during the
+      -- trainer's closing dialogue. Wake a stationary Explorer once.
+      self.fieldRevision = (self.fieldRevision or 0) + 1
       self.stale = true
       self:refresh(true)
     end
@@ -1684,6 +2597,12 @@ function DS:cached(key, build)
   return self.art[key] or nil
 end
 
+-- Johto stores numbers, Unova stores mutable move records.
+local function partyMoveId(move)
+  if type(move) == "table" then return move.id end
+  return move
+end
+
 -- Team widgets, Party actions and move details use slot numbers.
 -- Check the live records even between the slower full party refreshes.
 function DS:partyRevision()
@@ -1697,8 +2616,9 @@ function DS:partyRevision()
       local row = last[i]
       local moves = member.moves
       if row.member ~= member or row.item ~= member.item or row.egg ~= member.egg
-          or moves and (row[1] ~= moves[1] or row[2] ~= moves[2]
-            or row[3] ~= moves[3] or row[4] ~= moves[4])
+          or moves and (row[1] ~= partyMoveId(moves[1])
+            or row[2] ~= partyMoveId(moves[2])
+            or row[3] ~= partyMoveId(moves[3]) or row[4] ~= partyMoveId(moves[4]))
           or not moves and row[1] then
         changed = true
         break
@@ -1712,7 +2632,7 @@ function DS:partyRevision()
       -- Roster.replace mutates the move list in place.
       local moves = member.moves or {}
       last[i] = {member = member, item = member.item, egg = member.egg,
-        moves[1], moves[2], moves[3], moves[4]}
+        partyMoveId(moves[1]), partyMoveId(moves[2]), partyMoveId(moves[3]), partyMoveId(moves[4])}
     end
     self.partySelection = last
     self:refreshParty(player)
@@ -1720,7 +2640,7 @@ function DS:partyRevision()
   return self.partyVersion
 end
 
--- HeartGold preserves the native party records across a reorder, but
+-- Both DS engines preserve the native party records across a reorder, but
 -- field actions take slot numbers. Keep the picker in its original order.
 function DS:healingAction(id)
   local player = self:player()
@@ -1881,6 +2801,16 @@ function DS:talkPartner(marker)
 end
 
 function DS:drawPerson(skin, x, feet, size, beaten, row)
+  if row and (row.sprite=="RESHIRAM" or row.sprite=="ZEKROM") then
+    local icon=self:icon({species=row.sprite})
+    if icon then
+      local w,h=icon:getDimensions()
+      local scale=size*1.6/math.max(w,h)
+      love.graphics.setColor(1,1,1,1)
+      love.graphics.draw(icon,x-w*scale/2,feet-h*scale,0,scale,scale)
+      return true
+    end
+  end
   if row and row.partner then
     local actors = self.game.scene and self.game.scene.actors
     if actors and actors.image then
@@ -1907,7 +2837,7 @@ function DS:drawPerson(skin, x, feet, size, beaten, row)
 end
 
 local PERIODS = { "MORN", "DAY", "NITE" }
-local SEASONS = { "SPRING", "SUMMER", "AUTUMN", "WINTER" }
+
 
 -- Share the same swarm-adjusted bank for fishing, walking and surfing.
 local function encounterBank(self, id)
@@ -2141,6 +3071,20 @@ end
 
 -- Wild.roll chooses roaming opponents before ordinary land/water slots.
 -- Keep these transient visitors out of the permanent habitat checklist.
+local function roamingPool(out,slots,weights,methods)
+  local eligible=false
+  for _,pool in ipairs(out) do
+    if not methods or methods[pool.method] then
+      eligible=true
+      pool.slots[#pool.slots+1]={species=0}
+      pool.weights[#pool.weights+1]=pool.weights[#pool.weights]*2
+    end
+  end
+  if not eligible then return end
+  slots[#slots+1],weights[#weights+1]={species=0},#slots*2
+  out[#out+1]={method="ROAMING",slots=slots,weights=weights}
+end
+
 local function addRoamers(self,id,out)
   local p=self.game.player
   if not p or not p.roamers or #out==0 then return end
@@ -2155,12 +3099,30 @@ local function addRoamers(self,id,out)
     slots[i],weights[i]={species=species,level=mon.level},i
   end
   -- A blank slot reserves the other half of the roll in both lists.
-  for _,pool in ipairs(out) do
-    pool.slots[#pool.slots+1]={species=0}
-    pool.weights[#pool.weights+1]=pool.weights[#pool.weights]*2
+  roamingPool(out,slots,weights)
+end
+
+-- Game5 field.Roamers uses zero-based route slots, with 16 off the map.
+-- Never call encounter() to preview a storm, as that advances the RNG.
+local stormRoutes={[0]=319,321,326,329,331,337,345,348,355,365,368,370,374,378,383,387}
+local stormMethods={WALK=true,["DARK GRASS"]=true,SURF=true}
+local function stormMask(g,zoneId)
+  local p=g.player
+  local list=p and p.services and p.services.roamers
+  if not list then return 0 end
+  local zone=g.field:zone(p.map)
+  if not zone or (zoneId and zone.id~=zoneId) then return 0 end
+  local lead,mask=nil,0
+  if p.repelSteps then
+    for _,mon in ipairs(p.party) do
+      if not mon.egg and mon.hp>0 then lead=mon.level break end
+    end
   end
-  slots[#slots+1],weights[#weights+1]={species=0},#here*2
-  out[#out+1]={method="ROAMING",slots=slots,weights=weights}
+  for i,row in ipairs(list) do
+    if row.state==1 and row.mon and stormRoutes[row.at]==zone.id
+        and (not p.repelSteps or lead and row.mon.level>=lead) then mask=mask+2^(i-1) end
+  end
+  return mask
 end
 
 -- A station can stop or a roamer can leave without the player moving.
@@ -2170,6 +3132,7 @@ function DS:regionalSound()
 end
 
 function DS:visitorMask()
+  if self.generation==5 then return stormMask(self.game) end
   local p=self.game.player
   local list=p and p.roamers
   if type(list)~="table" then return 0 end
@@ -2206,7 +3169,92 @@ local function outbreakAt(self, id)
   return self.outbreaks[self.ids.mapNumber(id)], swarm
 end
 
+-- Game5's generic world API exposes only grass and Surf, without levels.
+-- Read all seven weighted tables without rolling a wild slot or using RNG.
+local unovaMethods={"WALK","DARK GRASS","PHENOMENON","SURF","SURF RIPPLE","FISH","FISH RIPPLE"}
+local function unovaPools(self,id,completion,live)
+  local g=self.game
+  local data=g.battle and g.battle.data
+  if not (data and data.wildSlots and data.rate and self.lifecycle and self.records) then return end
+  local map=self.lifecycle.mapNumber(g,id)
+  local zone=map and g.field:zone(map)
+  if not zone then return end
+  local pools={}
+  local function add(method,entries)
+    local slots,weights,total={},{},0
+    for _,entry in ipairs(entries) do
+      if entry.species>0 and entry.chance>0 then
+        local name=self.records.name(g,"species",entry.species)
+        if name then
+          total=total+entry.chance
+          slots[#slots+1]={species=name,min=entry.minLevel,max=entry.maxLevel}
+          weights[#weights+1]=total
+        end
+      end
+    end
+    if total>0 then pools[#pools+1]={method=unovaMethods[method],slots=slots,weights=weights} end
+  end
+  if zone.id==424 then
+    -- White Forest residents each contribute three independent weights.
+    local city=g.player.services and g.player.services.city
+    local forest=optional("src.core.game5.field.BlackCity")
+    if city and city.forest and forest and forest.person and forest.encounterRate(g.cart,city)>0 then
+      local entries={{},{},{}}
+      for _,resident in ipairs(city.residents) do
+        local row=forest.person(g.cart,resident.id)
+        for i,list in ipairs(entries) do
+          list[#list+1]={species=row.wild[i],minLevel=row.levels[i],maxLevel=row.levels[i],chance=row.rates[i]}
+        end
+      end
+      for i,method in ipairs({1,2,4}) do add(method,entries[i]) end
+    end
+  elseif zone.encounter then
+    local current=g.season or g.player.season or 1
+    -- Only completion needs species that are absent this season.
+    local seen={}
+    for season=completion and 1 or current,completion and 4 or current do
+      for method=1,7 do
+        if data:rate(zone.encounter,method,season)>0 then
+          local entries=data:wildSlots(zone.encounter,method,season)
+          if completion then
+            local key={method}
+            for _,e in ipairs(entries) do
+              key[#key+1]=e.species
+              key[#key+1]=e.minLevel
+              key[#key+1]=e.maxLevel
+              key[#key+1]=e.chance
+            end
+            key=table.concat(key,":")
+            if not seen[key] then add(method,entries);seen[key]=true end
+          else add(method,entries) end
+        end
+      end
+    end
+  end
+  if live and not completion then
+    local mask=stormMask(g,zone.id)
+    if mask~=0 then
+      local slots,weights={},{}
+      for i,row in ipairs(g.player.services.roamers) do
+        if math.floor(mask/2^(i-1))%2==1 then
+          local name=self.records.name(g,"species",row.mon.id)
+          if name then
+            slots[#slots+1]={species=name,level=row.mon.level}
+            weights[#slots]=#slots
+          end
+        end
+      end
+      if #slots>0 then roamingPool(pools,slots,weights,stormMethods) end
+    end
+  end
+  return pools
+end
+
 function DS:encounters(id, catalogue, localDex, completion)
+  if self.generation==5 then
+    local pools=unovaPools(self,id,completion,not catalogue)
+    if pools then return pools end
+  end
   local world, out = self.mod.world, {}
   if self.four and self.ids then
     -- Wild.roll checks the puzzle flags before rolling in the Alph halls.
@@ -2293,13 +3341,13 @@ end
 
 function DS:season()
   local player = self:player()
-  return player and SEASONS[player.season or 1] or nil
+  return player and SEASONS[self.game.season or player.season or 1] or nil
 end
 
 function DS:refreshMarkers()
   if not self.stale then return end
   self.stale = nil
-  self:overview()
+  self:overview(true)
 end
 
 -- The officer holds the rest of the team and the native field menu
@@ -2341,32 +3389,73 @@ function DS:hasItemfinder()
   return (items.DOWSING_MACHINE or items.DOWSING_MCHN or items.ITEMFINDER or 0) > 0
 end
 
--- HGSS Dowsing.nearest searches a 35 by 35 square. Gear displays
--- all signals in that footprint, and reveals them with a radial sweep.
-DS.dowsingReach=17
-function DS:dowsingReached(x,y,tx,ty,progress)
-  local dx,dy=math.abs(tx-x),math.abs(ty-y)
-  local reach=self.dowsingReach
-  return dx<=reach and dy<=reach and (not progress or
-    dx*dx+dy*dy<=2*reach*reach*progress*progress)
+-- HGSS searches a 35 by 35 square. In Black and White the directional
+-- table has 32 columns but the last one always reports no signal. Its
+-- vertical origin is asymmetric, with one extra tile to the south.
+function DS:dowsingBounds()
+  if self.generation==5 then return 15,11,12 end
+  return 17,17,17
 end
 
-function DS:radarSignals(near)
+function DS:dowsingRadius()
+  local width,_,south=self:dowsingBounds()
+  return math.sqrt(width*width+south*south)
+end
+
+function DS:dowsingReached(x,y,tx,ty,progress)
+  if self.generation==5 and self.game.player.rail~=nil then return false end
+  local dx,dy=tx-x,ty-y
+  local width,north,south=self:dowsingBounds()
+  return math.abs(dx)<=width and dy>=-north and dy<=south and (not progress or
+    dx*dx+dy*dy<=(width*width+south*south)*progress*progress)
+end
+
+function DS:radarSignals()
   self:refreshMarkers()
   local out, walker, markers = {}, self.world.player, self.markers
   if not (markers and walker.cellX and markers.mapId == self.world.map.id) then return out end
   for _, marker in ipairs(markers.rows) do
     if marker.kind == "hidden" and not marker.taken and
-        (self.four and self:dowsingReached(walker.cellX,walker.cellY,marker.x,marker.y)
-          or not self.four and near(walker.cellX,walker.cellY,marker.x,marker.y)) then
+        self:dowsingReached(walker.cellX,walker.cellY,marker.x,marker.y) then
       out[#out + 1] = { dx = marker.x - walker.cellX, dy = marker.y - walker.cellY }
     end
   end
   return out
 end
 
+-- Read the native case once per card without committing polish or dates.
+function DS:badgeShine()
+  local card=optional("src.core.game5.CardData")
+  if card and card.fade and self.game.player then return card.fade(self.game.player) end
+end
+
 -- Let the host resolve the badge animation, palette and cell from this cart.
-function DS:drawBadge(G, id, x, y, owned)
+function DS:drawBadge(G, id, x, y, owned, shine)
+  if self.generation==5 then
+    -- BadgeCase uses centered 32x64 cells and three polish palettes.
+    local palette=owned and 4-math.min(2,math.floor((shine or 240)/96)) or 2
+    self.badgeArt=self.badgeArt or {}
+    -- Game5 exposes a cached cell renderer through DexDetail. Its keys
+    -- omit the palette, so keep each polish level separate from the Dex.
+    if self.badgeArt[palette]==nil then
+      local detail=optional("src.core.game5.menu.DexDetail")
+      local ok,art=pcall(function() return detail.art({cart=self.game.cart}) end)
+      self.badgeArt[palette]=ok and art and art.cell or false
+    end
+    local cell=self.badgeArt[palette]
+    if not cell or self.badgeArt.failed and self.badgeArt.failed[id] then return false end
+    G.push("all")
+    G.translate(x,y)
+    G.scale(5/16,5/16)
+    G.setColor(1,1,1,owned and 1 or .24)
+    local ok=pcall(cell,"a/0/4/0",27,45,id,palette,0,0)
+    G.pop()
+    if not ok then
+      self.badgeArt.failed=self.badgeArt.failed or {}
+      self.badgeArt.failed[id]=true
+    end
+    return ok
+  end
   if not self.badgeArt then
     self.badgeArt={path="a/0/4/9",tiles=46,cells=58,anims=59,colors=30,stride=4}
   end
@@ -2419,6 +3508,52 @@ function DS:routeMoves()
   end
   if not self:surfRequirement() then moves.surf=true end
   return moves
+end
+
+function DS:unovaText(t)
+  local g=self.game
+  if g.mode~="dialogue" or not g.page or not g.script then return end
+  local own=t.repelScript==g.script
+  if not own and t.textSpeed~="fast" and t.textSpeed~="read" then return end
+  local now=love.timer.getTime()
+  if t.dialog~=g.page or not t.readAt then t.dialog,t.readAt=g.page,now end
+  if not own and t.textSpeed=="read" then
+    if g:printing() then t.readAt=now end
+    if now<t.readAt+2 then return true end
+  end
+  if now>=t.readAt then
+    self.mod.input:tap(g,"a")
+    t.readAt=now+.2
+  end
+  return true
+end
+
+function DS:unovaRepel(t,x,y,mapId,upper,preview)
+  local g,p=self.game,self.game.player
+  if (t.encounters~="repel" and t.encounters~="both") or p.repelSteps or p.rail or g.script then return end
+  local map=p.map
+  if mapId then map=self.lifecycle.mapNumber(g,mapId) end
+  if not map then return end
+  local zone=g.field:zone(map)
+  if not zone or not zone.encounter then return end
+  -- WorldAPI encodes ground as false. Field.layer uses nil for ground
+  -- and treats an explicit false as an invalid transition.
+  if upper==nil then upper=p.upper end
+  local nextTile={map=map,x=x,y=y,upper=upper or nil,services=p.services}
+  local method=g.field:encounterMethod(nextTile)
+  local season=g.season or p.season or (os.date("*t").month-1)%4+1
+  if not method or (g.battle:rate(zone.encounter,method,season) or 0)<=0 then return end
+  for _,id in ipairs({79,76,77}) do
+    if self.inventory.count(p,id)>0 then
+      if preview then return true end
+      local item=self.records.name(g,"item",id)
+      if item and self.mod.world:useItem(item) then
+        self:refreshBag(p)
+        if p.repelSteps then t.repelScript=g.script end
+        return true
+      end
+    end
+  end
 end
 
 function DS:advanceTravelText(t,game)
@@ -2499,6 +3634,54 @@ function DS:fieldReturn(id)
     if rope and rope.allowed(p) then dest = rope.target(self.game.world, p) end
   end
   if dest then return table.concat({p.map, dest.map, dest.x, dest.z}, ":"), dest.map end
+end
+
+function DS:ownsUnovaBike()
+  return self.generation==5 and self.inventory and self.game and self.game.player
+    and self.inventory.count(self.game.player,450)>0
+end
+
+-- Let the host enforce zone, tile, surf and dive restrictions. Retry a
+-- rejected toggle only after moving or changing the requested pace.
+function DS:unovaBike(state,mode)
+  local p=self.game.player
+  local ride=mode=="bike" or mode=="both"
+  if ride==(p.cycling==true) then state.bikeAttempt=nil;return end
+  if not self:ownsUnovaBike() or not self.mod.world.useFieldAction then return end
+  local attempt=table.concat({p.map,p.x,p.y,mode},":")
+  if state.bikeAttempt==attempt then return end
+  state.bikeAttempt=attempt
+  if self.unovaRide and not self.unovaRide.usable(self.game) then return end
+  return self.mod.world:useFieldAction("bicycle")
+end
+
+-- Game5's world API lists Dive on the surface only, and omits Flash.
+-- Use the party menu's move event for these cases, including its final
+-- checks on the return tile. Recheck the live state on touch release.
+function DS:unovaFieldMove(action)
+  local g, services = self.game, self.unovaServices
+  local p = g and g.player
+  if self.generation ~= 5 or not (services and services.user and self.unovaMoves
+      and self.unovaMoves.use and p and p.services and g.field and g.event
+      and g.mode == "field" and g.background == "field" and not g.script
+      and not g.cannonFlight and g.quickSaveAllowed and g:quickSaveAllowed()) then return end
+  local id
+  if action == "dive" and p.services.dive and self.unovaDive and self.unovaDive.valid
+      and self.unovaDive.valid(p.services) then
+    local zone = g.field:zone(p.map)
+    if zone and zone.id >= 241 and zone.id <= 244 then id = 291 end
+  elseif action == "flash" and self.unovaDark and self.unovaDark.uses and self.unovaDark.lit
+      and not self.unovaDark.lit(p) and self.unovaDark.uses(g.field,p) then
+    id = 148
+  end
+  if id then return services.user(p,id), id end
+end
+
+function DS:useUnovaFieldMove(action)
+  local mon, id = self:unovaFieldMove(action)
+  if not mon then return nil, "field move unavailable" end
+  self.game:event(self.unovaMoves.use,id,mon)
+  return true
 end
 
 function DS:toolUnlocked(def)

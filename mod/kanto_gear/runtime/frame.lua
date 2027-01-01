@@ -135,7 +135,7 @@ return function(
 
   local function refreshBattle()
     local nextBattle
-    if displayRuntime.ds and displayRuntime.ds:frontierAPI() then nextBattle = displayRuntime.ds:battle()
+    if displayRuntime.ds and (displayRuntime.ds.generation==5 or displayRuntime.ds:frontierAPI()) then nextBattle = displayRuntime.ds:battle()
     elseif mod.battle and not (displayRuntime.ds and displayRuntime.ds:replaying()) then
       nextBattle = mod.battle:snapshot()
     end
@@ -218,6 +218,8 @@ return function(
       end
     end
     local changed = (not session.battle) ~= (not nextBattle)
+      or (session.battle and nextBattle and
+        (session.battle.formation and session.battle.formation.actor) ~= (nextBattle.formation and nextBattle.formation.actor))
       or (session.battle and nextBattle and session.battle.revision ~= nextBattle.revision)
       or (session.battle and nextBattle and prepareBattleSnapshot(session.battle, nextBattle))
       or (session.battle and nextBattle and session.battle.extSignature ~= nextBattle.extSignature)
@@ -242,7 +244,7 @@ return function(
         if not before or before.expProgress ~= mon.expProgress then changed = true end
       end
     end
-    if session.battle and nextBattle and nextBattle.double then
+    if session.battle and nextBattle and (nextBattle.double or nextBattle.splitMatchups) then
       for i, mon in ipairs(nextBattle.battlers or {}) do
         local before = session.battle.battlers and session.battle.battlers[i]
         if not before or typesChanged(before, mon) or before.targetPower ~= mon.targetPower

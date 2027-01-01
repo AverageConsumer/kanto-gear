@@ -612,8 +612,8 @@ return function(H, ui, K)
     return floor(g.fx + (x - g.fx) * e + 0.5), floor(g.fy + (y - g.fy) * e + 0.5)
   end
 
-  function H:focusFrame(x, y, w, h)
-    x, y = glideFocus(self, x, y, w, h)
+  function H:focusFrame(x, y, w, h, fixed)
+    if not fixed then x, y = glideFocus(self, x, y, w, h) end
     local on = K.blink(self, 0.26)
     local colors = self.colors
     if cg(self) then

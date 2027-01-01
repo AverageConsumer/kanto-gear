@@ -531,7 +531,7 @@ return function(H, G, translate, format)
       if model.canPickup then
         local x,width=model.entrance and 122 or 6,model.entrance and 112 or 228
         card(x,145,width,21,"pickup",row,function()
-          self:partyInfoCentered(self:fitPartyInfo(translate(row.dsGift and "GO TALK" or "GO PICK UP"),width-12),
+          self:partyInfoCentered(self:fitPartyInfo(translate(row.stepGift and "WALK" or row.dsGift and "GO TALK" or "GO PICK UP"),width-12),
             x+6,145,width-12,21,accent)
         end)
       end

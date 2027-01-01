@@ -6,7 +6,7 @@ return function(
 )
   function displayRuntime.cancelDsTouch()
     local ds=displayRuntime.ds
-    if not ds or not ds.four then return end
+    if not ds then return end
     ds:menuTouch("cancel")
     if displayRuntime.noticeShadeOwnsTouch() then displayRuntime.noticeShadeTouch("cancel") end
     if displayRuntime.noticeOwnsTouch("canvas") then displayRuntime.noticeCanvasTouch("cancel") end
@@ -33,7 +33,7 @@ return function(
     -- In a combined DS layout both views stay connected when the
     -- rectangles trade places. Keep ownership through the next draw,
     -- but never reuse the previous touch coordinates.
-    if not (swapViews and displayRuntime.ds and displayRuntime.ds.four
+    if not (swapViews and displayRuntime.ds
         and not displayRuntime.overlayHidden and THEME:displayMode(mod.options) == "combined") then
       session.displayReady = false
     end
@@ -48,8 +48,10 @@ return function(
         or not displayRuntime.phoneStatus or displayRuntime.gearModules.anyShown() then return false end
     if displayRuntime.phone and displayRuntime.phone:ready() then return false end
     local game = displayRuntime.sourceGame
-    -- Game4 keeps its options and binding pages in the field menu.
-    if displayRuntime.ds and displayRuntime.ds.four and game and game.menu and game.menu.recomp then return false end
+    -- Keep the DS field menu and its Options pages touchable. Game5
+    -- retains the menu object even after returning to the field.
+    local ds=displayRuntime.ds
+    if ds and game and game.menu and (ds.four or game.menu.recomp or game.mode=="menu") then return false end
     local top = game and game.stack and game.stack:top()
     -- Host path [all games]: recovery menus must remain visible above the pairing HUD.
     return not (top and (top.screenId == "ManagerState" or top.isModOptions == true))
@@ -62,9 +64,8 @@ return function(
     displayRuntime.updatePhone()
   end
 
-  -- HeartGold has no in-game Mods manager. Keep a controller route out
-  -- of Phone mode even when the viewer cannot connect.
-  if mod.generation == 4 then
+  -- Keep a direct controller route out of Phone mode in both DS hosts.
+  if mod.generation == 4 or mod.generation == 5 then
     mod.hooks:wrap("ui.options.rows", function(next, game, rows)
       local result = next(game, rows)
       if game == displayRuntime.sourceGame and type(result) == "table"
@@ -163,6 +164,19 @@ return function(
   end, 1000)
 
   mod.hooks:wrap("render.hud", function(next, hudGame, viewport)
+    local ds=displayRuntime.ds
+    if ds and ds.generation==5 and ds.game==hudGame and viewport and session.active then
+      local upper=ds:unovaItemTop()
+      if upper then
+        local G=render.G
+        G.push("all")
+        G.translate(viewport.gameX,viewport.gameY)
+        G.scale(viewport.scale,viewport.scale)
+        G.setColor(1,1,1,1)
+        upper(hudGame,1)
+        G.pop()
+      end
+    end
     local result = next(hudGame, viewport)
     displayRuntime.phoneStatusLayout = nil
     if phonePairingShown() then

@@ -39,7 +39,8 @@ return function(
       descriptionLines = compat.moveInfoLines(source, def,
         battleState() and battleState().ruleset)
     end
-    local nativeClass = displayRuntime.ds and displayRuntime.ds.four and source.category
+    if session.battle and session.battle.splitMatchups then enemyTypes=nil end
+    local nativeClass = displayRuntime.ds and source.category
     return {
       id = source.id,
       details = details,
@@ -107,10 +108,10 @@ return function(
       local move = (session.battle.moves or {})[slot] or {}
       local selected = detailMove == move or detailMove and detailMove.battleSlot == slot
       local ds = displayRuntime.ds
-      view.moves[slot] = hgssRuntime.moveView(move, nil, ds and ds.four and not selected)
+      view.moves[slot] = hgssRuntime.moveView(move, nil, ds and not selected)
       if selected then
         view.moveIndex = slot
-        local reason = ds and ds.four and view.details and ds:moveRefusal(slot, move)
+        local reason = ds and view.details and ds:moveRefusal(slot, move)
         if reason then
           view.moves[slot].disabledLines = THEME.hgss:v4Prose(function()
             return THEME:descriptionLines(reason, 34, 3, 196)
@@ -119,6 +120,10 @@ return function(
       end
     end
     return view
+  end
+
+  local function wideFormation()
+    return displayRuntime.ds and displayRuntime.ds:wideFormation(session.battle)
   end
 
   function hgssRuntime.battleStatus(side, source)
@@ -139,7 +144,8 @@ return function(
       expProgress = side == "player" and source.expProgress or nil,
       species = source.species,
       id = source.id, absent = source.absent, side = side,
-      active = session.battle and session.battle.double and (session.battle.prompt == "menu" or session.battle.prompt == "moves")
+      shiny = side=="enemy" and session.battle and session.battle.kind=="wild" and source.shiny==true,
+      active = session.battle and (session.battle.double or wideFormation()) and (session.battle.prompt == "menu" or session.battle.prompt == "moves")
         and source.id == session.battle.active,
       source = source,
       name = source.name or def.name or source.species or "POKEMON",
@@ -157,8 +163,9 @@ return function(
   end
 
   function hgssRuntime.battleStatuses()
-    if not (session.battle and session.battle.double) then return nil end
-    local rows = {}
+    local wide=wideFormation()
+    if not (session.battle and (session.battle.double or wide)) then return nil end
+    local rows = {formation=wide and session.battle.format or nil}
     for _, source in ipairs(session.battle.battlers or {}) do
       rows[#rows + 1] = hgssRuntime.battleStatus(source.side, source)
     end
@@ -220,6 +227,16 @@ return function(
     shownTeam("enemy", enemyTeam, enemies)
     if session.battle.kind == "wild" or session.battle.wild then
       local enemy = session.battle.enemy or {}
+      if displayRuntime.ds and session.battle.double then
+        local first
+        for _,row in ipairs(session.battle.battlers or {}) do
+          if row.side=="enemy" and not row.absent then
+            if first then enemyTeam.partner=row else first=row end
+          end
+        end
+        enemy=first or enemy
+      end
+      enemyTeam.shiny = enemy.shiny == true
       local def = session.game.data.pokemon[enemy.species] or {}
       enemyTeam.wild = true
       enemyTeam.name = enemy.name or def.name or enemy.species or "POKEMON"
@@ -275,7 +292,7 @@ return function(
     end
     local recent = displayRuntime.lastBagItem()
     if displayRuntime.ds and recent and not kinds[recent.id] then recent = nil end
-    if recent and displayRuntime.ds and displayRuntime.ds.four then
+    if recent and displayRuntime.ds then
       local blocked=blockedLabel(recent.id)
       recent.disabledLabel=blocked
       recent.catchChance=kinds[recent.id]=="ball" and not blocked and showCatchOdds and odds[recent.id] or nil

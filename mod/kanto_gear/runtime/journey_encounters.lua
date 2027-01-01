@@ -149,7 +149,9 @@ return function(display,compat,session,mod,assist)
 
   local function submit(b,kind,choice,slot)
     session.intentId=session.intentId+1
-    return mod.battle:submit({id=session.intentId,revision=b.revision,kind=kind,choice=choice,slot=slot})
+    local intent={id=session.intentId,revision=b.revision,kind=kind,choice=choice,slot=slot}
+    if display.ds and display.ds.ppBattle then return display.ds:submitBattle(intent) end
+    return mod.battle:submit(intent)
   end
 
   -- One decision per encounter. A rejected command, a different menu, or
@@ -171,11 +173,19 @@ return function(display,compat,session,mod,assist)
     -- The field handoff can still be painted on the first battle frame.
     -- Keep waiting for an actionable, uncovered native prompt.
     if b.prompt=="locked" or display.nativeHandoff then return end
-    if display.ds and display.ds.four then
+    if display.ds then
       if b.prompt=="advance" then return end
       if a.revision and a.revision==b.revision then return end
       display.cancelEscape()
       local native,enemy=game.battle,b.enemy
+      if display.ds.generation==5 then
+        if not native or not game.adopted or game.adopted.battle~=native or native.kind~="wild"
+            or native.flees or native.facility or native.duel or native.tape or native.turn~=1
+            or b.format~="single" or b.prompt~="menu" or not native.foe or native.foe.shiny
+            or not enemy or enemy.speciesId~=native.foe.id or not game.field:encounterMethod(game.player) then return end
+        local rules=display.ds.unovaRules
+        if not rules or rules.trapped(native,native.hero) then return end
+      end
       if not native or native.partner or native.trainer or native.roamerRecord or native.opening==1246
           or game.events and game.events.thread or not enemy or enemy.shiny~=false
           or native.tutorialMode or native.safari or native.contest or not b.catchable then return end
@@ -186,11 +196,14 @@ return function(display,compat,session,mod,assist)
           or a.options.stopUncaught and not display.ds.save.pokedex.caught[species] then return end
       local hunt=display.ShinyHunt.active(display.shinyHunt.data)
       if hunt and (hunt.any or hunt.species==species or display.Moments.is(hunt.species,species)) then return end
-      local fresh=mod.battle:snapshot()
+      local fresh
+      if display.ds.ppBattle then fresh=display.ds:battle() else fresh=mod.battle:snapshot() end
       if not fresh or fresh.prompt~=b.prompt or fresh.revision~=b.revision then return end
+      if display.ds.generation==5 and (not fresh.enemy or fresh.enemy.shiny~=false
+          or fresh.enemy.species~=species or not fresh.catchable) then return end
       if a.phase=="intro" and b.prompt=="menu" then
         local slot=teleport(fresh)
-        if slot and display.ds:preferTeleport(native) then
+        if slot and display.ds.four and display.ds:preferTeleport(native) then
           a.phase,a.state,a.slot,a.revision="move",native,slot,b.revision
           if submit(b,"menu","fight") then attempt=a end
         else

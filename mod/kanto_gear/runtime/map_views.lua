@@ -18,7 +18,7 @@ return function(
     displayRuntime.loadAchievementLocation(point, state)
     return { view = "location", location = state.location, locationPoint = point,
       entrance = state.locationEntrance, inside = point == state.location,
-      canPickup = displayRuntime.ds and displayRuntime.ds.four and displayRuntime.travelTargets.pickup(state.location)~=nil,
+      canPickup = displayRuntime.ds and displayRuntime.travelTargets.pickup(state.location)~=nil,
       locationFloor = displayRuntime.LocationPreview.floor(point.mapId),
       section = displayRuntime.sectionName(point.mapId),
       drawLocation = (state.locationImage or state.locationRenderer)
@@ -28,11 +28,12 @@ return function(
   function displayRuntime.loadAchievementLocation(row, preview)
     local state = preview or displayRuntime.achievements
     local ds = displayRuntime.ds
-    local hidden = ds and ds.four and session.discoveryPolicy.mode ~= "spoiler" and ds:darkCave(row.mapId)
-    local remote=ds and ds.four and row.mapId~=session.mapId
-    if state.locationRemote==remote and state.locationMap == row.mapId and state.locationDark == THEME.hgss.dark
+    local hidden = ds and (ds.four or ds.generation==5) and session.discoveryPolicy.mode ~= "spoiler" and ds:darkCave(row.mapId)
+    local remote=ds and row.mapId~=session.mapId
+    local focus=remote and ds.generation==5 and row.x and row.y and row or nil
+    if state.locationFocus==focus and state.locationRemote==remote and state.locationMap == row.mapId and state.locationDark == THEME.hgss.dark
       and state.locationHidden == hidden then return end
-    state.locationHidden,state.locationRemote = hidden,remote
+    state.locationHidden,state.locationRemote,state.locationFocus = hidden,remote,focus
     if state.locationImage and state.locationImage.release then state.locationImage:release() end
     if state.locationRenderer then state.locationRenderer:release(); state.locationRenderer = nil end
     state.locationMap, state.locationImage = row.mapId, nil
@@ -53,7 +54,14 @@ return function(
         local overview,_,x0,y0 = displayRuntime.ds:readMap(row.mapId)
         if not overview or #overview.rows == 0 then return nil end
         local ds = displayRuntime.ds
-        if ds.four and row.mapId ~= session.mapId and row.x and row.y then
+        if focus and ds.lifecycle then
+          local map=ds.lifecycle.mapNumber and ds.lifecycle.mapNumber(ds.game,row.mapId)
+          if map then
+            local path="adapters/ds/unova_terrain.lua"
+            ds.attachTerrain=ds.attachTerrain or assert(load(mod:read(path),"@kanto_gear/"..path))()
+            ds.attachTerrain(ds,overview,{map=map,x=x0,y=y0,focus=row})
+          end
+        elseif ds.four and row.mapId ~= session.mapId and row.x and row.y then
           local room = ds.ids.mapNumber(row.mapId)
           if room then
             ds.attachTerrain = ds.attachTerrain or assert(load(mod:read("adapters/ds/terrain.lua"), "@kanto_gear/adapters/ds/terrain.lua"))()
@@ -112,7 +120,7 @@ return function(
     -- For a find on the current map, overlay the Explorer's cached terrain
     -- on the schematic and draw the pin last. Keep remote previews detached.
     local localView=renderer and renderer.land and renderer.land.drawLand and renderer.land
-    if displayRuntime.ds and displayRuntime.ds.four and row.mapId==session.mapId then
+    if displayRuntime.ds and row.mapId==session.mapId then
       local view=loadLocalMap()
       if view and view.drawLand and not view.cave and view.width==iw and view.height==ih then
         localView=view
@@ -128,7 +136,7 @@ return function(
     render.G.setScissor(sx, sy, right - sx, bottom - sy)
     render.G.setColor(1, 1, 1, 1)
     if renderer then renderer:draw(left, top, scale) else render.G.draw(image, left, top, 0, scale, scale) end
-    if localView then localView.drawLand(left,top,scale,x,y,w,h) end
+    if localView then localView.drawLand(left,top,scale,x,y,w,h,displayRuntime.ds.generation==5) end
     for _, point in ipairs(row.points or { row }) do
       local mx = math.floor(left + (point.x + .5) * state.locationDensity * scale)
       local my = math.floor(top + (point.y + .5) * state.locationDensity * scale)

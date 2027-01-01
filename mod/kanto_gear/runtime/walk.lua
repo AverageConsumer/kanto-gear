@@ -31,7 +31,7 @@ return function(assist, compat, display, mod, screenState, session)
 
   function display.stopWalk()
     release()
-    state.lift,state.patrol=nil,nil
+    state.lift,state.patrol,state.unovaLanding=nil,nil,nil
     state.warp, state.stuck, state.overview = nil, nil, nil
     if state.options then state.options.readAt=nil end
     state.mode,state.holdRun,state.dismount,state.bikeAttempt,state.mounted=nil,nil,nil,nil,nil
@@ -75,7 +75,7 @@ return function(assist, compat, display, mod, screenState, session)
       and math.abs(l.top + (p.y + 0.5)*l.tileSize - y) <= math.max(6, l.tileSize/2)
     if onPlayer and display.readTile(model,x,y) then onPlayer=false end
     down.localMap = { x = x, y = y, layout = l, overview = model.overview, onPlayer = onPlayer, panOnly = not cell,
-      target = { mapFull=true, walkLayout=l, markers=model.markers, overview=model.overview, sites=model.sites, snap=model.snap },
+      target = { mapFull=true, walkLayout=l, rideButton=model.rideButton, markers=model.markers, overview=model.overview, sites=model.sites, snap=model.snap },
       playerX = p and p.x, playerY = p and p.y, facing = p and p.facing }
   end
 
@@ -292,7 +292,7 @@ return function(assist, compat, display, mod, screenState, session)
   -- Never probe through a dark map mask or into an unloaded neighbor.
   function display.readTile(model,x,y)
     local o=model.overview
-    if display.ds and display.ds.four and model.mapFull then
+    if display.ds and (display.ds.four or display.ds.generation==5) and model.mapFull then
       local cx,cy=Walk.cell(model.walkLayout,x,y,o)
       for _,marker in ipairs(o.markers or {}) do
         if marker.kind=="sign" and marker.x==cx and marker.y==cy then return marker end

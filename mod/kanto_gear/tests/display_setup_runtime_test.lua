@@ -125,7 +125,45 @@ frame(); T.eq(state.stage,nil,"do not cover a save notice")
 game.title.notice=false
 frame(); T.eq(state.stage,"welcome","settled Continue menu also offers setup")
 input:sourcePress("b","test"); frame(); input:sourceRelease("b","test"); frame(); frame()
-display.ds,game.time,game.title=ds,nil,nil
+display.ds={generation=5,menuTouch=function() end}
+local layouts=0
+game.host,game.dualScreen,game.applyDisplay={},true,function() layouts=layouts+1 end
+api.options:set("display_mode","separate")
+state.healthy=false; frame()
+T.eq(layouts,0,"a missing second display leaves both LCDs on the main screen")
+state.healthy=true; frame(); frame()
+T.eq(game.dualScreen,false,"a live Unova companion frees the top screen")
+T.eq(layouts,1,"only reconfigure once")
+T.eq(game.host.game5,nil,"do not persist the temporary layout")
+api.options:set("display_mode","combined"); frame()
+T.eq(game.dualScreen,true,"restore the default after leaving separate mode")
+game.host.game5={dualScreen=true}
+api.options:set("display_mode","separate"); state.healthy=true; frame()
+T.eq(game.dualScreen,true,"respect an explicit F6 preference")
+api.options:set("display_mode","combined")
+game.host,game.dualScreen,game.applyDisplay=nil,nil,nil
+game.title,game.mode,game.opening,game.since=nil,"opening",{titleReady=.4,titleFade=9},0
+state.pending=true
+frame(); T.eq(state.stage,nil,"Unova movie continues")
+game.mode="title"
+frame(); T.eq(state.stage,nil,"Unova title fading out")
+game.since=9.8
+frame(); T.eq(state.stage,nil,"Unova title fading in")
+game.since=8
+for _,key in ipairs({"titleStart","leaving","cover","reveal"}) do
+  game[key]=1
+  frame(); T.eq(state.stage,nil,"Unova transition "..key)
+  game[key]=nil
+end
+frame(); T.eq(state.stage,"welcome","Unova interactive title offers setup")
+input:sourcePress("b","test"); frame(); input:sourceRelease("b","test"); frame(); frame()
+state.pending=true
+game.mode,game.reveal="titlesave",{}
+frame(); T.eq(state.stage,nil,"wait for save menu fade")
+game.reveal=nil
+frame(); T.eq(state.stage,"welcome","Unova save menu offers setup after a quick Start")
+input:sourcePress("b","test"); frame(); input:sourceRelease("b","test"); frame(); frame()
+display.ds,game.time,game.mode,game.opening,game.since=ds,nil,nil,nil,nil
 idle=true
 local set=api.options.set
 api.options.set=function() return false end

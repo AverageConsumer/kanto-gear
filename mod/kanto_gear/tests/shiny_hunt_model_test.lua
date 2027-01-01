@@ -148,6 +148,11 @@ check(reread.log[2].first == true and reread.log[2].place == "UNION CAVE" and re
 check(S.normalize({ log = { { species = "A", first = "yes", place = 4 } } }).log[1].place == nil,
   "malformed memories are dropped")
 
+local unova = S.normalize(nil)
+S.setTarget(unova, "SNIVY", "Snivy", 1)
+S.observe(unova, { via = "egg", species = "SNIVY", generation = 5, international = true }, 2)
+check(near(S.equivalent(S.active(S.normalize(unova))), 6), "Unova international egg keeps six rolls after reload")
+
 local mixed = S.normalize(nil)
 S.setTarget(mixed, "RATTATA", "Rattata", 1)
 S.observe(mixed, { via = "egg", species = "RATTATA", international = true }, 2)

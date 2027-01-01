@@ -168,8 +168,8 @@ return function(
       state.data, state.nativeRevision = nil, displayRuntime.gen3.dexRevision
     end
     local ds=displayRuntime.ds
-    local johto
-    if ds and ds.four then
+    local regional
+    if ds and (ds.four or ds.generation==5) then
       local player=ds:player()
       local unlocked=player and player.nationalDex==true or false
       if state.owner~=player or state.unlocked~=unlocked then
@@ -180,18 +180,23 @@ return function(
         state.national,state.data,state.page,state.selected=unlocked,nil,1,nil
         state.view="index"
       end
-      local numbers=player and ds:johtoNumbers()
+      local numbers
+      if player then
+        if ds.four then numbers=ds:johtoNumbers() else numbers=ds:unovaNumbers() end
+      end
       state.switchDex=numbers and (unlocked or assist("unknown_species"))
       if not state.switchDex then state.national=false end
-      if not state.national then johto=numbers end
+      if not state.national then regional=numbers end
       -- A live regional broadcast replaces four grass slots on this
       -- map. Do not retain that mix after tuning out or leaving.
-      local sound=ds:regionalSound()
+      local sound=ds.four and ds:regionalSound()
       local broadcast=sound and (session.mapId or "")..":"..sound
-      local swarm=ds:swarmIndex()
-      if state.swarm~=swarm or state.regional~=johto or state.dsRevision~=ds.dexRevision or state.broadcast~=broadcast then
+      local swarm=ds.four and ds:swarmIndex()
+      local season=ds.generation==5 and ds:season()
+      if state.season~=season or state.swarm~=swarm or state.regional~=regional or state.dsRevision~=ds.dexRevision or state.broadcast~=broadcast then
+        state.season=season
         state.swarm, state.broadcast=swarm, broadcast
-        state.regional,state.dsRevision,state.data=johto,ds.dexRevision,nil
+        state.regional,state.dsRevision,state.data=regional,ds.dexRevision,nil
         state.habitatPlan=nil
       end
     end
@@ -207,7 +212,7 @@ return function(
     local entries, caughtCount = {}, 0
     for species, def in pairs(data.pokemon or {}) do
       local number=tonumber(def.dex)
-      if johto then number=johto[number] end
+      if regional then number=regional[number] end
       if number and (not displayRuntime.gen3
           or displayRuntime.gen3:dexNumber(species) ~= nil) then
         local owned = caught[species] == true
@@ -258,6 +263,16 @@ return function(
   end
 
   function displayRuntime.habitatMethods()
+    if displayRuntime.ds and displayRuntime.ds.generation==5 then
+      local available=displayRuntime.explorerMethods()
+      local reasons={}
+      if not available.SURF then reasons.SURF="NEED SURF" end
+      if not available.FISH then reasons.FISH="NEED SUPER ROD" end
+      if not available.PHENOMENON then reasons.PHENOMENON="NEED BADGE" end
+      reasons["SURF RIPPLE"]=reasons.SURF or reasons.PHENOMENON
+      reasons["FISH RIPPLE"]=reasons.FISH or reasons.PHENOMENON
+      return reasons
+    end
     local save = session.game.save or {}
     if displayRuntime.ds and displayRuntime.ds.four then
       local badges = displayRuntime.ds.game.player.badgeSet or {}
@@ -328,7 +343,8 @@ return function(
     local state,ds=displayRuntime.pokedex,displayRuntime.ds
     local dex=displayRuntime.pokedexData()
     if not state.query then return dex end
-    if state.queryOwner~=state.owner or state.queryRegion~=state.regional or not ds or not ds.four then
+    if state.queryOwner~=state.owner or state.queryRegion~=state.regional or not ds
+        or not ds.four and not ds:unovaSearch() then
       state.query,state.results=nil,nil
       return dex
     end
@@ -375,7 +391,7 @@ return function(
           or THEME.hgss.colors.shadow
       end
       local ds=displayRuntime.ds
-      local looks=ds and ds.four and row.seen and ds:dexForms(row.species)
+      local looks=ds and row.seen and ds:dexForms(row.species)
       return drawSprite(row.species, "front", x, y, size, size,
         tint, row.look or looks and looks[1] or nil, true)
     end
@@ -383,14 +399,15 @@ return function(
       local region = displayRuntime.gen3 and
           ((session.game.save.pokedex.national and "NATIONAL" or compat.currentRegion():upper()) .. " DEX")
           or ((displayRuntime.ds or compat.isGen2()) and "NATIONAL DEX" or "KANTO DEX")
-      local model=displayRuntime.PokedexPage.index(state,dex,state.regional and "JOHTO" or region,drawPokemon)
       local ds=displayRuntime.ds
-      model.searchable=ds and ds.four and ds:dexReader()~=nil
+      local regional=ds and ds.generation==5 and "UNOVA" or "JOHTO"
+      local model=displayRuntime.PokedexPage.index(state,dex,state.regional and regional or region,drawPokemon)
+      model.searchable=ds and (ds.four and ds:dexReader()~=nil or ds.generation==5 and not not ds:unovaSearch())
       if state.query then
         model.tools={{label="SEARCH",search=true},{label="BACK",clear=true}}
         model.filtered=true
       elseif state.switchDex then
-        model.tools={{label="JOHTO",national=false,active=not state.national},
+        model.tools={{label=regional,national=false,active=not state.national},
           {label="NATIONAL DEX",national=true,active=state.national}}
       end
       return model
@@ -400,10 +417,10 @@ return function(
       return displayRuntime.pokedexModel()
     end
     local permitted = { stats = assist("dex_stats"), habitat = assist("habitats"),
-      moves = assist("dex_moves"), evolutions = (not displayRuntime.ds or displayRuntime.ds.four) and assist("dex_evolutions") }
+      moves = assist("dex_moves"), evolutions = assist("dex_evolutions") }
     if permitted[state.view] == false then state.view = "profile" end
     local ds=displayRuntime.ds
-    local looks=ds and ds.four and selected.seen and ds:dexForms(selected.species)
+    local looks=ds and selected.seen and ds:dexForms(selected.species)
     if state.lookRows ~= looks or state.lookQuery ~= state.query then
       state.lookRows, state.lookQuery = looks, state.query
       state.lookIndex, state.compare = selected.matchIndex or 1, false
@@ -413,12 +430,21 @@ return function(
     local info = displayRuntime.pokedexPokemon(selected.species, selected.name, look, def)
     info.index, info.look = selected.index, look
     if state.regional then info.dex=selected.dex end
-    local atlas=ds and ds.four and selected.seen and assist("habitats") and assist("encounter_details")
+    local atlas=ds and selected.seen and assist("habitats") and assist("encounter_details")
+      and (ds.four or ds.generation==5 and ds:unovaArea()~=nil)
     if state.view=="area" then
       local panel=state.research
       if atlas and panel and panel.species==def.index and panel.player==ds:player()
           and panel.mode==Discovery.current().signature and panel.map==session.mapId
-          and (panel.area.region==0 or panel.player.nationalDex) then
+          and (panel.season or panel.area.region==0 or panel.player.nationalDex) then
+        if panel.season then
+          local row=panel.rows[panel.at]
+          local actions={{label="BACK",key="back"}}
+          if panel.seasonal then actions[2]={label=ds:text(234,189+panel.season),key="r"} end
+          return {view="area",pokemon=info,dsArea=panel.image,seasonal=panel.seasonal,areaWidth=200,
+            compactActions=true,actions=actions,previous=panel.at>1,following=panel.at<#panel.rows,
+            caption=row and row.name or THEME:format("%d AREAS",0)}
+        end
         local a=panel.area
         local row=a.list[a.rows.at]
         local actions={{label="BACK",key="back"},{label=({"MORN","DAY","NITE"})[a.time+1],key="z"}}
@@ -435,7 +461,7 @@ return function(
       local panel=state.research
       if not looks or not panel or (cry and panel.id or panel.species)~=def.index
           or (cry and panel.audio~=ds.game.audio or not cry and panel.player~=ds:player())
-          or not cry and not info.caught then
+          or not cry and (not info.caught or panel.team and not panel:current(look)) then
         displayRuntime.closeDexResearch()
         state.view="profile"
       else
@@ -445,6 +471,11 @@ return function(
           model.playing,model.wave,model.failed=panel:playing(),panel:wave(),panel.failed
           actions[2]={label="PLAY",key="play",inert=model.playing}
         else
+          if panel.team then
+            model.subject,model.reference=panel.subject,panel.team[panel.at]
+            model.teamCount,model.teamIndex=#panel.team,panel.at
+            model.dimension=panel.weigh and "weight" or "height"
+          end
           model.dsSize=panel.image
           actions[2]={label="HEIGHT",key="height"}
           actions[3]={label="WEIGHT",key="weight"}
@@ -458,8 +489,8 @@ return function(
         local left=math.min(state.lookIndex or 1,#looks)
         local right=state.compare and math.min(state.otherIndex or 1,#looks) or left
         return {view="forms",pokemon=info,looks=looks,left=left,right=right,
-          comparing=state.compare,canCycle=#looks>(state.compare and 2 or 1),caption=ds:text(802,170),
-          action=ds:text(802,state.compare and 172 or 168),
+          comparing=state.compare,canCycle=#looks>(state.compare and 2 or 1),caption=ds.four and ds:text(802,170) or ds:text(234,181),
+          action=ds.four and ds:text(802,state.compare and 172 or 168) or ds:text(234,state.compare and 181 or 182),
           drawLook=function(i,back,x,y)
             return drawSprite(selected.species,back and "back" or "front",x,y,80,80,nil,looks[i],true)
           end,flip=state.flip}
@@ -475,7 +506,7 @@ return function(
     for _, appearance in ipairs(habitat) do areas[appearance.mapId] = true end
     local areaCount = 0
     for _ in pairs(areas) do areaCount = areaCount + 1 end
-    local visitedOnly=ds and ds.four
+    local visitedOnly=ds~=nil
     local countText=visitedOnly and THEME:format("%d VISITED",areaCount) or THEME:format("%d AREAS",areaCount)
     local common = {
       pokemon = info, drawPokemon = drawPokemon,
@@ -489,9 +520,9 @@ return function(
     if state.view == "profile" then
       common.view = "profile"
       if looks then
-        common.lookLabel=ds:text(802,170)
-        common.voice=ds.game.audio and ds.game.audio.archive~=nil
-        common.measure=info.caught
+        common.lookLabel=ds.four and ds:text(802,170) or ds:text(234,181)
+        common.voice=ds:canPlayCry(def.index)
+        common.measure=info.caught and (ds.four or ds.generation==5 and ds:canCompareSize(look))
         common.number=def.index
       end
       displayRuntime.PokedexPage.description(state, common)
@@ -511,7 +542,7 @@ return function(
     elseif state.view == "evolutions" then
       local native = displayRuntime.gen3
       local evolution = native and require("src.core.game3.evolution")
-      local rows, available = displayRuntime.Evolutions.rows(def, displayRuntime.ds and 4 or native and 3 or compat.isGen2() and 2 or 1, {
+      local rows, available = displayRuntime.Evolutions.rows(def, ds and ds.generation or native and 3 or compat.isGen2() and 2 or 1, {
         format = function(key, ...) return THEME:format(key, ...) end,
         itemName = function(id)
           local item = id and session.game.data.items[id]
