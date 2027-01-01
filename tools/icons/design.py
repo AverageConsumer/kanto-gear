@@ -193,7 +193,6 @@ def sheet(names,scale=4,bg=(232,239,232)):
         W.paste(im,((k%cols)*26*scale+scale,(k//cols)*26*scale+scale),im)
     return W
 if __name__=='__main__':
-    import sys
     sheet(list(D)).save('icons_preview.png')
 
 # ---------------- field tools ----------------
