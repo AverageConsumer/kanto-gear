@@ -185,6 +185,8 @@ return function(
     end
     displayRuntime.backgroundDim = 0
     displayRuntime.nativeHandoff = false
+    -- True while this page holds the answers to a question (runtime/screens.lua).
+    displayRuntime.answersDrawn = false
     render.G.setCanvas(session.canvas)
     render.G.origin()
     render.G.setScissor()
@@ -209,6 +211,7 @@ return function(
         model=nil
       end
       if model then
+        displayRuntime.answersDrawn = #model.entries > 1
         render.G.push()
         if THEME.style=="hgss" then
           render.G.scale(session.canvas:getWidth()/240,session.canvas:getHeight()/216)
@@ -234,6 +237,9 @@ return function(
     end
     if menu then displayRuntime.nativeHandoff=true end
     if menu and not levelStats then
+      local game=ds.game
+      displayRuntime.answersDrawn=ds.four and (menu==game.prompt or menu==game.list or menu==game.choice
+        or menu==game.battle and menu.menu=="options") or false
       local ride=ds:transportRoute(menu)
       local destination=ds:blackoutDestination(menu)
       local slab=ds:inscription(menu)
@@ -356,8 +362,10 @@ return function(
     elseif session.moveInfo then
       drawMoveInfo(session.moveInfo)
     elseif startMenu then
+      displayRuntime.answersDrawn = (startMenu.choiceState or startMenu.learningPrompt) ~= nil
       displayRuntime.drawStartMenu(startMenu)
     elseif learn and (not choice or learn.field) then
+      displayRuntime.answersDrawn = choice ~= nil
       drawLearnMove(learn, top, choice, choiceField)
     elseif naming then
       drawNaming(naming, namingKeys)
@@ -368,8 +376,11 @@ return function(
     elseif fieldPp then
       drawPpItemMoves(fieldPp)
     elseif choice then
+      displayRuntime.answersDrawn = true
       drawDialogueChoice(choice, labels, session.battle and session.battle.message, choiceField)
     elseif session.battle then
+      -- An offered switch is answered in the party picker.
+      displayRuntime.answersDrawn = ds and ds.panel and ds.panel.keepLabel ~= nil or false
       drawBattle()
     elseif hgssSummary then
       drawBattleSummary(summary)

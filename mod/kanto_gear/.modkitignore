@@ -79,6 +79,7 @@ tests/gen3_relearner_test.lua
 tests/gen3_runtime_test.lua
 tests/gen3_safari_test.lua
 tests/gen3_save_test.lua
+tests/gen3_screens_test.lua
 tests/gen3_shiny_hunt_test.lua
 tests/gen3_trades_test.lua
 tests/habitats_test.lua
@@ -155,6 +156,7 @@ tests/rs_native_test.lua
 tests/rs_objectives_test.lua
 tests/rs_runtime_test.lua
 tests/safari_cases.lua
+tests/screens_test.lua
 tests/settings_discovery_test.lua
 tests/settings_fallback_test.lua
 tests/settings_native_test.lua

@@ -231,6 +231,9 @@ return function(mod)
     THEME, assist, back, battleState, bottomOwnsBattleUI, compat,
     customBattleLayout, dialogueChoice, displayRuntime, fullBottomBattleUI, hasDisplay, hgssRuntime,
     mod, screenContract, session)
+  mod.exports.screens = install("runtime/screens",
+    THEME, battleState, bottomOwnsBattleUI, currentBattleUIMode, customBattleLayout,
+    displayRuntime, fullBottomBattleUI, hasDisplay, inlineDisplay, mod, render, session)
   install("runtime/hooks",
     HEIGHT, RADAR_FRAMES, THEME, WIDTH, battleState, bottomOnHandheld,
     bottomOwnsBattleUI, companionMoveGrid, compat, customBattleLayout, dialogueChoice, displayRuntime,

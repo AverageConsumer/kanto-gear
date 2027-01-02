@@ -41,7 +41,7 @@ def editions(name):
         return ["red", "crystal"]
     if name in {"daycare_runtime_test", "shiny_hunt_runtime_test", "moments_runtime_test"}: return ["red", "crystal"]
     if name in {"notices_runtime_test", "notice_settings_test"}: return ["crystal"]
-    if name in {"home_runtime_test", "motion_runtime_test", "haptics_test", "achievements_test", "bag_runtime_test", "team_widget_test", "auto_battle_screen_test", "standard_battle_test"}: return ["red", "crystal"]
+    if name in {"home_runtime_test", "motion_runtime_test", "haptics_test", "achievements_test", "bag_runtime_test", "team_widget_test", "auto_battle_screen_test", "standard_battle_test", "screens_test"}: return ["red", "crystal"]
     return ["red"]
 
 

@@ -91,14 +91,14 @@ return function(
       or (palettes.palettes and palettes.palettes[name]))
   end
 
+  local MATCHED = {
+    ogred = "version", gbc = "sgb", redpp = "advanced",
+    og = "og", og_inv = "og_inv", gbc_inv = "sgb_inv",
+    classic = "kanto",
+  }
+
   local function themePalette(theme)
-    if theme == "match" then
-      theme = ({
-        ogred = "version", gbc = "sgb", redpp = "advanced",
-        og = "og", og_inv = "og_inv", gbc_inv = "sgb_inv",
-        classic = "kanto",
-      })[PaletteFX.mode] or "kanto"
-    end
+    if theme == "match" then theme = MATCHED[PaletteFX.mode] or "kanto" end
     if theme == "hgss" or theme == "hgss_dark" or theme == "hgss_auto"
         or theme == "cgear" or theme == "cgear_dark" or theme == "cgear_auto" then
       return THEME.hgss.palette
@@ -133,6 +133,8 @@ return function(
     local key = theme .. (theme == "match" and (":" .. PaletteFX.mode) or "")
       .. (auto and (autoDark and ":dark" or ":light") or "")
     if not force and key == session.themeKey then return end
+    THEME.resolvedTheme = theme == "match" and (MATCHED[PaletteFX.mode] or "kanto")
+      or auto and theme:gsub("_auto$", autoDark and "_dark" or "") or theme
     local wasHgss = THEME.style == "hgss"
     local cgear = theme == "cgear" or theme == "cgear_dark"
       or theme == "cgear_auto"
