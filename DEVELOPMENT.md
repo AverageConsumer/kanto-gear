@@ -359,6 +359,56 @@ each draw. The action button moves between wild and trainer battles.
 `screen.focus` can be nil. See `tests/battle_extensions_test.lua` for the
 registry and `tests/gen3_battle_extensions_test.lua` for native battles.
 
+## The Gear's screen for other mods
+
+A mod with screens of its own can read how the Gear looks and what it shows
+right now, to match its colors and to leave out what the player already has on
+the Gear. This is read-only and works in every game. List `kanto_gear` as an
+optional dependency and look it up on `game.ready`.
+
+```lua
+local gear = mod.find("kanto_gear")
+local screens = gear and gear.exports and gear.exports.screens
+if screens and screens.api == 1 then
+  local look, now = screens.look(), screens.state()
+  if look then drawPanel(look.paper, look.ink, look.accent) end
+  if not (now.battle and now.battle.commands) then drawCommands() end
+end
+```
+
+`look()` is nil until the theme has been worked out, then always this table:
+
+| Field | Meaning |
+| --- | --- |
+| `theme` | The theme's ID. AUTO answers with its light or dark skin, MATCH GAME with the palette it follows: `kanto`, `version`, `sgb`, `sgb_inv`, `advanced`, `og` or `og_inv`. The colors below are always the ones drawn, also where a game lacks that palette. |
+| `dark` | Light text on a dark page. |
+| `background`, `paper` | The page and the panels on it, as `0xRRGGBB` numbers. |
+| `ink`, `accent`, `selected` | Text, the theme's own color and a chosen row. |
+| `revision` | Goes up whenever one of the others changes. |
+
+`state()` always answers with this table:
+
+| Field | Meaning |
+| --- | --- |
+| `up` | The player can see the Gear. False without a display, while it is hidden or behind the game and while a store module's own screen replaces it. |
+| `kind` | `display`, `window` (Combined and Fullscreen) or `phone`. |
+| `page` | The open page, such as `HOME`. A menu or battle can be drawn over it. |
+| `answers` | The answers to a question are on the Gear now. |
+| `battle` | Nil outside battle, else a table of booleans. |
+
+Each part of `battle` says whether the Gear shows it whenever the battle has
+it: `words` (the battle text), `commands` (commands and moves), `boxes` (the HP
+boxes), `question` and `answers` (a question's text and its choices) and
+`stats` (the level-up box). `words` needs GEAR or FULL GEAR and `boxes` FULL
+GEAR; INFO has none of them. The game can keep its own up as well: it always
+does in Companion, and the DS games also keep their battle text.
+
+Both tables are kept and filled in again by each call: read them, don't change
+or keep them for comparison. The calls make no garbage, never raise and may be
+made before a game is loaded or from a store module's `shown`. When in doubt a
+field is false, so a mod that leaves a part to the Gear never leaves the player
+without it. See `tests/screens_test.lua` and `tests/gen3_screens_test.lua`.
+
 ## Translations
 
 Built-in UI catalogs live in `mod/kanto_gear/i18n/catalogs/`. English labels are
