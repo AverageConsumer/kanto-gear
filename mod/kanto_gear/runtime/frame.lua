@@ -14,7 +14,10 @@ return function(
         and love.timer.getTime() - motion.started < motion.duration
       -- A notice card overlaps the map widget: repaint whole while one shows.
       local notice = displayRuntime.noticeShowing and displayRuntime.noticeShowing()
-      if not cached and (notice or not displayRuntime.drawMapRefresh()) then displayRuntime.drawContents() end
+      if not cached and (notice or not displayRuntime.drawMapRefresh()) then
+        displayRuntime.drawContents()
+        displayRuntime.drawResting()
+      end
       displayRuntime.applyMotion()
     end)
     -- A failed nested draw skips its own pops. Restore our entire scope before

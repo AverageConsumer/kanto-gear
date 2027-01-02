@@ -102,6 +102,13 @@ T.eq(display.openHomeApp("fake_gym"), false, "an open error is caught")
 T.eq(M.anyShown(), false, "no module surface up: the Gear presents")
 shownNow = true
 T.eq(M.anyShown(), true, "a module surface up: the Gear stands down")
+T.eq(M.resting(), false, "...which is not a rest")
+shownNow = "rest"
+T.eq(M.anyShown(), false, "a rest leaves the screen to the Gear")
+T.eq(M.resting(), true, "...dimmed and without input")
+T.eq(M.exports.rest, true, "a module can ask whether the Gear knows a rest")
+shownNow = "other"
+T.eq(M.anyShown() or M.resting(), false, "any other answer counts as not shown")
 shownNow = false
 
 -- ------- refusals keep the catalog clean

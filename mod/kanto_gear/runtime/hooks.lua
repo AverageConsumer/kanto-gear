@@ -27,10 +27,19 @@ return function(
     return shown
   end
 
+  local function moduleResting()
+    local resting = session.active and displayRuntime.gearModules.resting() or false
+    if resting ~= (displayRuntime.gearModules.rested == true) then
+      displayRuntime.gearModules.rested = resting
+      session.touchDown, session.dirty = nil, true
+    end
+    return resting
+  end
+
   mod.hooks:wrap("input.step", function(next, stepGame, dt)
     local measured = displayRuntime.perf:start()
     if stepGame == displayRuntime.sourceGame and displayRuntime.phone then displayRuntime.phone:step(dt) end
-    if moduleShown() then
+    if moduleShown() or moduleResting() then
       displayRuntime.stopWalk()
       if displayRuntime.walk.trip then displayRuntime.endJourney() end
       return next(stepGame, dt)

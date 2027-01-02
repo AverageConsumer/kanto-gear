@@ -449,4 +449,18 @@ return function(
     render.G.setCanvas()
   end
 
+  -- A resting Gear is dimmed on every page, native menus and battles too.
+  displayRuntime.drawResting = function()
+    if not displayRuntime.gearModules.resting() or (displayRuntime.backgroundDim or 0) > 0 then return end
+    render.G.push("all")
+    render.G.setCanvas(session.canvas)
+    render.G.origin()
+    render.G.setScissor()
+    render.G.setShader()
+    render.G.setBlendMode("alpha")
+    if THEME.style == "hgss" then render.G.scale(THEME.hgssScale, THEME.hgssScale) end
+    drawDim(0.58)
+    render.G.pop()
+  end
+
 end

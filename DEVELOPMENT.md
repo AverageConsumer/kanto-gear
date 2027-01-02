@@ -194,7 +194,7 @@ if modules and modules.api == 1 then
     end,
     shown = function()                 -- optional; true while your surface is up:
       return myScreenIsOpen            -- the Gear stands down meanwhile
-    end,
+    end,                               -- ("rest" dims it instead, see below)
     open = function()                  -- the press, from the tile or OPEN APP;
       return openMyScreen()            -- return true when you took the screen
     end,
@@ -232,6 +232,17 @@ The app implements its own rendering and input through Recomp's hooks. In Phone
 mode the native display is released to the app and Gear's phone UI pauses; this
 interface does not stream an external app's frames to the phone. Phone buttons
 remain game input. Closing resumes Gear with fresh UI input and a redraw.
+
+An app that only uses the game's screen can answer `"rest"` instead of `true`.
+Gear then stays on its current page and keeps drawing and sending it, but
+dimmed: it drops touches, reads no buttons, and holds notification cards and the
+drawer back. The game's menus that Gear shows stay with Gear. `true` from any app
+comes before a `"rest"`. Check `modules.rest` before relying on it; without it,
+`"rest"` counts as not shown.
+
+On the DS games, a mod's screen on `game.stack` pauses the field and every native
+menu, as a menu does on the other generations. Gear reads it as busy without
+being told: the page is dimmed and touches wait until the screen closes.
 
 Icons and Store translations are namespaced automatically. Palette colors use
 six hexadecimal digits. Custom drawing runs in a protected graphics scope,

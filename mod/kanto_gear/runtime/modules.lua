@@ -146,17 +146,23 @@ return function(THEME, displayRuntime, mod, session)
     for _, id in ipairs(M.order) do applyEntry(M.specs[id], context) end
   end
 
-  -- true while any registered module's own surface is up: the Gear stands down
-  function M.anyShown()
+  -- true while any registered module's own surface is up: the Gear stands down.
+  -- "rest" leaves the Gear on its page, dimmed and without input.
+  local function answer()
+    local rest = false
     for _, id in ipairs(M.order) do
       local shown = M.specs[id].shown
       if type(shown) == "function" then
         local ok, up = pcall(shown)
         if ok and up == true then return true end
+        if ok and up == "rest" then rest = "rest" end
       end
     end
-    return false
+    return rest
   end
+
+  function M.anyShown() return answer() == true end
+  function M.resting() return answer() == "rest" end
 
   -- a press on the module's tile or the store's OPEN APP
   function M.open(id)
@@ -173,6 +179,6 @@ return function(THEME, displayRuntime, mod, session)
     return opened == true
   end
 
-  M.exports = { api = 1, register = M.register }
+  M.exports = { api = 1, register = M.register, rest = true }
   return M
 end

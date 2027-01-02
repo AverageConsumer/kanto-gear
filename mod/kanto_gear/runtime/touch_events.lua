@@ -361,6 +361,9 @@ return function(
       sx, sy = value:match("^(%d+),(%d+)$")
       x, y, action = tonumber(sx), tonumber(sy), "tap"
     end
+    -- Under a mod's own screen every touch only lets go of what is held.
+    if displayRuntime.gearModules.resting()
+        or displayRuntime.ds and displayRuntime.ds:modScreen() then action = "cancel" end
     if session.battle and (action=="down" or action=="tap") then displayRuntime.cancelEscape() end
     -- The topmost card owns its whole gesture before page controls, Notes,
     -- long-press detection or legacy coordinate quantization can see it.
