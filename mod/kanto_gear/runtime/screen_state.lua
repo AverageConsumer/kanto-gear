@@ -253,6 +253,7 @@ return function(
       if top and top.phase == "in" then alpha = 1 - alpha end
       return "transition", top, alpha
     end
+    if displayRuntime.gearModules and displayRuntime.gearModules.resting() then return "locked", top, 0.58 end
     if session.externalLoading then return "loading", top, 0.72 end
     if top and (top.isTextBox or textTouch(top) ~= nil) then return "textbox", top, 0.58 end
     if world.flyAnim or world.teleportOut then return "locked", top, 0.58 end

@@ -1249,8 +1249,10 @@ return function(DS,optional)
   end
 
   function DS:fieldMenu(drawing)
-    if not self.four then return self:unovaPanel() end
     local g=self.game
+    -- A mod's screen pauses the menu below it.
+    if g.stack and g.stack:top() then return end
+    if not self.four then return self:unovaPanel() end
     if self.transportPanel and self.transportPanel.owner~=g.pc then self.transportPanel=nil end
     if not self.four or not g.canvas or g.saving then return end
     -- Oak asks for the player's name before a save has been adopted.

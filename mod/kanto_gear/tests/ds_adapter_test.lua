@@ -286,6 +286,31 @@ for _,four in ipairs({true,false}) do
   assert(not ds.stale and ds.fieldRevision==1 and refreshes==1)
 end
 
+-- A mod's screen on the host's stack pauses the field and its menus, even
+-- though the world itself reports nothing to wait for.
+for _,four in ipairs({true,false}) do
+  local ds=adapter(four)
+  local screens={}
+  ds.world={}
+  ds.mod.world={isBusy=function() return false end}
+  function ds:player() return self.game.player end
+  function ds:battleNative() end
+  function ds:refresh() end
+  local states=ds:gameView().stack
+  ds.syncScreens()
+  assert(not ds:busy() and states:top()==ds.world)
+  ds.game.stack={top=function() return screens[#screens] end}
+  ds.syncScreens()
+  assert(not ds:busy() and not ds:modScreen() and states:top()==ds.world)
+  screens[1]={screenId="other_mod"}
+  ds.syncScreens()
+  assert(ds:modScreen()==screens[1] and ds:busy())
+  assert(states:top()~=ds.world and not states:top().isTextBox)
+  screens[1]=nil
+  ds.syncScreens()
+  assert(not ds:busy() and states:top()==ds.world)
+end
+
 -- Only a free switch can be declined by tapping the answer title.
 do
   local battle={mode="ask",offered=true,picks={{label="SWITCH"},{label="KEEP BATTLING"}}}
@@ -3893,8 +3918,8 @@ do
   guard.readyAt=1
   local model={mapFull=true,overview={mapId=session.mapId}}
   local count=0
-  local d={ds={four=true,menuTouch=noop},gearModules={anyShown=noop},
-    notesShown=noop,noticeShadeTouch=noop,walk={focus={kind="item"}},
+  local d={ds={four=true,menuTouch=noop,modScreen=noop},gearModules={anyShown=noop,resting=noop},
+    notesShown=noop,noticeShadeTouch=noop,walk={focus={kind="item"}},regionCursor={},
     explorer={mapFull=true,renderModel=model},recenterExplorer=function() count=count+1 end}
   local theme={style="hgss",hgssScale=1,hgss={explorerHit=function(_,x,y)
     if x==223 and y==39 then return "recenter" end
@@ -3932,6 +3957,20 @@ do
   d.ds.four,d.ds.generation=true,4
   press(); lift()
   assert(count==4)
+  -- A mod's screen or a resting Gear takes the finger off the page.
+  for _,owner in ipairs({d.ds,d.gearModules}) do
+    local key=owner==d.ds and "modScreen" or "resting"
+    press(); assert(session.touchDown)
+    owner[key]=function() return true end
+    touch("move,223,39"); lift()
+    assert(count==4 and not session.touchDown)
+    press(); lift(); touch("tap,223,39")
+    assert(count==4 and not session.touchDown)
+    owner[key]=noop
+    press(); lift()
+    assert(count==5)
+    count=4
+  end
 end
 
 -- Terrain is optional. Only bake resident chunks, preserve graphics state
@@ -6200,6 +6239,11 @@ do
   g.menu,g.prompt,g.dialog=nil,true,"Would you like to rest?"
   g.isPrinting=function() return true end
   assert(ds:fieldMenu()==g.prompt and not ds:fieldMenu(true))
+  local over={}
+  g.stack={top=function() return over end}
+  assert(not ds:fieldMenu() and not ds:fieldMenu(true))
+  over=nil
+  assert(ds:fieldMenu()==g.prompt)
   ds:menuTouch("down",120,108)
   g.isPrinting=function() return false end
   g.pages={"Second page"}

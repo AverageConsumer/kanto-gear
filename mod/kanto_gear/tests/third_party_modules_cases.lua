@@ -255,5 +255,48 @@ return function(T, run, display, game, generation)
   display.home.help, display.home.helpSeen = false, true
   compose(function() end, {}, { secondScreen = bridge })
   T.check(draws > 0 and pushes > 0, "Gear resumes drawing and presenting after the external app closes")
+
+  -- A resting Gear keeps its page and its display, but dimmed and idle.
+  local state, dims = up(compose, "screenState"), 0
+  local drawDim = up(display.drawResting, "drawDim")
+  up(display.drawResting, "drawDim", function(alpha)
+    T.eq(alpha, 0.58, "a rest dims like any other busy screen")
+    dims = dims + 1
+  end)
+  local function frame()
+    session.nextPoll, session.dirty = 0, true
+    draws, pushes, polls, dims = 0, 0, 0, 0
+    compose(function() end, {}, { secondScreen = bridge })
+  end
+  display.backgroundDim = 0
+  frame()
+  T.eq(dims, 0, "a page in use is not dimmed")
+  local page, awake = session.page, state()
+  local events = { "down,20,20", "up,20,20" }
+  bridge.pollTouch = function() polls = polls + 1; return table.remove(events, 1) end
+  session.touchDown, shown = { x = 1, y = 1 }, "rest"
+  T.eq(hook("input.step")(downstream, display.sourceGame, 1/60), "downstream", "a rest leaves game controls alone")
+  T.eq(session.touchDown, nil, "a rest lets go of a held gesture")
+  T.check(session.dirty, "a rest repaints the page")
+  frame()
+  T.check(draws > 0 and pushes > 0, "a resting Gear still draws and sends its page")
+  T.eq(dims, draws, "every resting frame is dimmed")
+  T.eq(#events, 0, "touches are taken off the display's queue")
+  T.eq(session.touchDown, nil, "...and never reach the page")
+  T.eq(session.page, page, "a rest stays on the same page")
+  T.eq(up(compose, "hasDisplay")(), true, "a resting Gear keeps what it draws for the game")
+  T.check(state() == (awake == "title" and "title" or "locked"), "a rest holds cards and the drawer back")
+  T.check(not display.noticeShadeAllowed(), "the drawer stays shut")
+  display.backgroundDim = 0.58
+  frame()
+  T.eq(dims, 0, "a page that is dimmed already is not dimmed twice")
+  display.backgroundDim = 0
+  shown = false
+  hook("input.step")(downstream, display.sourceGame, 1/60)
+  T.check(session.dirty, "the page is repainted when the rest ends")
+  frame()
+  T.check(draws > 0 and dims == 0, "the page is back at full light")
+  T.eq(state(), awake, "the Gear is as it was before the rest")
+  up(display.drawResting, "drawDim", drawDim)
   display.drawContents = originalDraw
 end

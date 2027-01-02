@@ -1661,7 +1661,15 @@ function DS:openingField()
     and g.quickSaveAllowed and g:quickSaveAllowed() and self:player()==p
 end
 
+-- The DS hosts put only mods' screens on this stack. One of them pauses the
+-- field and every native menu below it.
+function DS:modScreen()
+  local stack = self.game and self.game.stack
+  return stack and stack:top()
+end
+
 function DS:busy()
+  if self:modScreen() then return true, "mod" end
   local busy, why = self.mod.world:isBusy()
   if why=="script" and self:openingField() then return false end
   if why == "moving" then return false end
